@@ -35,7 +35,9 @@ if [ "$WINDOWS" = 1 ]; then
     git -C "$DIR" config core.protectNTFS false
     # MSYS_NO_PATHCONV: Git Bash otherwise turns '/*' and '!/js-clients/' into Windows paths
     # ('!C:/Program Files/Git/js-clients/'), and the whole repo is checked out.
-    MSYS_NO_PATHCONV=1 git -C "$DIR" sparse-checkout set --no-cone '/*' '!/js-clients/'
+    # ... and so it runs inside $DIR (no path argument): with MSYS_NO_PATHCONV, "-C /c/Users/…" isn't
+    # converted either and git fails "cannot change to '/c/Users/…/battler'"
+    (cd "$DIR" && MSYS_NO_PATHCONV=1 git sparse-checkout set --no-cone '/*' '!/js-clients/')
 fi
 if [ "$(git -C "$DIR" remote get-url origin)" != "$URL" ]; then
     echo "battler: pointing $DIR at our fork ($URL)"
