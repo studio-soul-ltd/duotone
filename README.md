@@ -1,12 +1,66 @@
-# Duotone
+<div align="center">
 
-Duotone is a free, unofficial fan remix of Pokémon Black 2 (English, game code IREO): every
-battle a VGC-style double, Gyms that teach you how to beat them, its own battle engine, and co-op
-with a friend. It runs in our own build of the melonDS emulator, on Android and Mac (Windows soon).
+<img src=".github/readme/duotone.png" alt="Duotone" width="640">
 
-**You need your own Pokémon Black 2.** This repository contains none of the original game's files,
-and the app contains none either: it builds Duotone from your own dump of your own cartridge, on
-your device. Get the app and the step-by-step guide here: <the players' download page: link coming soon>
+### Black 2, played like VGC. With a friend.
+
+A free, fan-made remix of Pokémon Black 2: every battle a double, Gyms that teach you how to beat
+them, its own battle engine, and co-op in the same world.
+
+<a href="https://github.com/studio-soul-ltd/duotone/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/studio-soul-ltd/duotone?style=for-the-badge&labelColor=181b25&color=6ea8ff&label=release"></a> <img alt="Android, Windows, Mac" src="https://img.shields.io/badge/Android%20%C2%B7%20Windows%20%C2%B7%20Mac-ff7aa8?style=for-the-badge&labelColor=181b25"> <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-7fd99a?style=for-the-badge&labelColor=181b25"></a>
+
+**[Download](https://github.com/studio-soul-ltd/duotone/releases/latest)** · **[What's different](docs/whats-different.md)** · **[Get started](docs/download.md)** · **[Report a bug](https://github.com/studio-soul-ltd/duotone/issues)**
+
+<img src=".github/readme/divider.svg" alt="" width="100%">
+
+</div>
+
+## What it is
+
+Same region, same story, but everything around the battles is new. Every trainer battle is a
+double, the way competitive players (VGC) play it. Every Gym has a style, and the trainers on the
+way there tell you how to beat it. Wild Pokémon can be rare, with extras of their own. And you can
+play the whole thing with a friend, each on your own game and save.
+
+<table>
+  <tr><td width="50%"><img src=".github/readme/card-doubles.svg" alt="Every battle a double" width="100%"></td><td width="50%"><img src=".github/readme/card-damage.svg" alt="See the damage" width="100%"></td></tr>
+  <tr><td width="50%"><img src=".github/readme/card-rarity.svg" alt="Rare Pokémon" width="100%"></td><td width="50%"><img src=".github/readme/card-clues.svg" alt="Gyms that teach you" width="100%"></td></tr>
+  <tr><td width="50%"><img src=".github/readme/card-coop.svg" alt="Play it together" width="100%"></td><td width="50%"><img src=".github/readme/card-devices.svg" alt="Phone and computer" width="100%"></td></tr>
+</table>
+
+### Rarer than shiny
+
+Wild Pokémon (and some trainers' teams) can roll a **rarity tier** with **affixes**: extra effects
+in battle, from a small edge to something that changes the fight. Rarer tiers carry more. More in
+[Affixes and rarity](docs/affixes.md).
+
+<p align="center"><img src=".github/readme/rarity.svg" alt="The four rarity tiers: Trained, Gifted, Champion, Legendary" width="100%"></p>
+
+### New places
+
+Two new areas before the first Gym, each with its own rules, rare Pokémon and something waiting at
+the end. No spoilers here: see [Dungeons](docs/dungeons.md) when you're ready.
+
+<img src=".github/readme/divider.svg" alt="" width="100%">
+
+## Get it
+
+<p align="center"><img src=".github/readme/how-it-works.svg" alt="How it works: your Black 2, the Duotone app, play" width="100%"></p>
+
+**You need your own Pokémon Black 2** (English, game code IREO). Neither this repository nor the
+app contains any of the original game: the app builds Duotone from a dump of your own cartridge,
+on your device, and nothing is sent anywhere.
+
+| | Download | Needs |
+|---|---|---|
+| **Android** | [Duotone for Android (`.apk`)](https://github.com/studio-soul-ltd/duotone/releases/latest) | Android 9 or newer |
+| **Windows** | [Installer (`.exe`) or `.zip`](https://github.com/studio-soul-ltd/duotone/releases/latest) | Windows 10 or 11, 64-bit |
+| **Mac** | [Duotone for Mac (`.zip`)](https://github.com/studio-soul-ltd/duotone/releases/latest) | Apple Silicon, macOS 26 or newer |
+
+The first release runs up to the first Gym. Later Gyms come as updates.
+Step by step: [Download and get started](docs/download.md).
+
+<img src=".github/readme/divider.svg" alt="" width="100%">
 
 ## What this repository is
 
@@ -22,9 +76,11 @@ stays private.
 - `src/`: the data files the battle engine compiles in (affixes, items, types, level cap, species settings, AI levels, our battle messages, the dungeons' wild settings, the sprite credits)
 - `coop/`: co-op networking (Rust): the client in the app, its protocol, and the relay it can host
 - `art/`, `tools/`: packaging the apps: bundle, checks, third-party notices, Mac / Windows release scripts, the app icon
+- `.github/`: the README's pictures: the Duotone logo and its cards
 - `docs/`: pages for players: getting started, what's different, affixes and rarity, dungeons
 
-## Building the app
+<details>
+<summary><b>Building the app</b></summary>
 
 1. melonDS: `emulator/build_melonds.sh` (Mac, or Windows from Git Bash) fetches melonDS 1.1 from
    github.com/melonDS-emu/melonDS, applies `emulator/melonds-overlay.patch` and builds it with our
@@ -37,10 +93,21 @@ stays private.
 The game patch itself (`Duotone.bps`) is data the app applies to your own Black 2; it isn't built
 from this repository.
 
+</details>
+
+## Thanks
+
+- **[melonDS](https://melonds.kuribo64.net/)**, the emulator Duotone is built on (GPL-3.0).
+- **[battler](https://github.com/studio-soul-ltd/battler)**, the battle engine our battles run on
+  (MIT; our fork of its upstream).
+- **The Smogon Sprite Project contributors**, for the Gen 6+ battle sprites.
+- Everyone else in `NOTICE` and the app's Credits screen.
+
 ## Licences
 
 Our code is GPL-3.0-or-later; melonDS is GPL-3.0 (`LICENSE`). Third-party parts and their licences
 are listed in `NOTICE` (and `notices/<platform>/THIRD_PARTY_NOTICES.txt` for each app, when present).
 
-Pokémon and all related names are trademarks of Nintendo, Game Freak, Creatures and The Pokémon
-Company. Duotone is not affiliated with or endorsed by them.
+<sub>Duotone is a free, unofficial fan project. Pokémon and all related names are trademarks of
+Nintendo, Game Freak, Creatures and The Pokémon Company. Duotone is not affiliated with or endorsed
+by them, and it contains none of their game.</sub>
