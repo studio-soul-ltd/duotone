@@ -253,7 +253,7 @@ def source_line(tag: str) -> str:
     url = os.environ.get(SOURCE_ENV) or load_components()["source_url_default"]
     return (
         f"The complete corresponding source code of this build (melonDS with Duotone's changes, "
-        f"Duotone's game code and Rust crates, and the build scripts) is at {url} (tag {tag}). "
+        f"the Rust library linked into it, and the build scripts) is at {url} (tag {tag}). "
         f"We keep it there for at least three years after this release and for as long as we "
         f"offer this build; if it is ever missing, ask us (the contact on the download page) "
         f"and we will send it."
@@ -263,14 +263,15 @@ def source_line(tag: str) -> str:
 def build_tag() -> str:
     ver = os.environ.get("DUOTONE_VERSION", "0.1.0")
     sha = (_run("git", "rev-parse", "--short=10", "HEAD", cwd=ROOT) or "").strip()
-    return f"v{ver}" + (f" ({sha})" if sha else "")
+    del sha  # the public repository has its own history: the tag alone names this build there
+    return f"v{ver}"
 
 
 def wrap(text: str, indent: str = "  ", width: int = 96) -> str:
     import textwrap
 
     return "\n".join(
-        textwrap.fill(p, width, initial_indent=indent, subsequent_indent=indent) for p in text.split("\n")
+        textwrap.fill(p, width, initial_indent=indent, subsequent_indent=indent, break_on_hyphens=False, break_long_words=False) for p in text.split("\n")
     )
 
 

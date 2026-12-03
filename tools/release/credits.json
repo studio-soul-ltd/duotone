@@ -8,7 +8,7 @@
       "items": [
         {"text": "A free fan project. Not affiliated with or endorsed by Nintendo, Game Freak, Creatures or The Pokémon Company."},
         {"text": "You need your own copy of Pokémon Black 2 (US) to play. Duotone builds the game from it on your device and contains none of the original game's files."},
-        {"text": "Duotone's own code is free software under the GNU GPL version 3 or later.", "link": "<source link>"}
+        {"text": "Duotone's own code is free software under the GNU GPL version 3 or later.", "link": "https://github.com/studio-soul-ltd/duotone"}
       ]
     },
     {

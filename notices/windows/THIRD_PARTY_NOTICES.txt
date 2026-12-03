@@ -1,4 +1,4 @@
-Duotone v0.1.0 (14748abe54): third-party notices
+Duotone v0.1.0: third-party notices
 Platform: Windows (x64) (x86_64-pc-windows-gnu)
 
 Duotone is a free fan project, not affiliated with or endorsed by Nintendo, Game Freak,
@@ -7,9 +7,9 @@ Freak, Creatures and The Pokémon Company. Duotone contains none of the original
 builds the game from your own copy on your device.
 
 SOURCE CODE (GNU GPL version 3)
-  The complete corresponding source code of this build (melonDS with Duotone's changes,
-  Duotone's game code and Rust crates, and the build scripts) is at <source link: published with
-  the release, card ejyl9u64> (tag v0.1.0 (14748abe54)). We keep it there for at least three
+  The complete corresponding source code of this build (melonDS with Duotone's changes, the Rust
+  library linked into it, and the build scripts) is at
+  https://github.com/studio-soul-ltd/duotone (tag v0.1.0). We keep it there for at least three
   years after this release and for as long as we offer this build; if it is ever missing, ask us
   (the contact on the download page) and we will send it.
 
@@ -120,8 +120,8 @@ copyright files) and LICENSES/rust/<crate>-<version>/.
   whole app's source is public, so you can also rebuild and relink it). Qt's source code:
   https://download.qt.io/official_releases/qt/ (the version named above; on Windows the MSYS2
   package's source: https://packages.msys2.org/, on the Mac Homebrew's:
-  https://formulae.brew.sh/). Qt's own third-party parts: https://doc.qt.io/qt-6/licenses-used-
-  in-qt.html
+  https://formulae.brew.sh/). Qt's own third-party parts:
+  https://doc.qt.io/qt-6/licenses-used-in-qt.html
 
 -- SDL3 (Simple DirectMedia Layer) [sdl3]
   Licence: Zlib    Version: MSYS2 UCRT64 sdl3 at build time
@@ -347,8 +347,8 @@ copyright files) and LICENSES/rust/<crate>-<version>/.
   Home: https://ggbot.itch.io/pixelbasel-font
   In this app: font file
   Licence text: LICENSES/pixelbasel/OFL.txt
-  Pixelbasel by GGBotNet, licensed under the SIL Open Font License 1.1 (also in assets/OFL-
-  Pixelbasel.txt).
+  Pixelbasel by GGBotNet, licensed under the SIL Open Font License 1.1 (also in
+  assets/OFL-Pixelbasel.txt).
 
 ================================================================================================
 2. RUST CRATES (inside the app's Rust library, libduo_engine_c)

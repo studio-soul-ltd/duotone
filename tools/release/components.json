@@ -1,6 +1,6 @@
 {
   "_about": "Third-party components of the player builds (tools/release/notices.py -> THIRD_PARTY_NOTICES.txt + LICENSES/; docs/legal/licences.md). Each: id, name, licence (SPDX), url, platforms (mac / windows / android), how it's in the app (dynamic = its own library file next to the program, static = inside the program, part = part of melonDS's source), files (per platform: shell patterns of the library files in the package; tools/release/check.py matches every library file of a built app against them), licence_files (under tools/release/licences/), texts (full licence texts under tools/release/licences/texts/), version (mac: Homebrew formula, windows: MSYS2 UCRT64 package, android: the version build.sh fetches), notice (extra words the licence asks for). Rust crates are found by notices.py itself (cargo metadata), not listed here.",
-  "source_url_default": "<source link: published with the release, card ejyl9u64>",
+  "source_url_default": "https://github.com/studio-soul-ltd/duotone",
   "components": [
     {
       "id": "duotone",

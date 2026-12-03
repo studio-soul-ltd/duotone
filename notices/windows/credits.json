@@ -14,7 +14,7 @@
         },
         {
           "text": "Duotone's own code is free software under the GNU GPL version 3 or later.",
-          "link": "<source link>"
+          "link": "https://github.com/studio-soul-ltd/duotone"
         }
       ]
     },
@@ -112,6 +112,6 @@
       ]
     }
   ],
-  "build": "v0.1.0 (14748abe54)",
+  "build": "v0.1.0",
   "platform": "windows"
 }
