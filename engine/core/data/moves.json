@@ -1,0 +1,25 @@
+{
+  "_doc": "Duotone's own move rules, laid over battler's (data.rs, merged like data/items.json: objects key by key, anything else replaced). Quick Guard / Wide Guard: in Black 2 they share Protect / Detect / Endure's count of moves used in a row (captured from the game's own server: docs/BATTLE_ENGINE.md 'Quick Guard and Wide Guard'), so used again in a row they can fail. The user's rule (2026-11-30): that holds in TRIPLE battles only; in doubles and singles battler's newer rule stays (they never fail for being used in a row). Each still adds the 'stall' count (battler's own on_try_hit_side), so a Protect after a guard is less likely as before. The chance is battler's Protect chance (the same counter: 1/3 each time in a row, Gen 6+), not Gen 5's 1/2.",
+  "quickguard": {
+    "effect": {
+      "callbacks": {
+        "on_prepare_hit": [
+          "if $format.mons_per_side == 3:",
+          ["return func_call(any_mon_will_move_this_turn) and func_call(run_event_for_mon: StallMove)"],
+          "return func_call(any_mon_will_move_this_turn)"
+        ]
+      }
+    }
+  },
+  "wideguard": {
+    "effect": {
+      "callbacks": {
+        "on_prepare_hit": [
+          "if $format.mons_per_side == 3:",
+          ["return func_call(any_mon_will_move_this_turn) and func_call(run_event_for_mon: StallMove)"],
+          "return func_call(any_mon_will_move_this_turn)"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+Duotone: third-party notices
+
+- melonDS by Arisotura and the melonDS team, GPL-3.0 (https://github.com/melonDS-emu/melonDS). Duotone's emulator is melonDS 1.1 with emulator/melonds-overlay.patch applied.
+
+- battler battle engine by Jackson Nestelroad, MIT (https://github.com/jackson-nestelroad/battler); fetched by engine/setup.sh from our fork, not included here.
+
+- apicula by scurest, 0BSD (https://github.com/scurest/apicula); a trimmed copy in engine/vendor/apicula.
+
+- SSEQPlayer by Naram Qashat and kode54, WTFPL (https://github.com/kode54/SSEQPlayer); vendored by the melonDS patch in qt_sdl/sseq/.
+
+- Qt (LGPL-3.0), SDL (zlib), libarchive (BSD-2-Clause), zstd (BSD-3-Clause), ENet (MIT), FAAD2 (GPL-2.0-or-later, desktop builds): linked by the emulator build, not included here.
+
+- Other Rust crates: see each Cargo.lock; their licences are MIT / Apache-2.0 / BSD / Zlib / ISC / Unicode-3.0.
+
+- Pokémon and all related names are trademarks of Nintendo, Game Freak, Creatures and The Pokémon Company. Duotone is a free fan project, not affiliated with or endorsed by them. This repository contains none of the original game's files: players bring their own Pokémon Black 2.
+
+Our own code: GPL-3.0-or-later (LICENSE).

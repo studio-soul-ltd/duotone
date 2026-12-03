@@ -1,0 +1,48 @@
+{
+  "_doc": "Black 2 (US, this hack) overworld text windows, for the text overlay in our melonDS build (TextUI.cpp). Found 2026-11-18 from the user's save states 1-8: Juniper intro, Mom talking, a Yes/No question, receiving the Pokedex, the support-gift choice list, a trash can, the Poke Mart Buy list, receiving a Potion. All heap addresses vary; the overlay finds the structs by scanning RAM.",
+  "layers": {
+    "_doc": "Every top-screen text window is a GFL BMPWIN on main engine BG1 (overworld DISPCNT 0x00111718: BG0 3D, BG1 windows, BG2). 'Obtained' item messages use BG2. A closed window's tiles are cleared from the tile map (index 0); BG1 stays on.",
+    "message_bg": 1,
+    "item_message_bg": 2
+  },
+  "bmpwin": {
+    "_doc": "u16 magic 0x7FB2 (gone once freed), u8 frame (0-3 main engine BG, 4-7 sub engine), u8 x, y, w, h in tiles. The frame tiles sit one tile around it. Message window: (1, 1, 30, 4) at the top or (1, 19, 30, 4) at the bottom; Yes/No (24, 10, 7, 4); choice list (12, 1, 19, 6); Mart list (12, 1, 19, 16).",
+    "magic": "0x7FB2"
+  },
+  "strbuf": "u16 capacity, u16 length, u32 magic 0xB6F8D2EC, u16 text. Field messages: capacity 0x500 (expanded text and its template side by side); Juniper intro 0x640; battle 0x300. Codes: 0xFFFE newline, 0xF000 tag count params: BE01 new page (waits for A), BE00 scroll, FF00 p colour (0 normal, else blue), BD01 seen before an article.",
+  "printer": {
+    "_doc": "GFL print-stream task. P = text cursor (pointer into the STRBUF text being printed; = text end when done). P + 0x38 = task function 0x02021FB5 (static ARM9), P - 0xC = BMPWIN, P - 0x10 = status. Old printers stay allocated with stale cursors: valid only if the cursor lies inside a STRBUF's text and the window is open. While a list menu is up, the game may build the menu strings in the same 0x500 message buffer, so the overlay keeps the text it saw before.",
+    "task_function": "0x02021FB5",
+    "task_from_cursor": "0x38",
+    "bmpwin_from_cursor": "-0xC"
+  },
+  "menu_list": {
+    "_doc": "BMPMENULIST work, heap block named 'bmp_menulist.c' (expanded heap: u16 0x5544 'UD' = used / 0x4652 'RF' = free at name - 0x14; the data starts 0x1C after the name for choice lists, 0x18 for the Poke Mart's Buy / Sell / No thanks! menu (state 2, re-saved 2026-11-18), so both are tried). Used by Yes/No, script choice lists and the Mart. +0x00 item array of (STRBUF*, u32 param; Cancel = 0xFFFFFFFE), +0x0C u16 count, +0x0E u16 rows shown, +0x18 caller work, +0x24 -> PRINT_UTIL (+0 BMPWIN), +0x40 u16 first row shown, +0x42 u16 cursor row (selected item = +0x40 + +0x42).",
+    "count": "0x0C",
+    "rows": "0x0E",
+    "work": "0x18",
+    "print_util": "0x24",
+    "top": "0x40",
+    "cursor_row": "0x42"
+  },
+  "shop": {
+    "_doc": "Poke Mart struct = the Buy list's caller work (+0x18). +0x0C -> player money (u32), +0x20 items (u32 item, u32 price) x 45, +0x188 u32 item count, +0x1CC -> the BMPMENULIST (proves it's a shop). Windows: +0x18C 'Money' (1, 1, 9, 2), +0x190 amount (1, 3, 9, 2), +0x194 list, +0x198 (1, 15, 15, 2) and +0x19C (18, 15, 13, 2) the \"how many?\" step ('In Bag' / quantity and price), +0x224 u32 item being bought, +0x228 u32 unit price, +0x22C u32 max quantity, u16 +0x230 quantity, +0x10 -> bag (614 x (u16 item, u16 count)), item is 0 while browsing; window frames are on BG2 and the icon / cursor are OBJ, +0x1A0 description (5, 18, 27, 6), +0x1A4 message window (1, 19, 30, 4) with its text in the STRBUF at +0x1C0 (no printer once printed; open when columns 1-3 of its rows have tiles, the description starts at 5). Item descriptions = system text 63 (names 64), written to battle_data.tsv as I lines.",
+    "money_ptr": "0x0C",
+    "items": "0x20",
+    "count": "0x188",
+    "list": "0x1CC"
+  },
+  "sign": {
+    "_doc": "Signs are printed all at once (no printer task). Heap block 'field_msgbg.c': +0 BMPWIN (sign: (2, 19, 28, 4) on BG1), +0x0C STRBUF with the whole text, +0x14 u32 5 (window kind?). The game's sign window is light blue with a dark blue frame. Found in state 1 (re-saved 2026-11-18, Aspertia City sign)."
+  },
+  "bag": {
+    "_doc": "Bag = overlay 142 at 0x21998C0 (0x7DE0 bytes), found 2026-11-19 from save states 1-6 (Medicine cursor on 2nd / 7th item, item menu, Mart Sell browse / quantity / Yes-No). Loaded check: u32 0x01092183, 0x1D095842 at 0x2199978 (the cursor-index function: index = [w+0x830] + [w+0x834] + 1).",
+    "work": "procsys.c heap block, 0x1F70 bytes (0x225AF80 in those states). +0x00 GameData, +0x04 party, +0x0C bag param, +0x10 mode (0 field, 4 Mart Sell), +0x14 saved cursor record (u16 scroll[6] +0x00, u16 row[6] +0x0C, u16 last pocket +0x18; written when leaving a pocket), +0x18 bag items (save data), +0x4FC step function, +0x528 / +0x52C message STRBUFs (+0x52C = expanded text, '$' = Pokedollar), +0x79C task menu work, +0x814 sell quantity (Up/Down 1, Right/Left 10, 1..count), +0x82C pocket (0 Items, 1 Medicine, 2 TMs & HMs, 3 Berries, 4 Key Items, 5 Free Space), +0x830 cursor row 0-5, +0x834 scroll (starts at -1), +0x83C if set the list at +0x24 (u16 item, u16 count) x 310 is shown, +0x848 item-menu action per entry (0 Use, 3 Trash, 6 Give, 8 To Free Space, 10 Cancel), +0x8A0 item picked, +0x8C8 Free Space list object (+0xC 8-byte entries: u16 item, u32 shown = 1 at +4; +0x1404 u8 per item = in the bag)",
+    "steps": "+0x4FC: 0x219A851 browsing, 0x219A4D1 item menu, 0x219B0A1 sell quantity, 0x219B1A1 sell Yes/No",
+    "keys": "browsing (ov142 0x2199c70, key repeat): Down/Up = one item, wrapping; R/L = 6 items; Right/Left = next/previous pocket (wraps over 6)",
+    "pockets": "bag items + offset, slots (ARM9 0x20080fc, by bag pocket): 0 +0x000 x310, 1 +0x7D8 x48, 2 +0x624 x109, 3 +0x898 x64, 4 +0x4D8 x83; each (u16 item, u16 count), shown in order without items in Free Space (bit per item at bag items + 0x998, ARM9 0x2008308)",
+    "money": "u32 at bag items + 0x8D00 (save offsets 0x18400 items, 0x21100 money)",
+    "task_menu": "app_taskmenu work (+0x79C): u8 cursor at +0, u8 entry count at +0x24, entries at +0x1C (12 bytes: text pointer (u16 cap, u16 len, text at +8; may be freed), ...); done = ARM9 0x202dbe4, result = 0x202dc00 (the cursor byte)",
+    "prices": "item data NARC a/0/2/4: u16 at +0 = price / 10; the shop pays half (battle_data.tsv I lines' 5th column = price)"
+  }
+}

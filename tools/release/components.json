@@ -1,0 +1,397 @@
+{
+  "_about": "Third-party components of the player builds (tools/release/notices.py -> THIRD_PARTY_NOTICES.txt + LICENSES/; docs/legal/licences.md). Each: id, name, licence (SPDX), url, platforms (mac / windows / android), how it's in the app (dynamic = its own library file next to the program, static = inside the program, part = part of melonDS's source), files (per platform: shell patterns of the library files in the package; tools/release/check.py matches every library file of a built app against them), licence_files (under tools/release/licences/), texts (full licence texts under tools/release/licences/texts/), version (mac: Homebrew formula, windows: MSYS2 UCRT64 package, android: the version build.sh fetches), notice (extra words the licence asks for). Rust crates are found by notices.py itself (cargo metadata), not listed here.",
+  "source_url_default": "<source link: published with the release, card ejyl9u64>",
+  "components": [
+    {
+      "id": "duotone",
+      "name": "Duotone (our own code: the emulator's changes, the game code, the Rust crates duo-engine, duo-engine-capi, duo-engine-host, duo-ondevice, coop-client, coop-protocol, coop-relay)",
+      "licence": "GPL-3.0-or-later",
+      "url": "",
+      "platforms": ["mac", "windows", "android"],
+      "how": "static",
+      "files": {"mac": ["melonDS"], "windows": ["Duotone.exe"], "android": ["libmelonDS_arm64-v8a.so"]},
+      "texts": ["GPL-3.0"],
+      "notice": "Copyright (C) 2026 the Duotone developers. Free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with ABSOLUTELY NO WARRANTY."
+    },
+    {
+      "id": "melonds",
+      "name": "melonDS",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/melonDS-emu/melonDS",
+      "platforms": ["mac", "windows", "android"],
+      "how": "static",
+      "files": {"mac": ["melonDS"], "windows": ["Duotone.exe"], "android": ["libmelonDS_arm64-v8a.so"]},
+      "version": {"all": "1.1 + Duotone's changes"},
+      "texts": ["GPL-3.0"],
+      "notice": "Copyright 2016-2025 melonDS team (Arisotura and contributors). Duotone's app is a modified melonDS. melonDS is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version."
+    },
+    {
+      "id": "sseqplayer", "name": "SSEQPlayer (kode54's fork, from Naram Qashat's FSS-based player; in melonDS's qt_sdl/sseq)",
+      "licence": "WTFPL", "url": "https://github.com/kode54/SSEQPlayer",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "licence_files": ["sseqplayer/LICENSE.TXT"]
+    },
+    {
+      "id": "teakra", "name": "Teakra (DSi DSP emulator, part of melonDS)",
+      "licence": "MIT", "url": "https://github.com/wwylele/teakra",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "licence_files": ["teakra/LICENSE"]
+    },
+    {
+      "id": "blip-buf", "name": "blip_buf (part of melonDS)",
+      "licence": "LGPL-2.1-or-later", "url": "https://github.com/TASEmulators/blip_buf",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "texts": ["LGPL-2.1"],
+      "notice": "Copyright (C) 2003-2009 Shay Green. Its source is part of melonDS's source (src/blip-buf), published with ours; you may replace it and rebuild."
+    },
+    {
+      "id": "dolphin", "name": "Dolphin's code emitters and helpers (part of melonDS's JIT)",
+      "licence": "GPL-2.0-or-later", "url": "https://github.com/dolphin-emu/dolphin",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "texts": ["GPL-2.0"],
+      "notice": "Copyright Dolphin Emulator Project."
+    },
+    {
+      "id": "fatfs", "name": "FatFs (part of melonDS)",
+      "licence": "LicenseRef-FatFs (BSD-1-Clause style)", "url": "http://elm-chan.org/fsw/ff/",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "licence_files": ["fatfs/LICENSE.txt"]
+    },
+    {
+      "id": "tiny-aes-c", "name": "tiny-AES-c (part of melonDS)",
+      "licence": "Unlicense", "url": "https://github.com/kokke/tiny-AES-c",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "texts": ["Unlicense"]
+    },
+    {
+      "id": "xxhash", "name": "xxHash (part of melonDS)",
+      "licence": "BSD-2-Clause", "url": "https://github.com/Cyan4973/xxHash",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "licence_files": ["xxhash/LICENSE"]
+    },
+    {
+      "id": "libslirp", "name": "libslirp (part of melonDS)",
+      "licence": "BSD-3-Clause AND MIT", "url": "https://gitlab.freedesktop.org/slirp/libslirp",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "licence_files": ["libslirp/COPYRIGHT"]
+    },
+    {
+      "id": "toml11", "name": "toml11 (part of melonDS)",
+      "licence": "MIT", "url": "https://github.com/ToruNiina/toml11",
+      "platforms": ["mac", "windows", "android"], "how": "part",
+      "licence_files": ["toml11/LICENSE"]
+    },
+    {
+      "id": "melonds-small", "name": "Smaller pieces in melonDS: SHA-1 in C (Steve Reid, public domain), gif-h (Charlie Tangora, public domain), the glad OpenGL loader (generated, public domain; Khronos headers under the Khronos MIT-style licence), DuckStation's OpenGL context code (Connor McLaughlin, GPL-3.0)",
+      "licence": "LicenseRef-PublicDomain AND MIT AND GPL-3.0-or-later", "url": "https://github.com/melonDS-emu/melonDS",
+      "platforms": ["mac", "windows", "android"], "how": "part"
+    },
+    {
+      "id": "ds-illustration", "name": "Nintendo DS Lite illustrations in melonDS's input settings (from Dimensions.com, used with their permission)",
+      "licence": "LicenseRef-Dimensions-permission", "url": "https://www.dimensions.com/element/nintendo-ds-lite",
+      "platforms": ["mac", "windows"], "how": "part",
+      "licence_files": ["ds-illustration/LICENSE.md"]
+    },
+    {
+      "id": "qt", "name": "Qt 6 (Core, Gui, Widgets, Network, Multimedia, OpenGL, OpenGLWidgets, Concurrent, DBus, Svg, and its plugins)",
+      "licence": "LGPL-3.0-only", "url": "https://www.qt.io/",
+      "platforms": ["mac", "windows", "android"], "how": "dynamic",
+      "files": {
+        "mac": ["Qt*.framework", "PlugIns/*"],
+        "windows": ["Qt6*.dll", "platforms/*.dll", "styles/*.dll", "imageformats/*.dll", "networkinformation/*.dll", "tls/*.dll"],
+        "android": ["libQt6*.so", "libplugins_*.so"]
+      },
+      "version": {"mac": {"brew": "qtbase"}, "windows": {"msys2": "qt6-base"}, "android": "6.8.3"},
+      "texts": ["LGPL-3.0", "GPL-3.0"],
+      "notice": "Copyright (C) The Qt Company Ltd. and other contributors. Qt is used under the GNU Lesser General Public License version 3. Qt is dynamically linked: its libraries are separate files in this package, and you may replace them with your own build of the same Qt version (the whole app's source is public, so you can also rebuild and relink it). Qt's source code: https://download.qt.io/official_releases/qt/ (the version named above; on Windows the MSYS2 package's source: https://packages.msys2.org/, on the Mac Homebrew's: https://formulae.brew.sh/). Qt's own third-party parts: https://doc.qt.io/qt-6/licenses-used-in-qt.html"
+    },
+    {
+      "id": "ffmpeg", "name": "FFmpeg (libavcodec, libavformat, libavutil, libswresample, libswscale; Qt Multimedia's media backend, as shipped by Qt for Android)",
+      "licence": "LGPL-2.1-or-later", "url": "https://ffmpeg.org/",
+      "platforms": ["android"], "how": "dynamic",
+      "files": {"android": ["libavcodec.so", "libavformat.so", "libavutil.so", "libswresample.so", "libswscale.so"]},
+      "version": {"android": "7.1 (Qt 6.8.3's LGPL build)"},
+      "texts": ["LGPL-2.1"],
+      "notice": "This software uses code of FFmpeg (http://ffmpeg.org) licensed under the LGPLv2.1; its source can be downloaded at https://ffmpeg.org/download.html (release 7.1; Qt's build settings: https://code.qt.io/cgit/qt/qtmultimedia.git). Dynamically linked: the libraries are separate files in the APK."
+    },
+    {
+      "id": "sdl3", "name": "SDL3 (Simple DirectMedia Layer)",
+      "licence": "Zlib", "url": "https://www.libsdl.org/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libSDL3*.dylib"], "windows": ["SDL3.dll"]},
+      "version": {"mac": {"brew": "sdl3"}, "windows": {"msys2": "sdl3"}},
+      "licence_files": ["sdl3/LICENSE.txt"]
+    },
+    {
+      "id": "sdl2-compat", "name": "sdl2-compat (SDL2 over SDL3)",
+      "licence": "Zlib", "url": "https://github.com/libsdl-org/sdl2-compat",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libSDL2*.dylib"], "windows": ["SDL2.dll"]},
+      "version": {"mac": {"brew": "sdl2-compat"}, "windows": {"msys2": "sdl2-compat"}},
+      "licence_files": ["sdl2-compat/LICENSE.txt"]
+    },
+    {
+      "id": "libarchive", "name": "libarchive",
+      "licence": "BSD-2-Clause", "url": "https://www.libarchive.org/",
+      "platforms": ["mac", "windows", "android"], "how": "dynamic (Android: static)",
+      "files": {"mac": ["libarchive*.dylib"], "windows": ["libarchive-*.dll"]},
+      "version": {"mac": {"brew": "libarchive"}, "windows": {"msys2": "libarchive"}, "android": "3.7.7"},
+      "licence_files": ["libarchive/COPYING"]
+    },
+    {
+      "id": "zstd", "name": "Zstandard (zstd)",
+      "licence": "BSD-3-Clause", "url": "https://github.com/facebook/zstd",
+      "platforms": ["mac", "windows", "android"], "how": "dynamic (Android: static)",
+      "files": {"mac": ["libzstd*.dylib"], "windows": ["libzstd.dll"]},
+      "version": {"mac": {"brew": "zstd"}, "windows": {"msys2": "zstd"}, "android": "1.5.6"},
+      "licence_files": ["zstd/LICENSE"]
+    },
+    {
+      "id": "enet", "name": "ENet",
+      "licence": "MIT", "url": "https://github.com/lsalzman/enet",
+      "platforms": ["mac", "windows", "android"], "how": "dynamic (Android: static)",
+      "files": {"mac": ["libenet*.dylib"], "windows": ["libenet-*.dll"]},
+      "version": {"mac": {"brew": "enet"}, "windows": {"msys2": "enet"}, "android": "1.3.18"},
+      "licence_files": ["enet/LICENSE"]
+    },
+    {
+      "id": "faad2", "name": "FAAD2 (AAC decoder, DSi audio)",
+      "licence": "GPL-2.0-or-later", "url": "https://github.com/knik0/faad2",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libfaad*.dylib"], "windows": ["libfaad-*.dll"]},
+      "version": {"mac": {"brew": "faad2"}, "windows": {"msys2": "faad2"}},
+      "texts": ["GPL-2.0"],
+      "licence_files": ["faad2/AUTHORS"],
+      "notice": "Copyright (C) 2003-2005 M. Bakker, Nero AG, and the FAAD2 contributors. Code from FAAD2 is copyright (c) Nero AG, www.nero.com. Used under the GNU General Public License version 2 or later; its source: https://github.com/knik0/faad2 (the version named above)."
+    },
+    {
+      "id": "icu", "name": "ICU (International Components for Unicode; used by Qt)",
+      "licence": "Unicode-3.0", "url": "https://icu.unicode.org/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libicu*.dylib"], "windows": ["libicu*.dll"]},
+      "version": {"mac": {"brew": "icu4c"}, "windows": {"msys2": "icu"}},
+      "licence_files": ["icu/LICENSE"]
+    },
+    {
+      "id": "glib", "name": "GLib (libglib, libgthread; used by Qt and libslirp)",
+      "licence": "LGPL-2.1-or-later", "url": "https://gitlab.gnome.org/GNOME/glib",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libglib-*.dylib", "libgthread-*.dylib"], "windows": ["libglib-*.dll"]},
+      "version": {"mac": {"brew": "glib"}, "windows": {"msys2": "glib2"}},
+      "licence_files": ["glib/COPYING"],
+      "notice": "Copyright the GLib authors. Dynamically linked: you may replace it with your own build. Source: https://download.gnome.org/sources/glib/ (the version named above)."
+    },
+    {
+      "id": "gettext-libintl", "name": "GNU gettext runtime (libintl; used by GLib)",
+      "licence": "LGPL-2.1-or-later", "url": "https://www.gnu.org/software/gettext/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libintl*.dylib"], "windows": ["libintl-*.dll"]},
+      "version": {"mac": {"brew": "gettext"}, "windows": {"msys2": "gettext-runtime"}},
+      "licence_files": ["gettext-libintl/COPYING.LIB"],
+      "notice": "Copyright Free Software Foundation, Inc. Dynamically linked: you may replace it with your own build. Source: https://ftp.gnu.org/gnu/gettext/ (the version named above)."
+    },
+    {
+      "id": "libiconv", "name": "GNU libiconv (used by GLib / libintl)",
+      "licence": "LGPL-2.1-or-later", "url": "https://www.gnu.org/software/libiconv/",
+      "platforms": ["windows"], "how": "dynamic",
+      "files": {"windows": ["libiconv-*.dll"]},
+      "version": {"windows": {"msys2": "libiconv"}},
+      "licence_files": ["libiconv/COPYING.LIB"],
+      "notice": "Copyright Free Software Foundation, Inc. Dynamically linked: you may replace it with your own build. Source: https://ftp.gnu.org/gnu/libiconv/ (the version named above)."
+    },
+    {
+      "id": "pcre2", "name": "PCRE2 (used by Qt and GLib)",
+      "licence": "BSD-3-Clause WITH PCRE2-exception", "url": "https://github.com/PCRE2Project/pcre2",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libpcre2-*.dylib"], "windows": ["libpcre2-*.dll"]},
+      "version": {"mac": {"brew": "pcre2"}, "windows": {"msys2": "pcre2"}},
+      "licence_files": ["pcre2/LICENCE.md"]
+    },
+    {
+      "id": "harfbuzz", "name": "HarfBuzz (used by Qt)",
+      "licence": "MIT", "url": "https://harfbuzz.github.io/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libharfbuzz*.dylib"], "windows": ["libharfbuzz-*.dll"]},
+      "version": {"mac": {"brew": "harfbuzz"}, "windows": {"msys2": "harfbuzz"}},
+      "licence_files": ["harfbuzz/COPYING"]
+    },
+    {
+      "id": "freetype", "name": "FreeType (used by Qt)",
+      "licence": "FTL", "url": "https://freetype.org/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libfreetype*.dylib"], "windows": ["libfreetype-*.dll"]},
+      "version": {"mac": {"brew": "freetype"}, "windows": {"msys2": "freetype"}},
+      "licence_files": ["freetype/FTL.TXT"],
+      "notice": "Portions of this software are copyright (C) The FreeType Project (www.freetype.org). All rights reserved. (Used under the FreeType License.)"
+    },
+    {
+      "id": "graphite2", "name": "Graphite2 (used by HarfBuzz)",
+      "licence": "LGPL-2.1-or-later OR MPL-2.0 OR GPL-2.0-or-later", "url": "https://github.com/silnrsi/graphite",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libgraphite2*.dylib"], "windows": ["libgraphite2.dll"]},
+      "version": {"mac": {"brew": "graphite2"}, "windows": {"msys2": "graphite2"}},
+      "texts": ["LGPL-2.1"],
+      "licence_files": ["graphite2/LICENSE"],
+      "notice": "Copyright SIL International. Used under the LGPL 2.1 (or later): dynamically linked, replaceable. Source: https://github.com/silnrsi/graphite/releases (the version named above)."
+    },
+    {
+      "id": "libpng", "name": "libpng (used by Qt and FreeType)",
+      "licence": "libpng-2.0", "url": "http://www.libpng.org/pub/png/libpng.html",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libpng*.dylib"], "windows": ["libpng*.dll"]},
+      "version": {"mac": {"brew": "libpng"}, "windows": {"msys2": "libpng"}},
+      "licence_files": ["libpng/LICENSE"]
+    },
+    {
+      "id": "libjpeg-turbo", "name": "libjpeg-turbo (Qt's JPEG plugin)",
+      "licence": "IJG AND BSD-3-Clause AND Zlib", "url": "https://libjpeg-turbo.org/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libjpeg*.dylib"], "windows": ["libjpeg-*.dll"]},
+      "version": {"mac": {"brew": "jpeg-turbo"}, "windows": {"msys2": "libjpeg-turbo"}},
+      "licence_files": ["libjpeg-turbo/LICENSE.md", "libjpeg-turbo/README.ijg"],
+      "notice": "This software is based in part on the work of the Independent JPEG Group."
+    },
+    {
+      "id": "double-conversion", "name": "double-conversion (used by Qt)",
+      "licence": "BSD-3-Clause", "url": "https://github.com/google/double-conversion",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libdouble-conversion*.dylib"], "windows": ["libdouble-conversion.dll"]},
+      "version": {"mac": {"brew": "double-conversion"}, "windows": {"msys2": "double-conversion"}},
+      "licence_files": ["double-conversion/LICENSE"]
+    },
+    {
+      "id": "md4c", "name": "MD4C (used by Qt)",
+      "licence": "MIT", "url": "https://github.com/mity/md4c",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libmd4c*.dylib"], "windows": ["libmd4c.dll"]},
+      "version": {"mac": {"brew": "md4c"}, "windows": {"msys2": "md4c"}},
+      "licence_files": ["md4c/LICENSE.md"]
+    },
+    {
+      "id": "brotli", "name": "Brotli (used by Qt and FreeType)",
+      "licence": "MIT", "url": "https://github.com/google/brotli",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libbrotli*.dylib"], "windows": ["libbrotli*.dll"]},
+      "version": {"mac": {"brew": "brotli"}, "windows": {"msys2": "brotli"}},
+      "licence_files": ["brotli/LICENSE"]
+    },
+    {
+      "id": "lz4", "name": "LZ4 (used by libarchive)",
+      "licence": "BSD-2-Clause", "url": "https://github.com/lz4/lz4",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["liblz4*.dylib"], "windows": ["liblz4.dll"]},
+      "version": {"mac": {"brew": "lz4"}, "windows": {"msys2": "lz4"}},
+      "licence_files": ["lz4/LICENSE"]
+    },
+    {
+      "id": "xz", "name": "XZ Utils' liblzma (used by libarchive)",
+      "licence": "0BSD", "url": "https://tukaani.org/xz/",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["liblzma*.dylib"], "windows": ["liblzma-*.dll"]},
+      "version": {"mac": {"brew": "xz"}, "windows": {"msys2": "xz"}},
+      "licence_files": ["xz/COPYING", "xz/COPYING.0BSD"]
+    },
+    {
+      "id": "libb2", "name": "libb2 (BLAKE2; used by libarchive)",
+      "licence": "CC0-1.0", "url": "https://github.com/BLAKE2/libb2",
+      "platforms": ["mac", "windows"], "how": "dynamic",
+      "files": {"mac": ["libb2*.dylib"], "windows": ["libb2-*.dll"]},
+      "version": {"mac": {"brew": "libb2"}, "windows": {"msys2": "libb2"}},
+      "licence_files": ["libb2/LICENSE"]
+    },
+    {
+      "id": "bzip2", "name": "bzip2 (used by libarchive and FreeType)",
+      "licence": "bzip2-1.0.6", "url": "https://sourceware.org/bzip2/",
+      "platforms": ["windows"], "how": "dynamic",
+      "files": {"windows": ["libbz2-*.dll"]},
+      "version": {"windows": {"msys2": "bzip2"}},
+      "licence_files": ["bzip2/LICENSE"]
+    },
+    {
+      "id": "zlib", "name": "zlib",
+      "licence": "Zlib", "url": "https://zlib.net/",
+      "platforms": ["windows"], "how": "dynamic",
+      "files": {"windows": ["zlib1.dll", "libz-*.dll"]},
+      "version": {"windows": {"msys2": "zlib"}},
+      "licence_files": ["zlib/LICENSE"]
+    },
+    {
+      "id": "openssl", "name": "OpenSSL (libssl, libcrypto; Qt Network's TLS)",
+      "licence": "Apache-2.0", "url": "https://www.openssl.org/",
+      "platforms": ["mac"], "how": "dynamic",
+      "files": {"mac": ["libssl*.dylib", "libcrypto*.dylib"]},
+      "version": {"mac": {"brew": "openssl"}},
+      "licence_files": ["openssl/LICENSE.txt"]
+    },
+    {
+      "id": "dbus", "name": "D-Bus library (libdbus; used by Qt DBus)",
+      "licence": "AFL-2.1 OR GPL-2.0-or-later", "url": "https://www.freedesktop.org/wiki/Software/dbus/",
+      "platforms": ["mac"], "how": "dynamic",
+      "files": {"mac": ["libdbus*.dylib"]},
+      "version": {"mac": {"brew": "dbus"}},
+      "licence_files": ["dbus/COPYING"],
+      "notice": "Used under the Academic Free License 2.1."
+    },
+    {
+      "id": "gcc-runtime", "name": "GCC runtime libraries (libgcc_s, libstdc++)",
+      "licence": "GPL-3.0-or-later WITH GCC-exception-3.1", "url": "https://gcc.gnu.org/",
+      "platforms": ["windows"], "how": "dynamic",
+      "files": {"windows": ["libgcc_s_*.dll", "libstdc++-*.dll"]},
+      "version": {"windows": {"msys2": "libgcc"}},
+      "texts": ["GPL-3.0", "GCC-exception-3.1"],
+      "notice": "Copyright Free Software Foundation, Inc. Under the GCC Runtime Library Exception 3.1 the programs that use them may be under any licence."
+    },
+    {
+      "id": "mingw-w64", "name": "MinGW-w64 runtime and winpthreads",
+      "licence": "ZPL-2.1 AND MIT AND BSD-3-Clause AND LicenseRef-PublicDomain", "url": "https://www.mingw-w64.org/",
+      "platforms": ["windows"], "how": "dynamic (winpthreads) and static (the C runtime's start-up code)",
+      "files": {"windows": ["libwinpthread-*.dll"]},
+      "version": {"windows": {"msys2": "winpthreads"}},
+      "licence_files": ["mingw-w64/COPYING.MinGW-w64-runtime.txt", "mingw-w64/COPYING.MinGW-w64.txt", "mingw-w64/COPYING.winpthreads"]
+    },
+    {
+      "id": "llvm-libcxx", "name": "LLVM libc++ (the Android NDK's C++ library)",
+      "licence": "Apache-2.0 WITH LLVM-exception", "url": "https://libcxx.llvm.org/",
+      "platforms": ["android"], "how": "dynamic",
+      "files": {"android": ["libc++_shared.so"]},
+      "version": {"android": "Android NDK r27"},
+      "licence_files": ["llvm-libcxx/LICENSE.TXT"]
+    },
+    {
+      "id": "rust-std", "name": "The Rust standard library (inside the app's Rust library)",
+      "licence": "MIT OR Apache-2.0", "url": "https://www.rust-lang.org/",
+      "platforms": ["mac", "windows", "android"], "how": "static",
+      "texts": ["MIT", "Apache-2.0"],
+      "notice": "Copyright The Rust Project Developers. Used under the MIT licence (or, at your option, Apache-2.0)."
+    },
+    {
+      "id": "battler", "name": "battler (the battle engine: battler, battler-choice, battler-data, battler-prng; our fork github.com/studio-soul-ltd/battler, branch duotone)",
+      "licence": "MIT", "url": "https://github.com/jackson-nestelroad/battler",
+      "platforms": ["mac", "windows", "android"], "how": "static",
+      "licence_files": ["battler/LICENSE"],
+      "notice": "Its battle data (engine-data/: names and numbers) ships with the app under the same licence."
+    },
+    {
+      "id": "apicula", "name": "apicula (Nitro models to glTF; vendored and trimmed in engine/vendor/apicula)",
+      "licence": "0BSD", "url": "https://github.com/scurest/apicula",
+      "platforms": ["mac", "windows", "android"], "how": "static",
+      "licence_files": ["apicula/LICENSE"]
+    },
+    {
+      "id": "pixelbasel", "name": "Pixelbasel font by GGBotNet (assets/Pixelbasel.ttf)",
+      "licence": "OFL-1.1", "url": "https://ggbot.itch.io/pixelbasel-font",
+      "platforms": ["mac", "windows", "android"], "how": "font file",
+      "licence_files": ["pixelbasel/OFL.txt"],
+      "notice": "Pixelbasel by GGBotNet, licensed under the SIL Open Font License 1.1 (also in assets/OFL-Pixelbasel.txt)."
+    }
+  ],
+  "credits_only": [
+    {
+      "id": "smogon-sprites", "name": "Gen 6+ battle sprites and the menu icons made from them (#650 onwards and newer forms)",
+      "by": "the Smogon Sprite Project contributors",
+      "url": "https://www.smogon.com/forums/threads/x-y-sprite-project.3486712/",
+      "more": "https://github.com/smogon/sprites",
+      "notice": "Gen 6+ sprites: the Smogon Sprite Project contributors (the X/Y Sprite Project, https://www.smogon.com/forums/threads/x-y-sprite-project.3486712/, and https://github.com/smogon/sprites). Community art used with credit, for a free non-profit fan project; not under an open licence. These sprites are inside the Duotone patch, not in the app's files. Each artist is named in the app: Options > More > Credits > Sprite artists."
+    }
+  ]
+}

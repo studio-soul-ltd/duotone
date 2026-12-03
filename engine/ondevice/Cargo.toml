@@ -1,0 +1,15 @@
+[package]
+name = "duo-ondevice"
+description = "Makes the app's ROM-made files (battle_data.tsv, icons, the save screen's Kyurem) on the player's device from their own Black 2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Nitro models to glTF (our trimmed copy of apicula, 0BSD: ../vendor/apicula)
+apicula = { path = "../vendor/apicula" }
+# zlib for our PNGs (pure Rust; the same one apicula's PNG writer uses)
+miniz_oxide = "=0.7.4"
+# the base ROM's fingerprint (SHA-1; tiny, no dependencies)
+sha1_smol = "1"
+serde_json = "1"

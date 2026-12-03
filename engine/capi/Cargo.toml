@@ -1,0 +1,29 @@
+[package]
+name = "duo-engine-capi"
+description = "The battle engine's C API, for melonDS (libduo_engine_c.a, include/duo_engine.h)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Rust note: `crate-type` says what to build (see coop/client/Cargo.toml):
+#   rlib       a normal Rust library, for our tests
+#   staticlib  a C-style static library (libduo_engine_c.a) that melonDS links into its program
+[lib]
+name = "duo_engine_c"
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+duo-engine = { path = "../core" }
+# the host: one game battle through the relay's mailbox (duo_host_*)
+duo-engine-host = { path = "../host" }
+# The co-op client (coop/client) comes along inside this library: melonDS can link only one
+# Rust static library, because each carries its own copy of Rust's standard library (two give
+# "duplicate symbol rust_eh_personality"). Its C functions (coop_connect, …) are kept as they are.
+coop-client = { path = "../../coop/client" }
+# the files the app makes on the player's device from their own ROM (duo_ondevice_*, src/ondevice.rs)
+duo-ondevice = { path = "../ondevice" }
+serde_json = "1"
+
+# the player build (make release): the host's test switches left out (engine/host's `release`)
+[features]
+release = ["duo-engine-host/release"]

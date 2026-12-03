@@ -1,0 +1,24 @@
+# apicula (github.com/scurest/apicula), 0BSD (LICENSE), trimmed to a library: Nitro models to
+# glTF in memory. See src/lib.rs for what changed. Versions pinned to upstream's Cargo.lock at
+# commit 3d4e91e1, so the PNGs it writes are byte for byte what the apicula program writes.
+[package]
+name = "apicula"
+version = "0.1.1-duotone"
+authors = ["scurest <scurest@users.noreply.github.com>"]
+license = "0BSD"
+edition = "2021"
+publish = false
+
+[dependencies]
+cgmath = "=0.16.1"
+json = "=0.12.4"
+log = "0.4.6"
+png = "=0.17.13"
+flate2 = "=1.0.30"
+miniz_oxide = "=0.7.4"
+fdeflate = "=0.3.4"
+
+[lib]
+# upstream's doc comments hold maths, not Rust (their blocks are fenced as ```text, since an
+# explicit `cargo test --doc` ignores this setting)
+doctest = false

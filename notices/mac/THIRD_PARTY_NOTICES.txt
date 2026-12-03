@@ -1,0 +1,431 @@
+Duotone v0.1.0 (14748abe54): third-party notices
+Platform: Mac (Apple Silicon) (aarch64-apple-darwin)
+
+Duotone is a free fan project, not affiliated with or endorsed by Nintendo, Game Freak,
+Creatures or The Pokémon Company. Pokémon and all related names are trademarks of Nintendo, Game
+Freak, Creatures and The Pokémon Company. Duotone contains none of the original game's files: it
+builds the game from your own copy on your device.
+
+SOURCE CODE (GNU GPL version 3)
+  The complete corresponding source code of this build (melonDS with Duotone's changes,
+  Duotone's game code and Rust crates, and the build scripts) is at <source link: published with
+  the release, card ejyl9u64> (tag v0.1.0 (14748abe54)). We keep it there for at least three
+  years after this release and for as long as we offer this build; if it is ever missing, ask us
+  (the contact on the download page) and we will send it.
+
+Full licence texts are in the LICENSES folder next to this file: LICENSES/texts/ (the GPL, LGPL,
+Apache and other standard texts), LICENSES/<component>/ (each component's own licence and
+copyright files) and LICENSES/rust/<crate>-<version>/.
+
+================================================================================================
+1. COMPONENTS
+================================================================================================
+
+-- Duotone (our own code: the emulator's changes, the game code, the Rust crates duo-engine, duo-engine-capi, duo-engine-host, duo-ondevice, coop-client, coop-protocol, coop-relay) [duotone]
+  Licence: GPL-3.0-or-later
+  In this app: built into the program
+  Licence text: LICENSES/texts/GPL-3.0.txt
+  Copyright (C) 2026 the Duotone developers. Free software: you can redistribute it and/or
+  modify it under the terms of the GNU General Public License as published by the Free Software
+  Foundation, either version 3 of the License, or (at your option) any later version. It comes
+  with ABSOLUTELY NO WARRANTY.
+
+-- melonDS [melonds]
+  Licence: GPL-3.0-or-later    Version: 1.1 + Duotone's changes
+  Home: https://github.com/melonDS-emu/melonDS
+  In this app: built into the program
+  Licence text: LICENSES/texts/GPL-3.0.txt
+  Copyright 2016-2025 melonDS team (Arisotura and contributors). Duotone's app is a modified
+  melonDS. melonDS is free software: you can redistribute it and/or modify it under the terms of
+  the GNU General Public License as published by the Free Software Foundation, either version 3
+  of the License, or (at your option) any later version.
+
+-- SSEQPlayer (kode54's fork, from Naram Qashat's FSS-based player; in melonDS's qt_sdl/sseq) [sseqplayer]
+  Licence: WTFPL
+  Home: https://github.com/kode54/SSEQPlayer
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/sseqplayer/LICENSE.TXT
+
+-- Teakra (DSi DSP emulator, part of melonDS) [teakra]
+  Licence: MIT
+  Home: https://github.com/wwylele/teakra
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/teakra/LICENSE
+
+-- blip_buf (part of melonDS) [blip-buf]
+  Licence: LGPL-2.1-or-later
+  Home: https://github.com/TASEmulators/blip_buf
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/texts/LGPL-2.1.txt
+  Copyright (C) 2003-2009 Shay Green. Its source is part of melonDS's source (src/blip-buf),
+  published with ours; you may replace it and rebuild.
+
+-- Dolphin's code emitters and helpers (part of melonDS's JIT) [dolphin]
+  Licence: GPL-2.0-or-later
+  Home: https://github.com/dolphin-emu/dolphin
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/texts/GPL-2.0.txt
+  Copyright Dolphin Emulator Project.
+
+-- FatFs (part of melonDS) [fatfs]
+  Licence: LicenseRef-FatFs (BSD-1-Clause style)
+  Home: http://elm-chan.org/fsw/ff/
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/fatfs/LICENSE.txt
+
+-- tiny-AES-c (part of melonDS) [tiny-aes-c]
+  Licence: Unlicense
+  Home: https://github.com/kokke/tiny-AES-c
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/texts/Unlicense.txt
+
+-- xxHash (part of melonDS) [xxhash]
+  Licence: BSD-2-Clause
+  Home: https://github.com/Cyan4973/xxHash
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/xxhash/LICENSE
+
+-- libslirp (part of melonDS) [libslirp]
+  Licence: BSD-3-Clause AND MIT
+  Home: https://gitlab.freedesktop.org/slirp/libslirp
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/libslirp/COPYRIGHT
+
+-- toml11 (part of melonDS) [toml11]
+  Licence: MIT
+  Home: https://github.com/ToruNiina/toml11
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/toml11/LICENSE
+
+-- Smaller pieces in melonDS: SHA-1 in C (Steve Reid, public domain), gif-h (Charlie Tangora, public domain), the glad OpenGL loader (generated, public domain; Khronos headers under the Khronos MIT-style licence), DuckStation's OpenGL context code (Connor McLaughlin, GPL-3.0) [melonds-small]
+  Licence: LicenseRef-PublicDomain AND MIT AND GPL-3.0-or-later
+  Home: https://github.com/melonDS-emu/melonDS
+  In this app: part of melonDS's source, built into the program
+
+-- Nintendo DS Lite illustrations in melonDS's input settings (from Dimensions.com, used with their permission) [ds-illustration]
+  Licence: LicenseRef-Dimensions-permission
+  Home: https://www.dimensions.com/element/nintendo-ds-lite
+  In this app: part of melonDS's source, built into the program
+  Licence text: LICENSES/ds-illustration/LICENSE.md
+
+-- Qt 6 (Core, Gui, Widgets, Network, Multimedia, OpenGL, OpenGLWidgets, Concurrent, DBus, Svg, and its plugins) [qt]
+  Licence: LGPL-3.0-only    Version: 6.12.0
+  Home: https://www.qt.io/
+  In this app: its own library file(s) in this package
+  Files: Qt*.framework, PlugIns/*
+  Licence text: LICENSES/texts/LGPL-3.0.txt, LICENSES/texts/GPL-3.0.txt
+  Copyright (C) The Qt Company Ltd. and other contributors. Qt is used under the GNU Lesser
+  General Public License version 3. Qt is dynamically linked: its libraries are separate files
+  in this package, and you may replace them with your own build of the same Qt version (the
+  whole app's source is public, so you can also rebuild and relink it). Qt's source code:
+  https://download.qt.io/official_releases/qt/ (the version named above; on Windows the MSYS2
+  package's source: https://packages.msys2.org/, on the Mac Homebrew's:
+  https://formulae.brew.sh/). Qt's own third-party parts: https://doc.qt.io/qt-6/licenses-used-
+  in-qt.html
+
+-- SDL3 (Simple DirectMedia Layer) [sdl3]
+  Licence: Zlib    Version: 3.4.20
+  Home: https://www.libsdl.org/
+  In this app: its own library file(s) in this package
+  Files: libSDL3*.dylib
+  Licence text: LICENSES/sdl3/LICENSE.txt
+
+-- sdl2-compat (SDL2 over SDL3) [sdl2-compat]
+  Licence: Zlib    Version: 2.32.74
+  Home: https://github.com/libsdl-org/sdl2-compat
+  In this app: its own library file(s) in this package
+  Files: libSDL2*.dylib
+  Licence text: LICENSES/sdl2-compat/LICENSE.txt
+
+-- libarchive [libarchive]
+  Licence: BSD-2-Clause    Version: 3.8.11
+  Home: https://www.libarchive.org/
+  In this app: dynamic (Android: static)
+  Files: libarchive*.dylib
+  Licence text: LICENSES/libarchive/COPYING
+
+-- Zstandard (zstd) [zstd]
+  Licence: BSD-3-Clause    Version: 1.5.7
+  Home: https://github.com/facebook/zstd
+  In this app: dynamic (Android: static)
+  Files: libzstd*.dylib
+  Licence text: LICENSES/zstd/LICENSE
+
+-- ENet [enet]
+  Licence: MIT    Version: 1.3.18
+  Home: https://github.com/lsalzman/enet
+  In this app: dynamic (Android: static)
+  Files: libenet*.dylib
+  Licence text: LICENSES/enet/LICENSE
+
+-- FAAD2 (AAC decoder, DSi audio) [faad2]
+  Licence: GPL-2.0-or-later    Version: 2.11.4
+  Home: https://github.com/knik0/faad2
+  In this app: its own library file(s) in this package
+  Files: libfaad*.dylib
+  Licence text: LICENSES/texts/GPL-2.0.txt, LICENSES/faad2/AUTHORS
+  Copyright (C) 2003-2005 M. Bakker, Nero AG, and the FAAD2 contributors. Code from FAAD2 is
+  copyright (c) Nero AG, www.nero.com. Used under the GNU General Public License version 2 or
+  later; its source: https://github.com/knik0/faad2 (the version named above).
+
+-- ICU (International Components for Unicode; used by Qt) [icu]
+  Licence: Unicode-3.0    Version: 79.1
+  Home: https://icu.unicode.org/
+  In this app: its own library file(s) in this package
+  Files: libicu*.dylib
+  Licence text: LICENSES/icu/LICENSE
+
+-- GLib (libglib, libgthread; used by Qt and libslirp) [glib]
+  Licence: LGPL-2.1-or-later    Version: 2.90.1
+  Home: https://gitlab.gnome.org/GNOME/glib
+  In this app: its own library file(s) in this package
+  Files: libglib-*.dylib, libgthread-*.dylib
+  Licence text: LICENSES/glib/COPYING
+  Copyright the GLib authors. Dynamically linked: you may replace it with your own build.
+  Source: https://download.gnome.org/sources/glib/ (the version named above).
+
+-- GNU gettext runtime (libintl; used by GLib) [gettext-libintl]
+  Licence: LGPL-2.1-or-later    Version: 1.0
+  Home: https://www.gnu.org/software/gettext/
+  In this app: its own library file(s) in this package
+  Files: libintl*.dylib
+  Licence text: LICENSES/gettext-libintl/COPYING.LIB
+  Copyright Free Software Foundation, Inc. Dynamically linked: you may replace it with your own
+  build. Source: https://ftp.gnu.org/gnu/gettext/ (the version named above).
+
+-- PCRE2 (used by Qt and GLib) [pcre2]
+  Licence: BSD-3-Clause WITH PCRE2-exception    Version: 10.49
+  Home: https://github.com/PCRE2Project/pcre2
+  In this app: its own library file(s) in this package
+  Files: libpcre2-*.dylib
+  Licence text: LICENSES/pcre2/LICENCE.md
+
+-- HarfBuzz (used by Qt) [harfbuzz]
+  Licence: MIT    Version: 15.1.0
+  Home: https://harfbuzz.github.io/
+  In this app: its own library file(s) in this package
+  Files: libharfbuzz*.dylib
+  Licence text: LICENSES/harfbuzz/COPYING
+
+-- FreeType (used by Qt) [freetype]
+  Licence: FTL    Version: 2.15.0
+  Home: https://freetype.org/
+  In this app: its own library file(s) in this package
+  Files: libfreetype*.dylib
+  Licence text: LICENSES/freetype/FTL.TXT
+  Portions of this software are copyright (C) The FreeType Project (www.freetype.org). All
+  rights reserved. (Used under the FreeType License.)
+
+-- Graphite2 (used by HarfBuzz) [graphite2]
+  Licence: LGPL-2.1-or-later OR MPL-2.0 OR GPL-2.0-or-later    Version: 1.3.15
+  Home: https://github.com/silnrsi/graphite
+  In this app: its own library file(s) in this package
+  Files: libgraphite2*.dylib
+  Licence text: LICENSES/texts/LGPL-2.1.txt, LICENSES/graphite2/LICENSE
+  Copyright SIL International. Used under the LGPL 2.1 (or later): dynamically linked,
+  replaceable. Source: https://github.com/silnrsi/graphite/releases (the version named above).
+
+-- libpng (used by Qt and FreeType) [libpng]
+  Licence: libpng-2.0    Version: 1.6.59
+  Home: http://www.libpng.org/pub/png/libpng.html
+  In this app: its own library file(s) in this package
+  Files: libpng*.dylib
+  Licence text: LICENSES/libpng/LICENSE
+
+-- libjpeg-turbo (Qt's JPEG plugin) [libjpeg-turbo]
+  Licence: IJG AND BSD-3-Clause AND Zlib    Version: 3.2.1
+  Home: https://libjpeg-turbo.org/
+  In this app: its own library file(s) in this package
+  Files: libjpeg*.dylib
+  Licence text: LICENSES/libjpeg-turbo/LICENSE.md, LICENSES/libjpeg-turbo/README.ijg
+  This software is based in part on the work of the Independent JPEG Group.
+
+-- double-conversion (used by Qt) [double-conversion]
+  Licence: BSD-3-Clause    Version: 3.4.0
+  Home: https://github.com/google/double-conversion
+  In this app: its own library file(s) in this package
+  Files: libdouble-conversion*.dylib
+  Licence text: LICENSES/double-conversion/LICENSE
+
+-- MD4C (used by Qt) [md4c]
+  Licence: MIT    Version: 0.6.0
+  Home: https://github.com/mity/md4c
+  In this app: its own library file(s) in this package
+  Files: libmd4c*.dylib
+  Licence text: LICENSES/md4c/LICENSE.md
+
+-- Brotli (used by Qt and FreeType) [brotli]
+  Licence: MIT    Version: 1.2.1
+  Home: https://github.com/google/brotli
+  In this app: its own library file(s) in this package
+  Files: libbrotli*.dylib
+  Licence text: LICENSES/brotli/LICENSE
+
+-- LZ4 (used by libarchive) [lz4]
+  Licence: BSD-2-Clause    Version: 1.11.1
+  Home: https://github.com/lz4/lz4
+  In this app: its own library file(s) in this package
+  Files: liblz4*.dylib
+  Licence text: LICENSES/lz4/LICENSE
+
+-- XZ Utils' liblzma (used by libarchive) [xz]
+  Licence: 0BSD    Version: 5.8.4
+  Home: https://tukaani.org/xz/
+  In this app: its own library file(s) in this package
+  Files: liblzma*.dylib
+  Licence text: LICENSES/xz/COPYING, LICENSES/xz/COPYING.0BSD
+
+-- libb2 (BLAKE2; used by libarchive) [libb2]
+  Licence: CC0-1.0    Version: 0.98.1
+  Home: https://github.com/BLAKE2/libb2
+  In this app: its own library file(s) in this package
+  Files: libb2*.dylib
+  Licence text: LICENSES/libb2/LICENSE
+
+-- OpenSSL (libssl, libcrypto; Qt Network's TLS) [openssl]
+  Licence: Apache-2.0    Version: 4.1.0
+  Home: https://www.openssl.org/
+  In this app: its own library file(s) in this package
+  Files: libssl*.dylib, libcrypto*.dylib
+  Licence text: LICENSES/openssl/LICENSE.txt
+
+-- D-Bus library (libdbus; used by Qt DBus) [dbus]
+  Licence: AFL-2.1 OR GPL-2.0-or-later    Version: 1.16.4
+  Home: https://www.freedesktop.org/wiki/Software/dbus/
+  In this app: its own library file(s) in this package
+  Files: libdbus*.dylib
+  Licence text: LICENSES/dbus/COPYING
+  Used under the Academic Free License 2.1.
+
+-- The Rust standard library (inside the app's Rust library) [rust-std]
+  Licence: MIT OR Apache-2.0
+  Home: https://www.rust-lang.org/
+  In this app: built into the program
+  Licence text: LICENSES/texts/MIT.txt, LICENSES/texts/Apache-2.0.txt
+  Copyright The Rust Project Developers. Used under the MIT licence (or, at your option,
+  Apache-2.0).
+
+-- battler (the battle engine: battler, battler-choice, battler-data, battler-prng; our fork github.com/studio-soul-ltd/battler, branch duotone) [battler]
+  Licence: MIT
+  Home: https://github.com/jackson-nestelroad/battler
+  In this app: built into the program
+  Licence text: LICENSES/battler/LICENSE
+  Its battle data (engine-data/: names and numbers) ships with the app under the same licence.
+
+-- apicula (Nitro models to glTF; vendored and trimmed in engine/vendor/apicula) [apicula]
+  Licence: 0BSD
+  Home: https://github.com/scurest/apicula
+  In this app: built into the program
+  Licence text: LICENSES/apicula/LICENSE
+
+-- Pixelbasel font by GGBotNet (assets/Pixelbasel.ttf) [pixelbasel]
+  Licence: OFL-1.1
+  Home: https://ggbot.itch.io/pixelbasel-font
+  In this app: font file
+  Licence text: LICENSES/pixelbasel/OFL.txt
+  Pixelbasel by GGBotNet, licensed under the SIL Open Font License 1.1 (also in assets/OFL-
+  Pixelbasel.txt).
+
+================================================================================================
+2. RUST CRATES (inside the app's Rust library, libduo_engine_c)
+================================================================================================
+
+Each line: crate version, licence, licence files. Crates under a choice of licences ("MIT OR
+Apache-2.0") are used under the first one named; the texts of all are included.
+
+  crate: adler 1.0.2  [0BSD OR MIT OR Apache-2.0]  LICENSES/rust/adler-1.0.2/
+  crate: ahash 0.8.15  [MIT OR Apache-2.0]  LICENSES/rust/ahash-0.8.15/
+  crate: aho-corasick 1.1.5  [Unlicense OR MIT]  LICENSES/rust/aho-corasick-1.1.5/
+  crate: allocator-api2 0.2.22  [MIT OR Apache-2.0]  LICENSES/rust/allocator-api2-0.2.22/
+  crate: anyhow 1.0.105  [MIT OR Apache-2.0]  LICENSES/rust/anyhow-1.0.105/
+  crate: apicula 0.1.1-duotone  [0BSD]  LICENSES/rust/apicula-0.1.1-duotone/
+  crate: approx 0.1.1  [Apache-2.0]  LICENSES/rust/approx-0.1.1/
+  crate: battler 0.10.0  [MIT]  LICENSES/rust/battler-0.10.0/
+  crate: battler-choice 0.4.0  [MIT]  LICENSES/rust/battler-choice-0.4.0/
+  crate: battler-data 0.4.0  [MIT]  LICENSES/rust/battler-data-0.4.0/
+  crate: battler-prng 0.3.0  [MIT]  LICENSES/rust/battler-prng-0.3.0/
+  crate: bitflags 1.3.2  [MIT/Apache-2.0]  LICENSES/rust/bitflags-1.3.2/
+  crate: cfg-if 1.0.5  [MIT OR Apache-2.0]  LICENSES/rust/cfg-if-1.0.5/
+  crate: cgmath 0.16.1  [Apache-2.0]  LICENSES/rust/cgmath-0.16.1/
+  crate: chacha20 0.10.2  [MIT OR Apache-2.0]  LICENSES/rust/chacha20-0.10.2/
+  crate: coop-client 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: coop-protocol 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: coop-relay 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: crc32fast 1.5.6  [MIT OR Apache-2.0]  LICENSES/rust/crc32fast-1.5.6/
+  crate: duo-engine 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-engine-capi 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-engine-host 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-ondevice 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: either 1.19.0  [MIT OR Apache-2.0]  LICENSES/rust/either-1.19.0/
+  crate: equivalent 1.0.3  [Apache-2.0 OR MIT]  LICENSES/rust/equivalent-1.0.3/
+  crate: fdeflate 0.3.4  [MIT OR Apache-2.0]  LICENSES/rust/fdeflate-0.3.4/
+  crate: flate2 1.0.30  [MIT OR Apache-2.0]  LICENSES/rust/flate2-1.0.30/
+  crate: foldhash 0.2.0  [Zlib]  LICENSES/rust/foldhash-0.2.0/
+  crate: getrandom 0.4.3  [MIT OR Apache-2.0]  LICENSES/rust/getrandom-0.4.3/
+  crate: hashbrown 0.14.5  [MIT OR Apache-2.0]  LICENSES/rust/hashbrown-0.14.5/
+  crate: hashbrown 0.17.2  [MIT OR Apache-2.0]  LICENSES/rust/hashbrown-0.17.2/
+  crate: itertools 0.14.0  [MIT OR Apache-2.0]  LICENSES/rust/itertools-0.14.0/
+  crate: itoa 1.0.19  [MIT OR Apache-2.0]  LICENSES/rust/itoa-1.0.19/
+  crate: json 0.12.4  [MIT/Apache-2.0]  LICENSES/rust/json-0.12.4/
+  crate: libc 0.2.191  [MIT OR Apache-2.0]  LICENSES/rust/libc-0.2.191/
+  crate: log 0.4.35  [MIT OR Apache-2.0]  LICENSES/rust/log-0.4.35/
+  crate: memchr 2.8.3  [Unlicense OR MIT]  LICENSES/rust/memchr-2.8.3/
+  crate: miniz_oxide 0.7.4  [MIT OR Zlib OR Apache-2.0]  LICENSES/rust/miniz_oxide-0.7.4/
+  crate: num 0.4.3  [MIT OR Apache-2.0]  LICENSES/rust/num-0.4.3/
+  crate: num-complex 0.4.6  [MIT OR Apache-2.0]  LICENSES/rust/num-complex-0.4.6/
+  crate: num-integer 0.1.47  [MIT OR Apache-2.0]  LICENSES/rust/num-integer-0.1.47/
+  crate: num-iter 0.1.46  [MIT OR Apache-2.0]  LICENSES/rust/num-iter-0.1.46/
+  crate: num-rational 0.4.2  [MIT OR Apache-2.0]  LICENSES/rust/num-rational-0.4.2/
+  crate: num-traits 0.1.43  [MIT/Apache-2.0]  LICENSES/rust/num-traits-0.1.43/
+  crate: num-traits 0.2.19  [MIT OR Apache-2.0]  LICENSES/rust/num-traits-0.2.19/
+  crate: once_cell 1.21.4  [MIT OR Apache-2.0]  LICENSES/rust/once_cell-1.21.4/
+  crate: png 0.17.13  [MIT OR Apache-2.0]  LICENSES/rust/png-0.17.13/
+  crate: rand 0.10.4  [MIT OR Apache-2.0]  LICENSES/rust/rand-0.10.4/
+  crate: rand 0.4.6  [MIT/Apache-2.0]  LICENSES/rust/rand-0.4.6/
+  crate: rand_core 0.10.1  [MIT OR Apache-2.0]  LICENSES/rust/rand_core-0.10.1/
+  crate: regex 1.13.2  [MIT OR Apache-2.0]  LICENSES/rust/regex-1.13.2/
+  crate: regex-automata 0.4.19  [MIT OR Apache-2.0]  LICENSES/rust/regex-automata-0.4.19/
+  crate: regex-syntax 0.8.12  [MIT OR Apache-2.0]  LICENSES/rust/regex-syntax-0.8.12/
+  crate: scopeguard 1.2.0  [MIT OR Apache-2.0]  LICENSES/rust/scopeguard-1.2.0/
+  crate: serde 1.0.229  [MIT OR Apache-2.0]  LICENSES/rust/serde-1.0.229/
+  crate: serde_core 1.0.229  [MIT OR Apache-2.0]  LICENSES/rust/serde_core-1.0.229/
+  crate: serde_json 1.0.154  [MIT OR Apache-2.0]  LICENSES/rust/serde_json-1.0.154/
+  crate: sha1_smol 1.0.1  [BSD-3-Clause]  LICENSES/rust/sha1_smol-1.0.1/
+  crate: simd-adler32 0.3.10  [MIT]  LICENSES/rust/simd-adler32-0.3.10/
+  crate: thiserror 2.0.21  [MIT OR Apache-2.0]  LICENSES/rust/thiserror-2.0.21/
+  crate: unicase 2.10.0  [MIT OR Apache-2.0]  LICENSES/rust/unicase-2.10.0/
+  crate: zerocopy 0.8.66  [BSD-2-Clause OR Apache-2.0 OR MIT]  LICENSES/rust/zerocopy-0.8.66/
+  crate: zmij 1.0.23  [MIT]  LICENSES/rust/zmij-1.0.23/
+  crate: zone-alloc 0.4.4  [MIT]  LICENSES/rust/zone-alloc-0.4.4/
+
+================================================================================================
+3. USED ONLY TO BUILD (code generators and build scripts; not in the program)
+================================================================================================
+
+  build: autocfg 1.5.1  [Apache-2.0 OR MIT]
+  build: indexmap 2.14.2  [Apache-2.0 OR MIT]
+  build: proc-macro-crate 1.3.1  [MIT OR Apache-2.0]
+  build: proc-macro2 1.0.107  [MIT OR Apache-2.0]
+  build: quote 1.0.47  [MIT OR Apache-2.0]
+  build: serde_derive 1.0.229  [MIT OR Apache-2.0]
+  build: serde_string_enum 0.2.1  [MIT]
+  build: syn 2.0.119  [MIT OR Apache-2.0]
+  build: syn 3.0.10  [MIT OR Apache-2.0]
+  build: thiserror-impl 2.0.21  [MIT OR Apache-2.0]
+  build: toml_datetime 0.6.11  [MIT OR Apache-2.0]
+  build: toml_edit 0.19.15  [MIT OR Apache-2.0]
+  build: unicode-ident 1.0.27  [(MIT OR Apache-2.0) AND Unicode-3.0]
+  build: version_check 0.9.5  [MIT/Apache-2.0]
+  build: winnow 0.5.40  [MIT]
+  build: zone-alloc-strong-handle-derive 0.1.2  [MIT]
+
+================================================================================================
+4. CREDITS
+================================================================================================
+
+-- Gen 6+ battle sprites and the menu icons made from them (#650 onwards and newer forms) [smogon-sprites]
+  Gen 6+ sprites: the Smogon Sprite Project contributors (the X/Y Sprite Project,
+  https://www.smogon.com/forums/threads/x-y-sprite-project.3486712/, and
+  https://github.com/smogon/sprites). Community art used with credit, for a free non-profit fan
+  project; not under an open licence. These sprites are inside the Duotone patch, not in the
+  app's files. Each artist is named in the app: Options > More > Credits > Sprite artists.

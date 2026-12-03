@@ -1,0 +1,317 @@
+{
+ "zone": 221,
+ "name": "Rift Grotto",
+ "wild": {
+  "everywhere": true,
+  "doubles": true,
+  "rates": {
+   "grass": 10,
+   "dark_grass": 0,
+   "rustling_grass": 1,
+   "surf": 0,
+   "surf_ripples": 0,
+   "fishing": 0,
+   "fishing_ripples": 0
+  },
+  "grass": [
+   [
+    "Buizel",
+    15,
+    16
+   ],
+   [
+    "Shellos",
+    15,
+    16
+   ],
+   [
+    "Shellos",
+    15,
+    16,
+    1
+   ],
+   [
+    "Finneon",
+    15,
+    16
+   ],
+   [
+    "Mantyke",
+    15,
+    16
+   ],
+   [
+    "Buizel",
+    15,
+    16
+   ],
+   [
+    "Bronzor",
+    15,
+    17
+   ],
+   [
+    "Horsea",
+    15,
+    17
+   ],
+   [
+    "Chingling",
+    16,
+    17
+   ],
+   [
+    "Mime Jr.",
+    16,
+    17
+   ],
+   [
+    "Dratini",
+    17,
+    18
+   ],
+   [
+    "Gible",
+    17,
+    18
+   ]
+  ],
+  "rustling_grass": [
+   [
+    "Gastrodon",
+    17,
+    17,
+    1
+   ],
+   [
+    "Carbink",
+    17,
+    17
+   ],
+   [
+    "Floatzel",
+    17,
+    17
+   ],
+   [
+    "Gabite",
+    17,
+    17
+   ],
+   [
+    "Floatzel",
+    17,
+    17
+   ],
+   [
+    "Gabite",
+    17,
+    17
+   ],
+   [
+    "Gastrodon",
+    17,
+    17,
+    1
+   ],
+   [
+    "Carbink",
+    17,
+    17
+   ],
+   [
+    "Floatzel",
+    17,
+    17
+   ],
+   [
+    "Gabite",
+    17,
+    17
+   ],
+   [
+    "Floatzel",
+    17,
+    17
+   ],
+   [
+    "Gabite",
+    17,
+    17
+   ]
+  ],
+  "rustling_sets": {
+   "Gastrodon": {
+    "moves": [
+     "Earth Power",
+     "Water Pulse",
+     "Recover",
+     "Icy Wind"
+    ],
+    "item": "Leftovers",
+    "ability": "Storm Drain",
+    "nature": "Modest",
+    "evs": {
+     "spa": 252,
+     "spd": 252
+    }
+   },
+   "Carbink": {
+    "moves": [
+     "Flail",
+     "Smack Down",
+     "Iron Defense",
+     "Guard Split"
+    ],
+    "item": "Sitrus Berry",
+    "ability": "Sturdy",
+    "nature": "Adamant",
+    "evs": {
+     "atk": 252,
+     "def": 252
+    }
+   },
+   "Floatzel": {
+    "moves": [
+     "Aqua Tail",
+     "Crunch",
+     "Ice Fang",
+     "Quick Attack"
+    ],
+    "item": "Mystic Water",
+    "ability": "Swift Swim",
+    "nature": "Jolly",
+    "evs": {
+     "atk": 252,
+     "spe": 252
+    }
+   },
+   "Gabite": {
+    "moves": [
+     "Dual Chop",
+     "Iron Head",
+     "Sand Tomb",
+     "Sand Attack"
+    ],
+    "item": "Dragon Fang",
+    "ability": "Rough Skin",
+    "nature": "Jolly",
+    "evs": {
+     "atk": 252,
+     "spe": 252
+    }
+   }
+  },
+  "habitat": "water_cave",
+  "rarity": {
+   "plain": 40,
+   "trained": 30,
+   "gifted": 20,
+   "champion": 8,
+   "legendary": 2
+  },
+  "rustling_rarity": {
+   "gifted": 55,
+   "champion": 35,
+   "legendary": 10
+  },
+  "loot": {
+   "drops": {
+    "plain": {
+     "chance": 30,
+     "rolls": 1
+    },
+    "trained": {
+     "chance": 60,
+     "rolls": 1
+    },
+    "gifted": {
+     "chance": 80,
+     "rolls": 2
+    },
+    "champion": {
+     "chance": 100,
+     "rolls": 2
+    },
+    "legendary": {
+     "chance": 100,
+     "rolls": 3
+    }
+   },
+   "items": [
+    {
+     "item": "Oran Berry",
+     "weight": 12
+    },
+    {
+     "item": "Potion",
+     "weight": 10
+    },
+    {
+     "item": "Poké Ball",
+     "weight": 6
+    },
+    {
+     "item": "Pearl",
+     "weight": 6
+    },
+    {
+     "item": "Stardust",
+     "weight": 5
+    },
+    {
+     "item": "Dive Ball",
+     "weight": 4
+    },
+    {
+     "item": "Mystic Water",
+     "weight": 4
+    },
+    {
+     "item": "Hard Stone",
+     "weight": 4
+    },
+    {
+     "item": "Never-Melt Ice",
+     "weight": 3,
+     "min": "trained"
+    },
+    {
+     "item": "Sitrus Berry",
+     "weight": 3,
+     "min": "trained"
+    },
+    {
+     "item": "Big Pearl",
+     "weight": 2,
+     "min": "gifted"
+    },
+    {
+     "item": "Revive",
+     "weight": 3,
+     "min": "gifted"
+    },
+    {
+     "item": "Star Piece",
+     "weight": 1,
+     "min": "champion"
+    },
+    {
+     "item": "Dragon Scale",
+     "weight": 1,
+     "min": "champion"
+    },
+    {
+     "item": "Rare Candy",
+     "weight": 1,
+     "min": "champion"
+    },
+    {
+     "item": "PP Up",
+     "weight": 1,
+     "min": "legendary"
+    }
+   ]
+  }
+ }
+}

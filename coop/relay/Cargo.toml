@@ -1,0 +1,9 @@
+[package]
+name = "coop-relay"
+description = "The Duotone co-op relay: players connect to it and it passes their messages on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+coop-protocol = { path = "../protocol" }

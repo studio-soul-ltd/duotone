@@ -1,0 +1,951 @@
+{
+  "_doc": "Written by tools/gen_ai_levels.py (make ai-levels) from src/vgc/teams.json and src/data/trainers: each Gym / Leader trainer's Foe AI level and archetype, and the affixes set by hand on trainers' Pokemon (Engine 9; per party slot). A trainer not listed plays at the 'route' level; wild Pokemon at 'wild'. Read by engine/host/src/ai_levels.rs (compiled in). Don't edit: set 'ai_level' on the trainer in teams.json instead.",
+  "default": "route",
+  "trainers": {
+    "4": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "⒆⒇ Trainer Bianca"
+    },
+    "5": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer N"
+    },
+    "6": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer N"
+    },
+    "38": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Shauntal"
+    },
+    "39": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Marshal"
+    },
+    "40": {
+      "level": "leader",
+      "archetype": "fake_out",
+      "who": "Elite Four Grimsley"
+    },
+    "41": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Caitlin"
+    },
+    "143": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Shauntal"
+    },
+    "144": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Marshal"
+    },
+    "145": {
+      "level": "leader",
+      "archetype": "fake_out",
+      "who": "Elite Four Grimsley"
+    },
+    "146": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Caitlin"
+    },
+    "149": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "Pilot Flynn"
+    },
+    "150": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "Pilot Winslow"
+    },
+    "151": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "Pilot Ewing"
+    },
+    "152": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "Pilot Chase"
+    },
+    "153": {
+      "level": "leader",
+      "archetype": "redirect",
+      "who": "Leader Elesa"
+    },
+    "154": {
+      "level": "leader",
+      "archetype": "hyper_offense",
+      "who": "Leader Burgh"
+    },
+    "155": {
+      "level": "leader",
+      "archetype": "fake_out",
+      "who": "Leader Skyla"
+    },
+    "156": {
+      "level": "leader",
+      "archetype": "balance",
+      "who": "Leader Cheren",
+      "affixes": [
+        {
+          "species": 507,
+          "rarity": "champion",
+          "list": [
+            "meloetta",
+            "trickster",
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 572,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 509,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 531,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 700,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 662,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        }
+      ]
+    },
+    "157": {
+      "level": "leader",
+      "archetype": "setup",
+      "who": "Leader Roxie"
+    },
+    "158": {
+      "level": "leader",
+      "archetype": "stall",
+      "who": "Leader Clay"
+    },
+    "159": {
+      "level": "leader",
+      "archetype": "good_stuff",
+      "who": "Leader Drayden"
+    },
+    "160": {
+      "level": "leader",
+      "archetype": "rain",
+      "who": "Leader Marlon"
+    },
+    "161": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival",
+      "affixes": [
+        {
+          "species": 498,
+          "rarity": "trained",
+          "list": [
+            "sentinel"
+          ]
+        },
+        null
+      ]
+    },
+    "162": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival",
+      "affixes": [
+        {
+          "species": 501,
+          "rarity": "trained",
+          "list": [
+            "sentinel"
+          ]
+        },
+        null
+      ]
+    },
+    "163": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival",
+      "affixes": [
+        {
+          "species": 495,
+          "rarity": "trained",
+          "list": [
+            "sentinel"
+          ]
+        },
+        null
+      ]
+    },
+    "164": {
+      "level": "route",
+      "archetype": "balance",
+      "who": "Youngster Terrell",
+      "affixes": [
+        {
+          "species": 667,
+          "rarity": "trained",
+          "list": [
+            "reshiram"
+          ]
+        },
+        null
+      ]
+    },
+    "165": {
+      "level": "route",
+      "archetype": "balance",
+      "who": "Lass Isabel",
+      "affixes": [
+        {
+          "species": 406,
+          "rarity": "trained",
+          "list": [
+            "virizion"
+          ]
+        },
+        null
+      ]
+    },
+    "166": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival",
+      "affixes": [
+        {
+          "species": 498,
+          "rarity": "gifted",
+          "list": [
+            "swift",
+            "duelist"
+          ]
+        },
+        null
+      ]
+    },
+    "167": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival",
+      "affixes": [
+        {
+          "species": 501,
+          "rarity": "gifted",
+          "list": [
+            "swift",
+            "duelist"
+          ]
+        },
+        null
+      ]
+    },
+    "168": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival",
+      "affixes": [
+        {
+          "species": 495,
+          "rarity": "gifted",
+          "list": [
+            "swift",
+            "duelist"
+          ]
+        },
+        null
+      ]
+    },
+    "171": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "Youngster Pedro",
+      "affixes": [
+        {
+          "species": 507,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 509,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "172": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "Lass Serena",
+      "affixes": [
+        {
+          "species": 572,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 519,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        }
+      ]
+    },
+    "178": {
+      "level": "gym",
+      "archetype": "setup",
+      "who": "Roughneck Nicky"
+    },
+    "179": {
+      "level": "gym",
+      "archetype": "setup",
+      "who": "Guitarist Billy Jo"
+    },
+    "180": {
+      "level": "route",
+      "archetype": "balance",
+      "who": "Youngster Kenny",
+      "affixes": [
+        null,
+        {
+          "species": 661,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        }
+      ]
+    },
+    "181": {
+      "level": "route",
+      "archetype": "balance",
+      "who": "Lass Molly",
+      "affixes": [
+        {
+          "species": 179,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        null
+      ]
+    },
+    "182": {
+      "level": "route",
+      "archetype": "balance",
+      "who": "Janitor Orville",
+      "affixes": [
+        null,
+        {
+          "species": 167,
+          "rarity": "trained",
+          "list": [
+            "hoarder"
+          ]
+        }
+      ]
+    },
+    "207": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "Beauty Nikola"
+    },
+    "208": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "Beauty Fleming"
+    },
+    "209": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "Beauty Ampère"
+    },
+    "319": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Maynard"
+    },
+    "320": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Pasqual"
+    },
+    "321": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Tibor"
+    },
+    "322": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Niel"
+    },
+    "323": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Tavarius"
+    },
+    "324": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Noel"
+    },
+    "325": {
+      "level": "gym",
+      "archetype": "stall",
+      "who": "Worker Friedrich"
+    },
+    "332": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "Pilot Elron"
+    },
+    "341": {
+      "level": "leader",
+      "archetype": "tailwind",
+      "who": "Champion Iris"
+    },
+    "346": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rood"
+    },
+    "350": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "Ace Trainer Doyle"
+    },
+    "351": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "Ace Trainer Melina"
+    },
+    "352": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "Ace Trainer Enzio"
+    },
+    "353": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "Ace Trainer Jeanne"
+    },
+    "354": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "Ace Trainer Santino"
+    },
+    "355": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "Ace Trainer Sable"
+    },
+    "358": {
+      "level": "gym",
+      "archetype": "trick_room",
+      "who": "⒆⒇ Trainer Colress"
+    },
+    "360": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Nate"
+    },
+    "361": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Nate"
+    },
+    "362": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Nate"
+    },
+    "363": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rosa"
+    },
+    "364": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rosa"
+    },
+    "365": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rosa"
+    },
+    "368": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "369": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "370": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "371": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "⒆⒇ Trainer Cheren"
+    },
+    "378": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "379": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "380": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "381": {
+      "level": "gym",
+      "archetype": "good_stuff",
+      "who": "Veteran Lucius"
+    },
+    "382": {
+      "level": "gym",
+      "archetype": "good_stuff",
+      "who": "Veteran Jerry"
+    },
+    "383": {
+      "level": "gym",
+      "archetype": "good_stuff",
+      "who": "Veteran Rhona"
+    },
+    "384": {
+      "level": "gym",
+      "archetype": "good_stuff",
+      "who": "Veteran Ron"
+    },
+    "385": {
+      "level": "gym",
+      "archetype": "good_stuff",
+      "who": "Veteran Denae"
+    },
+    "392": {
+      "level": "route",
+      "archetype": "balance",
+      "who": "Youngster Petey",
+      "affixes": [
+        null,
+        {
+          "species": 532,
+          "rarity": "trained",
+          "list": [
+            "landorus"
+          ]
+        }
+      ]
+    },
+    "456": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "⒆⒇ Trainer Cynthia"
+    },
+    "494": {
+      "level": "gym",
+      "archetype": "sun",
+      "who": "⒆⒇ Trainer Chili"
+    },
+    "495": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "⒆⒇ Trainer Cress"
+    },
+    "496": {
+      "level": "gym",
+      "archetype": "sun",
+      "who": "⒆⒇ Trainer Cilan"
+    },
+    "536": {
+      "level": "leader",
+      "archetype": "tailwind",
+      "who": "Champion Iris"
+    },
+    "582": {
+      "level": "gym",
+      "archetype": "sun",
+      "who": "⒆⒇ Trainer Alder"
+    },
+    "588": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "589": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "590": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "632": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "⒆⒇ Trainer Cheren"
+    },
+    "684": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "685": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "686": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "693": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "694": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "695": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "696": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "697": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "698": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "701": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "702": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "703": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "706": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "⒆⒇ Trainer Bianca"
+    },
+    "707": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "⒆⒇ Trainer Bianca"
+    },
+    "708": {
+      "level": "gym",
+      "archetype": "redirect",
+      "who": "⒆⒇ Trainer Bianca"
+    },
+    "709": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "⒆⒇ Trainer Cheren"
+    },
+    "710": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "⒆⒇ Trainer Cheren"
+    },
+    "711": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "⒆⒇ Trainer Cheren"
+    },
+    "732": {
+      "level": "gym",
+      "archetype": "trick_room",
+      "who": "Subway Boss Ingo"
+    },
+    "733": {
+      "level": "gym",
+      "archetype": "tailwind",
+      "who": "Subway Boss Emmet"
+    },
+    "734": {
+      "level": "gym",
+      "archetype": "hyper_offense",
+      "who": "Harlequin Clarence"
+    },
+    "735": {
+      "level": "gym",
+      "archetype": "hyper_offense",
+      "who": "Harlequin Jack"
+    },
+    "736": {
+      "level": "gym",
+      "archetype": "hyper_offense",
+      "who": "Harlequin Gary"
+    },
+    "737": {
+      "level": "gym",
+      "archetype": "hyper_offense",
+      "who": "Harlequin Anders"
+    },
+    "764": {
+      "level": "leader",
+      "archetype": "balance",
+      "who": "Leader Cheren",
+      "affixes": [
+        {
+          "species": 507,
+          "rarity": "champion",
+          "list": [
+            "meloetta",
+            "trickster",
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 572,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 509,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 531,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 700,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        },
+        {
+          "species": 662,
+          "rarity": "gifted",
+          "list": [
+            "hoarder",
+            "weathered"
+          ]
+        }
+      ]
+    },
+    "765": {
+      "level": "leader",
+      "archetype": "setup",
+      "who": "Leader Roxie"
+    },
+    "766": {
+      "level": "leader",
+      "archetype": "hyper_offense",
+      "who": "Leader Burgh"
+    },
+    "767": {
+      "level": "leader",
+      "archetype": "redirect",
+      "who": "Leader Elesa"
+    },
+    "768": {
+      "level": "leader",
+      "archetype": "stall",
+      "who": "Leader Clay"
+    },
+    "769": {
+      "level": "leader",
+      "archetype": "fake_out",
+      "who": "Leader Skyla"
+    },
+    "770": {
+      "level": "leader",
+      "archetype": "good_stuff",
+      "who": "Leader Drayden"
+    },
+    "771": {
+      "level": "leader",
+      "archetype": "rain",
+      "who": "Leader Marlon"
+    },
+    "772": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Shauntal"
+    },
+    "773": {
+      "level": "leader",
+      "archetype": "fake_out",
+      "who": "Elite Four Grimsley"
+    },
+    "774": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Marshal"
+    },
+    "775": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Caitlin"
+    },
+    "776": {
+      "level": "leader",
+      "archetype": "tailwind",
+      "who": "Champion Iris"
+    },
+    "777": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Shauntal"
+    },
+    "778": {
+      "level": "leader",
+      "archetype": "fake_out",
+      "who": "Elite Four Grimsley"
+    },
+    "779": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Marshal"
+    },
+    "780": {
+      "level": "leader",
+      "archetype": "trick_room",
+      "who": "Elite Four Caitlin"
+    },
+    "781": {
+      "level": "leader",
+      "archetype": "tailwind",
+      "who": "Champion Iris"
+    },
+    "782": {
+      "level": "gym",
+      "archetype": "rain",
+      "who": "⒆⒇ Trainer N"
+    },
+    "783": {
+      "level": "gym",
+      "archetype": "sun",
+      "who": "⒆⒇ Trainer N"
+    },
+    "784": {
+      "level": "gym",
+      "archetype": "sand",
+      "who": "⒆⒇ Trainer N"
+    },
+    "785": {
+      "level": "gym",
+      "archetype": "hail",
+      "who": "⒆⒇ Trainer N"
+    },
+    "794": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "795": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "796": {
+      "level": "gym",
+      "archetype": "balance",
+      "who": "⒆⒇ Trainer Rival"
+    },
+    "813": {
+      "level": "gym",
+      "archetype": "trick_room",
+      "who": "⒆⒇ Trainer Colress"
+    }
+  }
+}

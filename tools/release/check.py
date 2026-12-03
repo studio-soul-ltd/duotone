@@ -1,0 +1,800 @@
+"""Checks of the player build (make release; docs/RELEASE.md). Each mode exits 1 with what's wrong.
+
+    python tools/release/check.py bundle DIR [--dev-art]   the app's own files (tools/release/bundle.sh)
+    python tools/release/check.py apk APK [--release]      an APK's files: the bundle rules, nothing ROM-made
+                                                           (--release: the bundle must be there; with a bundle,
+                                                           its notices name every lib/*.so and linked crate)
+    python tools/release/check.py app APP [--run]          a packaged player app (Mac .app / a folder):
+                                                           its bundle, no developer tools in the program,
+                                                           a Mac .app: every library inside it, signed
+                                                           (mac_problems), every library / plugin and linked
+                                                           Rust crate in its notices; --run: started with IRON_CONTROL=1,
+                                                           nothing listens; on a Mac with /opt/homebrew and
+                                                           /usr/local unreadable, nothing loaded from outside
+    python tools/release/check.py win DIR|ZIP [--run]      the Windows player build (tools/release/windows_release.sh):
+                                                           a zip is unpacked into a clean folder first; its bundle,
+                                                           no developer tools or build machine paths in the exe,
+                                                           only our Qt plugins, every DLL any file imports there
+                                                           or Windows' own (win_problems); --run (on Windows):
+                                                           started with only Windows on the PATH, IRON_CONTROL=1
+                                                           opens nothing, modules only from the folder / Windows,
+                                                           then a first start (first_start_test.py --app)
+    python tools/release/check.py rom ROM                  a release ROM: the dev rooms left out
+    python tools/release/check.py patch PATCH             a Duotone.bps: made with the text recipe and, when
+                                                           the base ROM is here, none of the game's own text
+                                                           lines in it (official_text.py; every bundle check
+                                                           above runs this on its Duotone.bps too)
+
+Why: a player's package must carry nothing of Nintendo's (docs/legal/never-ship.md: the game and
+its files are made on the player's device from their own Black 2) and none of our test tools
+(Kanban ca1ft9fd: the control port, test battles, dev rooms, Jump here, frame capture, video).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# A bundle may hold only these (paths relative to it, "/" separators)
+BUNDLE_ALLOWED = [
+    r"Duotone\.bps",
+    r"VERSION",
+    r"shaders/[\w./-]+\.glsl",
+    r"assets/[\w-]+\.(ttf|otf)",
+    r"assets/OFL-[\w-]+\.txt",
+    r"assets/logos/duotone\.png",
+    r"engine-data/[\w./-]+",
+    r"THIRD_PARTY_NOTICES\.txt",
+    r"credits\.json",
+    r"LICENSES/[\w./+-]+",
+]
+DEV_ART = [r"assets/portraits/[\w.-]+\.png", r"assets/pokemon/[\w.-]+\.png"]
+# never, anywhere in a package: made from a ROM (or a ROM)
+ROM_MADE = re.compile(
+    r"(\.nds$|\.sav$|battle_data\.tsv|(^|/)(icons|item_icons|type_icons|kyurem)/|\.bin$|\.gltf$|cry\.wav)",
+    re.I,
+)
+
+# Words only the developer's tools hold (IronControl.cpp's command names and our test-only labels):
+# none may be in the player's program
+DEV_STRINGS = [
+    b"record_start",
+    b"boost_party",
+    b"test_wild",
+    b"panel_click",
+    b"IRON_CONTROL_PORT",
+    b"watch_hits",
+    b"new_game_pick",
+    b"team_preview_pick",
+    b"window_size",
+    # (Kanban or7jnakx, 2026-12-03) more of the control port's commands, the dev room's command, the
+    # developer switch and the engine row of Settings -> Game: only in a developer's program
+    b"grow_party",
+    b"panel_pad",
+    b"menu_act",
+    b"hp_box_size",
+    b"engine_selftest",
+    b"test_menu_close",
+    b"dev_room",
+    b"IRON_DEV",
+    b"IRON_AFFIX_TEST",
+    b"Battles on the engine",
+]
+
+
+def fail(problems: list[str], what: str) -> int:
+    if problems:
+        print(f"{what}: {len(problems)} problem(s)", file=sys.stderr)
+        for p in problems[:40]:
+            print(f"  {p}", file=sys.stderr)
+        return 1
+    print(f"{what}: OK")
+    return 0
+
+
+def bundle_problems(files: list[str], dev_art: bool) -> list[str]:
+    allowed = [re.compile(p + r"$") for p in BUNDLE_ALLOWED + (DEV_ART if dev_art else [])]
+    out = []
+    for f in files:
+        if ROM_MADE.search(f) and not f.startswith("engine-data/"):
+            out.append(f"made from a ROM: {f}")
+        elif not any(a.match(f) for a in allowed):
+            out.append(f"not allowed in the bundle: {f}")
+    if "Duotone.bps" not in files:
+        out.append("no Duotone.bps")
+    fonts = [f for f in files if re.match(r"assets/[\w-]+\.(ttf|otf)$", f)]
+    if not fonts:
+        out.append("no pixel font (assets/*.ttf)")
+    elif not any(re.match(r"assets/OFL-[\w-]+\.txt$", f) for f in files):
+        out.append("the font without its licence text (assets/OFL-*.txt: the OFL wants it with every copy)")
+    if not dev_art and any(f.startswith(("assets/portraits/", "assets/pokemon/")) for f in files):
+        out.append("official art in a player's bundle")
+    if "THIRD_PARTY_NOTICES.txt" not in files or "LICENSES/texts/GPL-3.0.txt" not in files:
+        out.append("no third-party notices (THIRD_PARTY_NOTICES.txt + LICENSES/: tools/release/notices.py)")
+    return out
+
+
+def notices_problems(text: str, platform: str, libs: list[str], crates: bool = True) -> list[str]:
+    """The package's notices (tools/release/notices.py) are this platform's, name the component of
+    every library file in the package (libs: names relative to its library folder, plugins as
+    "<kind>/<file>"), and list exactly the Rust crates linked into its program (cargo metadata of
+    the engine for the platform's target; skipped with a note where there's no cargo)."""
+    sys.path.insert(0, str(ROOT / "tools" / "release"))
+    import notices
+
+    problems = []
+    got = notices.notice_platform(text)
+    if got != platform:
+        problems.append(f"notices: for {got or 'no platform'}, the package is {platform}")
+    comps = notices.components_for(platform)
+    ids = notices.notice_ids(text)
+    for c in comps:
+        if c["id"] not in ids:
+            problems.append(f"notices: {c['name']} [{c['id']}] not listed")
+    for lib in sorted(libs):
+        c = notices.component_of(lib, platform, comps)
+        if c is None:
+            problems.append(
+                f"notices: {lib} matches no component (add it to tools/release/components.json "
+                f"with its licence files, then rebuild)"
+            )
+        elif c["id"] not in ids:
+            problems.append(f"notices: {lib} ({c['id']}) not in the notices")
+    if crates:
+        if notices.cargo() is None:
+            print("notices: no cargo here: the Rust crates weren't cross-checked")
+        else:
+            linked, _tools = notices.crates_from_metadata(notices.cargo_metadata(platform))
+            want = {(c["name"], c["version"]) for c in linked}
+            listed = notices.notice_crates(text)
+            problems += [
+                f"notices: Rust crate {n} {v} linked but not listed" for n, v in sorted(want - listed)
+            ]
+            problems += [
+                f"notices: Rust crate {n} {v} listed but not linked (stale notices?)"
+                for n, v in sorted(listed - want)
+            ]
+    if "<source link" in text:
+        print("notices: note: the source link is still a placeholder (set DUOTONE_SOURCE_URL for a release)")
+    print(
+        f"notices ({platform}): {len(libs)} library files, {len(notices.notice_crates(text))} crates checked"
+    )
+    return problems
+
+
+def mac_libs(app: Path) -> list[str]:
+    """A Mac app's library files as notices_problems names them: Contents/Frameworks' entries
+    (X.framework, libY.dylib) and the Qt plugins as PlugIns/<kind>/<file>."""
+    fw = app / "Contents" / "Frameworks"
+    plug = app / "Contents" / "PlugIns"
+    out = [p.name for p in fw.iterdir()] if fw.is_dir() else []
+    if plug.is_dir():
+        out += ["PlugIns/" + p.relative_to(plug).as_posix() for p in plug.rglob("*") if p.is_file()]
+    return out
+
+
+def win_libs(app: Path) -> list[str]:
+    """A Windows app folder's DLLs: at the top by name, Qt plugins as <kind>/<file>."""
+    return sorted(p.relative_to(app).as_posix() for p in app.rglob("*.dll"))
+
+
+def patch_problems(patch: bytes, name: str = "Duotone.bps") -> list[str]:
+    """The game's official text in a patch (docs/RELEASE.md "The text recipe"): it must have the
+    text recipe, and with the base ROM here (DUOTONE_BASE_ROM / rom/) the scan of
+    official_text.py finds none of the game's lines in it."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(ROOT / "tools" / "release"))
+    import common
+    import official_text
+    import text_recipe
+
+    if text_recipe.from_patch(patch) is None:
+        return [
+            f"{name} has no text recipe: it carries the game's own text (make it again: tools/make_patch.py)"
+        ]
+    base = Path(common.BASE_ROM) if common.BASE_ROM else None
+    if base is None or not base.exists():
+        print(f"{name}: text recipe there; official-text scan skipped (no base ROM here)")
+        return []
+    rep = official_text.report(base.read_bytes(), patch)
+    print(
+        f"{name}: official text stored {rep['stored_official_bytes'] / 1024:.1f} KB, "
+        f"text recipe {rep['recipe_bytes'] / 1024:.0f} KB (our own words {rep['ours_bytes'] / 1024:.0f} KB)"
+    )
+    return official_text.problems(rep)
+
+
+def check_bundle(d: Path, dev_art: bool) -> int:
+    files = sorted(str(p.relative_to(d)).replace(os.sep, "/") for p in d.rglob("*") if p.is_file())
+    problems = bundle_problems(files, dev_art)
+    if (d / "Duotone.bps").exists():
+        problems += patch_problems((d / "Duotone.bps").read_bytes())
+    return fail(problems, f"bundle {d}")
+
+
+def check_apk(apk: Path, dev_art: bool, release: bool = True) -> int:
+    names = zipfile.ZipFile(apk).namelist()
+    problems = []
+    inside = [n[len("assets/duotone/") :] for n in names if n.startswith("assets/duotone/")]
+    if inside:
+        problems += bundle_problems(inside, dev_art)
+        if "Duotone.bps" in inside:
+            problems += patch_problems(zipfile.ZipFile(apk).read("assets/duotone/Duotone.bps"))
+    elif release:
+        problems.append("no assets/duotone/ (the bundle) in the APK")
+    else:
+        print("apk: no bundle (a developer's APK: its game is pushed)")
+    for n in names:
+        if n.startswith(("assets/duotone/", "assets/engine-data/")):
+            continue
+        if n.startswith("assets/") and ROM_MADE.search(n):
+            problems.append(f"made from a ROM: {n}")
+    if inside:
+        libs = [n.rsplit("/", 1)[1] for n in names if re.match(r"lib/[\w-]+/[^/]+\.so$", n)]
+        text = (
+            zipfile.ZipFile(apk).read("assets/duotone/THIRD_PARTY_NOTICES.txt").decode("utf-8")
+            if "assets/duotone/THIRD_PARTY_NOTICES.txt" in names
+            else ""
+        )
+        problems += notices_problems(text, "android", libs)
+    return fail(problems, f"apk {apk.name}")
+
+
+def program(app: Path) -> tuple[Path, Path]:
+    """(the program, its bundle folder) of a packaged app."""
+    if app.suffix == ".app":
+        return app / "Contents" / "MacOS" / "melonDS", app / "Contents" / "Resources" / "duotone"
+    exe = next(
+        (p for p in (app / "melonDS.exe", app / "melonDS", app / "Duotone.exe") if p.exists()),
+        app / "melonDS",
+    )
+    return exe, app / "duotone"
+
+
+def check_app(app: Path, run: bool) -> int:
+    exe, bundle = program(app)
+    problems = []
+    if not exe.exists():
+        return fail([f"no program at {exe}"], f"app {app}")
+    if not bundle.is_dir():
+        problems.append(f"no bundle at {bundle}")
+    else:
+        files = sorted(
+            str(p.relative_to(bundle)).replace(os.sep, "/") for p in bundle.rglob("*") if p.is_file()
+        )
+        problems += bundle_problems(files, False)
+        if (bundle / "Duotone.bps").exists():
+            problems += patch_problems((bundle / "Duotone.bps").read_bytes())
+    data = exe.read_bytes()
+    for s in DEV_STRINGS:
+        if s in data:
+            problems.append(f"developer tool in the program: {s.decode()!r}")
+    for root in app.rglob("*"):
+        if (
+            root.is_file()
+            and ROM_MADE.search(str(root.relative_to(app)).replace(os.sep, "/"))
+            and "engine-data" not in str(root)
+        ):
+            problems.append(f"made from a ROM: {root.relative_to(app)}")
+    if app.suffix == ".app":
+        problems += mac_problems(app)
+        nf = bundle / "THIRD_PARTY_NOTICES.txt"
+        problems += notices_problems(
+            nf.read_text(encoding="utf-8") if nf.exists() else "", "mac", mac_libs(app)
+        )
+    if run and not problems:
+        problems += run_check(exe, app if app.suffix == ".app" else None)
+    return fail(problems, f"app {app.name}")
+
+
+# Mach-O magics (64-bit, 32-bit, universal)
+MACHO = (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+# where a player's Mac surely has these: the system's own libraries
+MAC_SYSTEM = ("/System/Library/", "/usr/lib/")
+
+
+def _otool(*args: str) -> str:
+    return subprocess.run(["otool", *args], check=True, capture_output=True, text=True).stdout
+
+
+def mac_problems(app: Path) -> list[str]:
+    """A Mac app runs without Homebrew (tools/release/mac_bundle.py): every Mach-O in it loads only
+    the system's libraries or ones inside the app (@rpath resolved through its own rpaths, which
+    must stay inside too), the ad-hoc signature verifies (Apple Silicon loads nothing unsigned),
+    and the program holds no build machine paths (/Users/…: Rust panic messages, C __FILE__)."""
+    problems = []
+    exe_dir = app / "Contents" / "MacOS"
+    minos = (0, 0)
+    for f in sorted(p for p in app.rglob("*") if p.is_file() and not p.is_symlink()):
+        with open(f, "rb") as fh:
+            if fh.read(4) not in MACHO:
+                continue
+        rel = f.relative_to(app)
+        lines = _otool("-l", str(f)).splitlines()
+        rps = []
+        for i, line in enumerate(lines):
+            if line.strip() == "cmd LC_RPATH":
+                rps += [
+                    x.strip()[5:].split(" (offset")[0]
+                    for x in lines[i + 1 : i + 4]
+                    if x.strip().startswith("path ")
+                ]
+            if line.strip().startswith("minos "):
+                v = tuple(int(x) for x in line.split()[1].split(".")[:2])
+                minos = max(minos, v + (0,) * (2 - len(v)))
+        expanded = []
+        for rp in rps:
+            if not rp.startswith(("@loader_path", "@executable_path")):
+                problems.append(f"{rel}: rpath outside the app: {rp}")
+                continue
+            expanded.append(
+                Path(
+                    os.path.normpath(
+                        rp.replace("@loader_path", str(f.parent)).replace("@executable_path", str(exe_dir))
+                    )
+                )
+            )
+        own = _otool("-D", str(f)).splitlines()[1:]
+        for line in _otool("-L", str(f)).splitlines()[1:]:
+            ref = line.strip().split(" (compatibility")[0]
+            if not ref or (own and ref == own[0].strip()) or ref.startswith(MAC_SYSTEM):
+                continue
+            if ref.startswith("@rpath/"):
+                if not any(
+                    (d / ref[7:]).exists() and str((d / ref[7:]).resolve()).startswith(str(app.resolve()))
+                    for d in expanded
+                ):
+                    problems.append(f"{rel}: {ref} not found inside the app")
+            elif ref.startswith(("@loader_path/", "@executable_path/")):
+                if not Path(
+                    ref.replace("@loader_path", str(f.parent)).replace("@executable_path", str(exe_dir))
+                ).exists():
+                    problems.append(f"{rel}: {ref} not found")
+            else:
+                problems.append(f"{rel}: loads {ref} (outside the app: Homebrew?)")
+    if minos:
+        print(f"app {app.name}: needs macOS {minos[0]}.{minos[1]} or later (the newest library's minimum)")
+    v = subprocess.run(
+        ["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True
+    )
+    if v.returncode:
+        problems.append(f"signature: {(v.stderr or v.stdout).strip()[:300]}")
+    exe = program(app)[0]
+    users = sorted(
+        {m.group(0).decode(errors="replace") for m in re.finditer(rb"/Users/[\w.-]+/", exe.read_bytes())}
+    )
+    count = len(re.findall(rb"/Users/[\w.-]+/", exe.read_bytes()))
+    if count:
+        problems.append(
+            f"{count} build machine path(s) in the program ({', '.join(users)}…): remap-path-prefix?"
+        )
+    return problems
+
+
+# the Mac sandbox profile of the --run check: Homebrew (and an old /usr/local install) unreadable,
+# as on a player's Mac without them
+NO_HOMEBREW = '(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew") (subpath "/usr/local"))'
+
+
+def run_check(exe: Path, mac_app: Path | None = None, win_app: Path | None = None) -> list[str]:
+    """Start it as a test would turn the control port on: nothing may listen. A Mac app runs with
+    Homebrew unreadable (sandbox-exec) and every file it has mapped (lsof) must be the system's or
+    the app's own."""
+    sys.path.insert(0, str(ROOT / "tools" / "debug"))
+    import testapp
+
+    port = testapp.port_for("RELEASE_CHECK_PORT")
+    env = testapp.test_env(
+        "release-check",
+        IRON_CONTROL="1",
+        IRON_CONTROL_PORT=str(port),
+        IRON_MUTE="1",
+        IRON_HEADLESS="1",
+        IRON_SAVE_SLOT="1",
+        IRON_DEV="1",
+    )
+    args = [str(exe)]
+    if mac_app is not None and Path("/usr/bin/sandbox-exec").exists():
+        args = ["/usr/bin/sandbox-exec", "-p", NO_HOMEBREW] + args
+    if win_app is not None:
+        env = win_clean_env(env)
+    proc = testapp.launch(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    problems = []
+    try:
+        end = time.time() + 12
+        if mac_app is not None:
+            time.sleep(6)
+            problems += mapped_problems(proc.pid, mac_app)
+        if win_app is not None:
+            time.sleep(6)
+            if proc.poll() is None:
+                problems += win_module_problems(proc.pid, win_app)
+        while time.time() < end:
+            if proc.poll() is not None:
+                problems.append(f"the program quit at start (exit {proc.returncode})")
+                break
+            with socket.socket() as s:
+                s.settimeout(0.3)
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    problems.append(f"IRON_CONTROL=1 opened the control port {port}")
+                    break
+            time.sleep(0.5)
+    finally:
+        proc.kill()
+        proc.wait()
+    return problems
+
+
+def mapped_problems(pid: int, app: Path) -> list[str]:
+    """The libraries a running Mac app has loaded (lsof): only the system's and its own."""
+    out = subprocess.run(["lsof", "-p", str(pid), "-Fn"], capture_output=True, text=True).stdout
+    names = [line[1:] for line in out.splitlines() if line.startswith("n/")]
+    libs = [n for n in names if n.endswith(".dylib") or ".framework/" in n]
+    inside = str(app.resolve())
+    problems = [
+        f"loaded from outside the app: {n}"
+        for n in libs
+        if not n.startswith(("/System/", "/usr/lib/", "/Library/Apple/", "/private/var/db/", inside))
+        and "/dyld" not in n
+    ]
+    if not any(n.startswith(inside) and "QtCore" in n for n in libs):
+        problems.append("QtCore isn't loaded from inside the app (did it start?)")
+    return problems
+
+
+# ---------------------------------------------------------------- the Windows app
+
+# The Qt plugins the Windows player build carries (emulator/windows/build.sh WIN_PLUGINS)
+WIN_PLUGINS = {
+    "platforms/qwindows.dll",
+    "styles/qmodernwindowsstyle.dll",
+    "imageformats/qgif.dll",
+    "imageformats/qico.dll",
+    "imageformats/qjpeg.dll",
+    "networkinformation/qnetworklistmanager.dll",
+    "tls/qschannelbackend.dll",
+    "tls/qcertonlybackend.dll",
+}
+# Windows' own DLLs our files import (Windows 10 / 11 have them in System32); api-ms-win-* / ext-ms-*
+# (API sets) are Windows' too. Anything else must be in the app's folder.
+WIN_SYSTEM = {
+    "advapi32.dll",
+    "avrt.dll",
+    "bcrypt.dll",
+    "bcryptprimitives.dll",
+    "comctl32.dll",
+    "comdlg32.dll",
+    "crypt32.dll",
+    "d3d11.dll",
+    "d3d12.dll",
+    "d3d9.dll",
+    "dbghelp.dll",
+    "dcomp.dll",
+    "dnsapi.dll",
+    "dwmapi.dll",
+    "dwrite.dll",
+    "dxgi.dll",
+    "gdi32.dll",
+    "hid.dll",
+    "imm32.dll",
+    "iphlpapi.dll",
+    "kernel32.dll",
+    "mpr.dll",
+    "msvcrt.dll",
+    "ncrypt.dll",
+    "netapi32.dll",
+    "ntdll.dll",
+    "ole32.dll",
+    "oleaut32.dll",
+    "opengl32.dll",
+    "propsys.dll",
+    "secur32.dll",
+    "setupapi.dll",
+    "shell32.dll",
+    "shlwapi.dll",
+    "synchronization.dll",
+    "ucrtbase.dll",
+    "user32.dll",
+    "userenv.dll",
+    "uxtheme.dll",
+    "version.dll",
+    "winmm.dll",
+    "ws2_32.dll",
+    "wtsapi32.dll",
+    "cfgmgr32.dll",
+    "mswsock.dll",
+    "authz.dll",
+    "rpcrt4.dll",
+    "wldap32.dll",
+    "normaliz.dll",
+    "dxcore.dll",
+    "d3dcompiler_47.dll",
+    "mf.dll",
+    "mfplat.dll",
+    "mfreadwrite.dll",
+    "mfuuid.dll",
+    "winhttp.dll",
+    "wininet.dll",
+    "glu32.dll",
+    "xmllite.dll",
+    "usp10.dll",
+    "mscms.dll",
+    "shcore.dll",
+    "dxva2.dll",
+    "powrprof.dll",
+    "wintrust.dll",
+}
+
+
+def win_system_dll(name: str) -> bool:
+    """Windows' own: an API set, a name in WIN_SYSTEM, or (checked on Windows) in System32."""
+    low = name.lower()
+    if low in WIN_SYSTEM or low.startswith(("api-ms-win-", "ext-ms-")):
+        return True
+    return (
+        sys.platform == "win32"
+        and (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / name).exists()
+    )
+
+
+WIN_TOP_FILES = {"Duotone.exe", "qt.conf", "README.txt", "LICENSE-melonDS.txt", "THIRD_PARTY_NOTICES.txt"}
+
+
+def pe_imports(data: bytes) -> list[str] | None:
+    """The DLL names a PE file (exe / dll) imports (its import directory), or None if it isn't one."""
+    if data[:2] != b"MZ":
+        return None
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe : pe + 4] != b"PE\0\0":
+        return None
+    (nsec,) = struct.unpack_from("<H", data, pe + 6)
+    (optsize,) = struct.unpack_from("<H", data, pe + 20)
+    opt = pe + 24
+    (magic,) = struct.unpack_from("<H", data, opt)
+    dirs = opt + (112 if magic == 0x20B else 96)  # PE32+ / PE32 data directories
+    imp_rva, imp_size = struct.unpack_from("<II", data, dirs + 8)
+    sections = []
+    for i in range(nsec):
+        o = opt + optsize + 40 * i
+        vsize, va, rawsize, raw = struct.unpack_from("<IIII", data, o + 8)
+        sections.append((va, max(vsize, rawsize), raw))
+
+    def off(rva: int) -> int:
+        for va, size, raw in sections:
+            if va <= rva < va + size:
+                return rva - va + raw
+        raise ValueError(f"rva {rva:#x} outside the sections")
+
+    names = []
+    if not imp_rva:
+        return names
+    o = off(imp_rva)
+    while True:
+        lookup, _t, _f, name_rva, first = struct.unpack_from("<IIIII", data, o)
+        if not (lookup or name_rva or first):
+            break
+        n = off(name_rva)
+        names.append(data[n : data.index(b"\0", n)].decode("ascii", "replace"))
+        o += 20
+    return names
+
+
+def win_problems(app: Path) -> list[str]:
+    """A Windows app folder runs on any Windows 10 / 11: every DLL any exe / DLL in it imports is in
+    the folder or Windows' own, its Qt plugins are ours only, qt.conf keeps Qt in the folder, and the
+    program holds no build machine paths (C:\\Users\\...: Rust panic messages, C __FILE__)."""
+    problems = []
+    files = [p for p in app.rglob("*") if p.is_file()]
+    own = {p.name.lower() for p in files if p.parent == app and p.suffix.lower() == ".dll"}
+    if not (app / "Duotone.exe").exists():
+        problems.append("no Duotone.exe")
+    if not (app / "qt.conf").exists():
+        problems.append("no qt.conf (Qt would also look in the build PC's MSYS2 folder)")
+    for p in files:
+        rel = p.relative_to(app).as_posix()
+        if p.parent == app and p.suffix.lower() != ".dll" and rel not in WIN_TOP_FILES:
+            problems.append(f"unexpected file: {rel}")
+        if p.suffix.lower() == ".dll" and p.parent != app and rel not in WIN_PLUGINS:
+            problems.append(f"Qt plugin we don't use: {rel}")
+    for rel in sorted(WIN_PLUGINS):
+        if not (app / rel).exists():
+            problems.append(f"missing Qt plugin {rel}")
+    pes = 0
+    for p in files:
+        if p.suffix.lower() not in (".exe", ".dll"):
+            continue
+        imports = pe_imports(p.read_bytes())
+        if imports is None:
+            problems.append(f"{p.relative_to(app).as_posix()}: not a Windows program / DLL")
+            continue
+        pes += 1
+        for d in imports:
+            low = d.lower()
+            if low in own or win_system_dll(d):
+                continue
+            problems.append(f"{p.relative_to(app).as_posix()}: imports {d}, which isn't in the folder")
+    data = (app / "Duotone.exe").read_bytes() if (app / "Duotone.exe").exists() else b""
+    paths = re.findall(rb"(?i)(?:[a-z]:[\\/]|/[a-z]/)Users[\\/][\w.-]+", data)
+    if paths:
+        problems.append(
+            f"{len(paths)} build machine path(s) in the program "
+            f"({', '.join(sorted({m.decode(errors='replace') for m in paths})[:3])}…): remap-path-prefix?"
+        )
+    if b"msys64" in data.lower():
+        problems.append("the program names msys64 (a build machine path)")
+    print(
+        f"win {app.name}: {len(own)} DLLs + {sum(1 for p in files if p.suffix.lower() == '.dll' and p.parent != app)} "
+        f"Qt plugins, {pes} programs / DLLs read, {sum(p.stat().st_size for p in files) / 1e6:.0f} MB"
+    )
+    return problems
+
+
+def check_win(path: Path, run: bool) -> int:
+    """The Windows player build: a folder, or its zip (unpacked into a clean folder: what a player
+    gets)."""
+    if path.suffix.lower() == ".zip":
+        import shutil
+        import tempfile
+
+        base = Path(tempfile.mkdtemp(prefix="duotone-win-check-"))
+        with zipfile.ZipFile(path) as z:
+            top = {n.split("/")[0] for n in z.namelist()}
+            if top != {"Duotone"}:
+                return fail(
+                    [f"the zip should hold one folder, Duotone/ (has {sorted(top)[:5]})"], f"win {path.name}"
+                )
+            z.extractall(base)
+        print(f"win {path.name}: unpacked into {base}")
+        try:
+            return _check_win(base / "Duotone", run, path.name)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+    return _check_win(path, run, path.name)
+
+
+def _check_win(app: Path, run: bool, what: str) -> int:
+    exe, bundle = app / "Duotone.exe", app / "duotone"
+    problems = []
+    if not bundle.is_dir():
+        problems.append(f"no bundle at {bundle.name}/")
+    else:
+        files = sorted(
+            str(p.relative_to(bundle)).replace(os.sep, "/") for p in bundle.rglob("*") if p.is_file()
+        )
+        problems += bundle_problems(files, False)
+        if (bundle / "Duotone.bps").exists():
+            problems += patch_problems((bundle / "Duotone.bps").read_bytes())
+    if exe.exists():
+        data = exe.read_bytes()
+        problems += [f"developer tool in the program: {s.decode()!r}" for s in DEV_STRINGS if s in data]
+    for f in app.rglob("*"):
+        rel = f.relative_to(app).as_posix()
+        if f.is_file() and ROM_MADE.search(rel) and not rel.startswith("duotone/engine-data/"):
+            problems.append(f"made from a ROM: {rel}")
+    problems += win_problems(app)
+    top = app / "THIRD_PARTY_NOTICES.txt"
+    if not top.exists():
+        problems.append("no THIRD_PARTY_NOTICES.txt next to Duotone.exe")
+    elif (bundle / "THIRD_PARTY_NOTICES.txt").exists() and top.read_bytes() != (
+        bundle / "THIRD_PARTY_NOTICES.txt"
+    ).read_bytes():
+        problems.append("THIRD_PARTY_NOTICES.txt next to Duotone.exe differs from duotone/'s")
+    problems += notices_problems(
+        top.read_text(encoding="utf-8") if top.exists() else "", "windows", win_libs(app)
+    )
+    if run and not problems:
+        if sys.platform != "win32":
+            print("win: --run only on Windows (skipped)")
+        else:
+            problems += run_check(exe, win_app=app)
+            if not problems:
+                sys.path.insert(0, str(ROOT / "tools" / "release"))
+                import first_start_test
+
+                if first_start_test.main(["--app", str(exe)]) != 0:
+                    problems.append("the first start failed (above)")
+    return fail(problems, f"win {what}")
+
+
+def win_clean_env(env: dict) -> dict:
+    """env with only Windows' own folders on the PATH (no MSYS2, Python or Git), as on a player's PC:
+    a DLL the folder lacks then fails to load instead of coming from the build tools."""
+    windir = os.environ.get("SystemRoot", r"C:\Windows")
+    env = {
+        k: v
+        for k, v in env.items()
+        if k.upper() not in ("PATH", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH")
+    }
+    env["PATH"] = ";".join([rf"{windir}\System32", windir, rf"{windir}\System32\Wbem"])
+    return env
+
+
+def win_module_problems(pid: int, app: Path) -> list[str]:
+    """The modules a running Windows program has loaded (PowerShell): every DLL must come from the
+    app's folder or Windows; one of ours loaded from elsewhere (MSYS2) is a problem, anything else
+    from outside (a GPU overlay, an antivirus hook) is only noted."""
+    out = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            f"(Get-Process -Id {pid}).Modules | ForEach-Object {{ $_.FileName }}",
+        ],
+        capture_output=True,
+        text=True,
+    ).stdout
+    mods = [m.strip() for m in out.splitlines() if m.strip()]
+    windir = os.environ.get("SystemRoot", r"C:\Windows").lower()
+    inside = str(app.resolve()).lower()
+    ours = {p.name.lower() for p in app.rglob("*.dll")}
+    problems, notes = [], []
+    for m in mods:
+        low = m.lower()
+        if low.startswith((inside, windir)):
+            continue
+        if Path(m).name.lower() in ours or "msys64" in low:
+            problems.append(f"loaded from outside the app: {m}")
+        else:
+            notes.append(m)
+    if not any(m.lower().startswith(inside) and m.lower().endswith("qt6core.dll") for m in mods):
+        problems.append("Qt6Core.dll isn't loaded from the app's folder (did it start?)")
+    print(
+        f"win: {len(mods)} modules loaded, {sum(1 for m in mods if m.lower().startswith(inside))} from the app's folder"
+    )
+    for n in notes:
+        print(f"  note: also loaded (not ours): {n}")
+    return problems
+
+
+def check_rom(rom: Path) -> int:
+    import ndspy.narc
+    import ndspy.rom
+    import importlib.util
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    from data import script
+
+    spec = importlib.util.spec_from_file_location("dev_room", ROOT / "src" / "events" / "dev_room.py")
+    dev_room = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dev_room)
+    r = ndspy.rom.NintendoDSRom.fromFile(str(rom))
+    zones = ndspy.narc.NARC(r.getFileByName("a/0/1/2")).files[0]
+    events = ndspy.narc.NARC(r.getFileByName("a/1/2/6")).files
+    scripts = ndspy.narc.NARC(r.getFileByName("a/0/5/6")).files
+    problems = []
+    for key, (zone, *_rest) in dev_room.ROOMS.items():
+        h = struct.unpack_from("<24H", zones, zone * 48)
+        if events[h[11]][4:8] != bytes(4) or script.entries(scripts[h[3]])[0]:
+            problems.append(f"dev room {key} (zone {zone}) is filled: the developer's build?")
+    return fail(problems, f"rom {rom.name}")
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2 or argv[0] not in ("bundle", "apk", "app", "rom", "win", "patch"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    mode, path, flags = argv[0], Path(argv[1]), set(argv[2:])
+    if mode == "bundle":
+        return check_bundle(path, "--dev-art" in flags)
+    if mode == "apk":
+        return check_apk(path, "--dev-art" in flags, "--release" in flags)
+    if mode == "app":
+        return check_app(path, "--run" in flags)
+    if mode == "win":
+        return check_win(path, "--run" in flags)
+    if mode == "patch":
+        return fail(patch_problems(path.read_bytes(), path.name), f"patch {path.name}")
+    return check_rom(path)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

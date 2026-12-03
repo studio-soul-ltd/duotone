@@ -1,0 +1,256 @@
+//! What travels between the **Host**'s engine and the **Guest**'s game in a **Battle together**
+//! or a **VS battle** (GLOSSARY.md; docs/BATTLE_ENGINE.md "Engine 5").
+//!
+//! The co-op relay carries each piece as the text `body` of an `engine_battle` message (coop
+//! protocol 15) without looking inside: this file decides what that text is. One [`Body`] is one
+//! JSON object with a `type`:
+//!
+//! ```text
+//!  host → guest   {"type":"request","seq":7,"request":{"kind":"send","cmd":8,"data":"2a00…","mask":0},"mons":false}
+//!                 {"type":"preview", …}        (VS: the team preview screen's contents)
+//!                 {"type":"result","won":true} (just before the guest's end: who won)
+//!                 {"type":"panel","seq":7,"panel":{…}}  (the battle panel's numbers: Engine 7)
+//!                 {"type":"affixes","view":[…],"writes":[…]} (tier words, affixes shown, wild rolls: Engine 9)
+//!  guest → host   {"type":"answer","seq":7,"data":"61150000","mega":0, …}
+//!                 {"type":"picks","picks":[1,3,0,4]}   (VS: the guest's Pick four)
+//!                 {"type":"resume","next":12,"answered":11}  (after a rejoin: "send me 12 onwards")
+//!                 {"type":"mega","mask":1}             (the panel's Mega button: Engine 7)
+//! ```
+//!
+//! Rust note: serde's `#[serde(tag = "type")]` writes an enum variant's name into a `type` field,
+//! as the coop protocol does; `#[serde(with = "hex")]` swaps how one field is written (bytes as
+//! hex text: half the size of a JSON list of numbers).
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::host::{AffixShown, Request, TeamPreview};
+
+/// The longest body the coop relay passes on (coop protocol `MAX_ENGINE_BODY`).
+pub const MAX_BODY: usize = 12 * 1024;
+
+/// One request for the guest's relay: what it writes into its mailbox at its next wait, as the
+/// host's own glue does with [`crate::host::Host::step`]'s.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuestRequest {
+    /// 1, 2, 3 … in the order the guest's relay must carry them out.
+    pub seq: u32,
+    pub request: Request,
+    /// Answer it with the clients' Pokémon: their IDs (the set-up) and the guest's moves (a
+    /// level-up's move screens).
+    #[serde(default)]
+    pub mons: bool,
+    /// Already decided without the guest (sent again after a rejoin): acknowledge it at once,
+    /// don't carry it out (a choice the host made for the guest's idle Pokémon while it was away).
+    #[serde(default)]
+    pub skip: bool,
+}
+
+/// The guest's answer to one request, once its relay has carried it out and its clients answered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuestAnswer {
+    pub seq: u32,
+    /// Its client 0's answer (the guest's own screens: BattleActionParam words after command 3,
+    /// 5 or 6; zeros otherwise).
+    #[serde(with = "hex")]
+    pub data: Vec<u8>,
+    /// The battle panel's Mega button, bit n = place n.
+    #[serde(default)]
+    pub mega: u8,
+    /// With `mons`: per client 0-3, its Pokémon's IDs in party order (the guest's game's own).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<Vec<u8>>>,
+    /// With `mons`: the guest's own Pokémon's moves (ID, moves) as its game has them now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moves: Option<Vec<(u8, Vec<u16>)>>,
+    /// The guest's level cap (relay v2's `levelCap`; 0 = not known).
+    #[serde(default)]
+    pub level_cap: u32,
+}
+
+/// Engine 9: a wild Pokémon's rolled affixes, for the guest's game to write into its own copies of
+/// it (found by PID, as the host's glue does: so the guest keeps them if it catches it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffixWrite {
+    pub pid: u32,
+    pub affixes: duo_engine::affixes::Affixes,
+}
+
+/// One piece of a battle on the engine, either way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Body {
+    Request(GuestRequest),
+    /// VS: the guest's team preview screen (its own team as `ours`).
+    Preview(TeamPreview),
+    /// Who won, from the guest's side (`None` = a draw / nobody): sent before its end request,
+    /// for the battle panel (a VS battle ends as "ran" on both games).
+    Result {
+        won: Option<bool>,
+    },
+    Answer(GuestAnswer),
+    /// VS: the guest's picks at the team preview (party places, leads first).
+    Picks {
+        picks: Vec<usize>,
+    },
+    /// The guest is back after a dropped connection: send every request from `next` on
+    /// (`answered` = the last one it answered: answers since then may have been lost).
+    Resume {
+        next: u32,
+        answered: u32,
+    },
+    /// Host → guest (Engine 7; only to a guest whose `engine` message said `panel`): the battle
+    /// panel's numbers for the guest's choice asked by request `seq` (`panel.rs` JSON, from the
+    /// guest's side).
+    Panel {
+        seq: u32,
+        panel: serde_json::Value,
+    },
+    /// Guest → host (Engine 7; only to a host that sends panels): the panel's Mega buttons as
+    /// they are now, bit n = the guest's place n (its numbers are worked out again).
+    Mega {
+        mask: u8,
+    },
+    /// Host → guest (Engine 9; only to a guest whose `engine` message said `affixes`: coop
+    /// protocol 17): the affix view from the guest's side (its battle's Pokémon IDs; ours with
+    /// every affix, a foe's once shown) and every wild roll so far. Sent whenever it changes; the
+    /// guest keeps the latest view and writes each PID's roll once.
+    Affixes {
+        #[serde(default)]
+        view: Vec<AffixShown>,
+        #[serde(default)]
+        writes: Vec<AffixWrite>,
+    },
+}
+
+impl Body {
+    /// As the text the coop relay carries.
+    pub fn to_text(&self) -> String {
+        // our types have no maps with non-string keys: serde_json can't fail on them
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// From that text.
+    pub fn from_text(text: &str) -> Result<Body> {
+        serde_json::from_str(text).with_context(|| format!("not an engine piece: {:.80}", text))
+    }
+}
+
+/// Bytes as hex text in JSON (`"0aff"` for [10, 255]).
+///
+/// Rust note: serde's `with = "hex"` calls `hex::serialize` / `hex::deserialize` for the field;
+/// they must have exactly these shapes.
+pub mod hex {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        let text: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        s.serialize_str(&text)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(d)?;
+        if !text.len().is_multiple_of(2) {
+            return Err(serde::de::Error::custom("hex of odd length"));
+        }
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(serde::de::Error::custom))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{EndMon, EndReward};
+
+    #[test]
+    fn every_body_survives_a_round_trip() {
+        let bodies = vec![
+            Body::Request(GuestRequest {
+                seq: 3,
+                request: Request::Send { cmd: 8, data: vec![0x2A, 0, 0xFF], mask: 0 },
+                mons: false,
+                skip: false,
+            }),
+            Body::Request(GuestRequest {
+                seq: 9,
+                request: Request::End {
+                    result: 1,
+                    flags: 5,
+                    caught_pos: 6,
+                    mons: vec![EndMon {
+                        id: 0,
+                        flags: 1,
+                        hp: 20,
+                        exp: 300,
+                        item: 0,
+                        pp: [5, 5, 5, 5],
+                        form: 0,
+                    }],
+                    rewards: vec![EndReward { id: 0, flags: 1, evs: [1, 0, 0, 0, 0, 0], banked: 0 }],
+                },
+                mons: false,
+                skip: false,
+            }),
+            Body::Request(GuestRequest {
+                seq: 10,
+                request: Request::TakeItem { item: 4, count: 1 },
+                mons: false,
+                skip: true,
+            }),
+            Body::Request(GuestRequest {
+                seq: 11,
+                request: Request::Detach { reason: "the host left".into() },
+                mons: false,
+                skip: false,
+            }),
+            Body::Answer(GuestAnswer {
+                seq: 3,
+                data: vec![0x61, 0x15, 0, 0],
+                mega: 1,
+                ids: Some(vec![vec![0, 1], vec![12]]),
+                moves: None,
+                level_cap: 13,
+            }),
+            Body::Result { won: Some(true) },
+            Body::Picks { picks: vec![1, 3, 0, 4] },
+            Body::Resume { next: 12, answered: 10 },
+            Body::Panel { seq: 7, panel: serde_json::json!({"turn": 2, "choosers": []}) },
+            Body::Mega { mask: 1 },
+            Body::Affixes {
+                view: vec![AffixShown {
+                    id: 6,
+                    rarity: 3,
+                    species: 506,
+                    nickname: String::new(),
+                    affixes: vec!["Touched by Dialga".into()],
+                }],
+                writes: vec![AffixWrite {
+                    pid: 0x1234_5678,
+                    affixes: duo_engine::affixes::Affixes { rarity: 3, ids: vec![1, 24], veteran_type: None },
+                }],
+            },
+        ];
+        for b in bodies {
+            let text = b.to_text();
+            assert!(text.len() < MAX_BODY);
+            assert_eq!(Body::from_text(&text).unwrap(), b, "{text}");
+        }
+        assert!(Body::from_text("{\"type\":\"nonsense\"}").is_err());
+    }
+
+    #[test]
+    fn a_whole_command_fits_the_relays_limit() {
+        // the biggest request: one adapter command of 3000 bytes
+        let b = Body::Request(GuestRequest {
+            seq: 4_000_000,
+            request: Request::Send { cmd: 8, data: vec![0xAB; 3000], mask: 0b111 },
+            mons: true,
+            skip: false,
+        });
+        assert!(b.to_text().len() < MAX_BODY);
+        assert!(b.to_text().contains("\"data\":\"abab"), "bytes travel as hex");
+    }
+}

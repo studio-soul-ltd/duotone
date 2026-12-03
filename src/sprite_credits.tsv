@@ -1,0 +1,360 @@
+# Sprite credits (made by tools/sprite_credits.py from docs/legal/sprite_credits.csv: edit the CSV, then rerun).
+# V species form side kind artists animators shiny-colours confidence reviewers earlier form-name  (tab-separated; names "; ")
+V	3	1	back	still	G.E.Z.			confirmed		earlier version by Noscium, Layell	Mega
+V	3	1	front	still	G.E.Z.			confirmed		earlier version by Noscium, Layell	Mega
+V	6	1	back	still	leParagon		TheAetherPlayer	confirmed	Ice-cold Claws; doomchaos; leParagon		Mega X
+V	6	1	front	animated	Layell	hexagonereal	TheAetherPlayer	confirmed	Ice-cold Claws; doomchaos; leParagon		Mega X
+V	6	2	back	still	Noscium; Layell		TheAetherPlayer	confirmed	Luigi Player; leParagon	earlier version by Branflakes325	Mega Y
+V	6	2	front	still	Noscium; Layell		TheAetherPlayer	confirmed	Luigi Player; leParagon	earlier version by Branflakes325	Mega Y
+V	9	1	back	still	N-Kin			confirmed		earlier version by Noscium, Layell	Mega
+V	9	1	front	still	N-Kin			confirmed		earlier version by Noscium, Layell	Mega
+V	15	1	back	still	Sleet			confirmed	leParagon		Mega
+V	15	1	front	animated	Sleet	arinoelle		confirmed	leParagon		Mega
+V	18	1	back	still	leParagon			confirmed		earlier version by TrainerSplash	Mega
+V	18	1	front	still	leParagon			confirmed		earlier version by TrainerSplash	Mega
+V	25	1	back	still	leParagon			confirmed			Cosplay
+V	25	1	front	still	leParagon			confirmed			Cosplay
+V	25	2	back	still	leParagon			confirmed		earlier version by WPS	Rock Star
+V	25	2	front	still	leParagon			confirmed		earlier version by WPS	Rock Star
+V	25	3	back	still	leParagon			confirmed		earlier version by frenzyplant	Ph. D.
+V	25	3	front	still	leParagon			confirmed		earlier version by frenzyplant	Ph. D.
+V	25	4	back	still	leParagon			confirmed		earlier version by frenzyplant	Pop Star
+V	25	4	front	still	leParagon			confirmed		earlier version by frenzyplant	Pop Star
+V	25	5	back	still	leParagon			confirmed		earlier version by princessofmusic	Belle
+V	25	5	front	still	leParagon			confirmed		earlier version by princessofmusic	Belle
+V	25	6	back	still	leParagon			confirmed		earlier version by TrainerSplash	Libre
+V	25	6	front	still	leParagon			confirmed		earlier version by TrainerSplash	Libre
+V	65	1	back	still	leParagon			confirmed	Quanyails; aXl; Turtleye; Layell; Wobblebuns; leParagon		Mega
+V	65	1	front	animated	Noscium; RedRooster	Antiant		likely	Quanyails; aXl; Turtleye; Layell; Wobblebuns; leParagon		Mega
+V	80	1	back	still	TheCynicalPoet; Layell			confirmed	Glustora; leParagon		Mega
+V	80	1	front	still	TheCynicalPoet; Layell			confirmed	Glustora; leParagon		Mega
+V	94	1	back	still	MrDollSteak; leParagon			confirmed		earlier version by Wobblebuns	Mega
+V	94	1	front	still	MrDollSteak; leParagon			confirmed		earlier version by Wobblebuns	Mega
+V	115	1	back	still	Wobblebuns			confirmed	Layell		Mega
+V	115	1	front	still	Wobblebuns			confirmed	Layell		Mega
+V	127	1	back	still	Bynine			confirmed	TeraVolt; Tyrell D. Barnes; Layell; leParagon		Mega
+V	127	1	front	still	Bynine			confirmed	TeraVolt; Tyrell D. Barnes; Layell; leParagon		Mega
+V	130	1	back	still	leParagon			confirmed		earlier version by Arkeis	Mega
+V	130	1	front	still	leParagon			confirmed		earlier version by Arkeis	Mega
+V	142	1	back	still	leParagon			confirmed		earlier version by Legitimate Username	Mega
+V	142	1	front	still	leParagon			confirmed		earlier version by Legitimate Username	Mega
+V	150	1	back	still	leParagon			confirmed		earlier version by Wyverii, Mos_Quitoxe	Mega X
+V	150	1	front	animated	leParagon	hexagonereal		confirmed		earlier version by Wyverii, Mos_Quitoxe	Mega X
+V	150	2	back	still	leParagon			confirmed		earlier version by Layell	Mega Y
+V	150	2	front	animated	leParagon	hexagonereal		confirmed		earlier version by Layell	Mega Y
+V	181	1	back	animated	Branflakes325; Layell; Wyverii	Legitimate Username		likely			Mega
+V	181	1	front	animated	Branflakes325; Layell; Wyverii	Legitimate Username		likely			Mega
+V	208	1	back	still	leParagon			confirmed		earlier version by ThatGuyYouKnow	Mega
+V	208	1	front	animated	leParagon			unknown		earlier version by ThatGuyYouKnow	Mega
+V	212	1	back	animated	leParagon	Legitimate Username		likely		earlier version by Legitimate Username, aXl	Mega
+V	212	1	front	animated	leParagon	hexagonereal		confirmed		earlier version by Legitimate Username, aXl	Mega
+V	214	1	back	still	leParagon			confirmed	Layell; aXl; leParagon		Mega
+V	214	1	front	still	RedRooster			confirmed	Layell; aXl; leParagon		Mega
+V	229	1	back	still	TeraVolt			confirmed	Layell; leParagon		Mega
+V	229	1	front	still	TeraVolt			confirmed	Layell; leParagon		Mega
+V	248	1	back	animated	leParagon	hexagonereal		confirmed	leParagon		Mega
+V	248	1	front	animated	Layell	hexagonereal		confirmed	leParagon		Mega
+V	254	1	back	still	TrainerSplash; TheCynicalPoet			confirmed	Kyuzeth; Arhops; Layell; leParagon		Mega
+V	254	1	front	still	TrainerSplash; TheCynicalPoet			confirmed	Kyuzeth; Arhops; Layell; leParagon		Mega
+V	257	1	back	still	Dleep; Layell		TheAetherPlayer	confirmed	Turtleye; Speed-X; leParagon		Mega
+V	257	1	front	animated	Dleep; Layell	hexagonereal	TheAetherPlayer	confirmed	Turtleye; Speed-X; leParagon		Mega
+V	260	1	back	still	Layell			confirmed	aXl; leParagon		Mega
+V	260	1	front	still	Layell			confirmed	aXl; leParagon		Mega
+V	282	1	back	animated	Wobblebuns	Legitimate Username	TheAetherPlayer	likely	leParagon		Mega
+V	282	1	front	animated	Wobblebuns	Legitimate Username	TheAetherPlayer	likely	leParagon		Mega
+V	302	1	back	still	TrainerSplash			confirmed	Layell; aXl		Mega
+V	302	1	front	still	TrainerSplash			confirmed	Layell; aXl		Mega
+V	303	1	back	animated	Legitimate Username	Legitimate Username		likely	leParagon		Mega
+V	303	1	front	animated	Legitimate Username	Legitimate Username		likely	leParagon		Mega
+V	306	1	back	still	leParagon			confirmed	Layell; leParagon		Mega
+V	306	1	front	still	aXl			confirmed	Layell; leParagon		Mega
+V	308	1	back	still	Wobblebuns			confirmed	Layell; leParagon		Mega
+V	308	1	front	animated	Wobblebuns			unknown	Layell; leParagon		Mega
+V	310	1	back	still	leParagon			confirmed		earlier version by CoolStoryBrobat	Mega
+V	310	1	front	animated	leParagon	hexagonereal		confirmed		earlier version by CoolStoryBrobat	Mega
+V	319	1	back	still	Layell		TheAetherPlayer	confirmed	leParagon		Mega
+V	319	1	front	still	Layell		TheAetherPlayer	confirmed	leParagon		Mega
+V	323	1	back	still	WPS		TheAetherPlayer	confirmed	Brylark; leParagon		Mega
+V	323	1	front	still	WPS		TheAetherPlayer	confirmed	Brylark; leParagon		Mega
+V	334	1	back	still	TheCynicalPoet			confirmed	leParagon		Mega
+V	334	1	front	still	TheCynicalPoet			confirmed	leParagon		Mega
+V	354	1	back	still	leParagon			confirmed		earlier version by aXl	Mega
+V	354	1	front	animated	leParagon	arinoelle		likely		earlier version by aXl	Mega
+V	359	1	back	animated	Layell; Quanyails	Legitimate Username		likely	Wyverii; leParagon		Mega
+V	359	1	front	animated	Layell; Quanyails	Legitimate Username		likely	Wyverii; leParagon		Mega
+V	362	1	back	animated	leParagon	arinoelle		confirmed	leParagon		Mega
+V	362	1	front	animated	Brylark	arinoelle		confirmed	leParagon		Mega
+V	373	1	back	still	leParagon			confirmed		earlier version by Kyuzeth	Mega
+V	373	1	front	animated	leParagon	hexagonereal		confirmed		earlier version by Kyuzeth	Mega
+V	376	1	back	still	leParagon			confirmed		earlier version by Legitimate Username	Mega
+V	376	1	front	still	leParagon			confirmed		earlier version by Legitimate Username	Mega
+V	380	1	back	still	aXl			confirmed	leParagon		Mega
+V	380	1	front	animated	aXl	hexagonereal		confirmed	leParagon		Mega
+V	381	1	back	still	Quanyails			confirmed	Layell; Snivy101; leParagon		Mega
+V	381	1	front	animated	Quanyails	hexagonereal		confirmed	Layell; Snivy101; leParagon		Mega
+V	382	1	back	still	Farriella			confirmed	TrainerSplash; leParagon		Primal
+V	382	1	front	animated	Farriella	uppa		confirmed	TrainerSplash; leParagon		Primal
+V	383	1	back	still	Layell			confirmed	TrainerSplash; leParagon		Primal
+V	383	1	front	animated	Layell	NoelleMBrooks		confirmed	TrainerSplash; leParagon		Primal
+V	384	1	back	still	G.E.Z.			confirmed	G.E.Z.	earlier version by princess-phoenix	Mega
+V	384	1	front	animated	leParagon	Antiant		likely	G.E.Z.	earlier version by princess-phoenix	Mega
+V	428	1	back	still	leParagon			confirmed		earlier version by Sleet	Mega
+V	428	1	front	still	leParagon			confirmed		earlier version by Sleet	Mega
+V	445	1	back	animated	leParagon	Legitimate Username		likely		earlier version by Legitimate Username	Mega
+V	445	1	front	animated	leParagon	hexagonereal		confirmed		earlier version by Legitimate Username	Mega
+V	448	1	back	animated	leParagon	Legitimate Username		likely		earlier version by Layell	Mega
+V	448	1	front	animated	leParagon	Legitimate Username		likely		earlier version by Layell	Mega
+V	460	1	back	animated	leParagon	Typhlito		likely		earlier version by Noscium, Layell, Quanyails	Mega
+V	460	1	front	animated	leParagon	Typhlito		likely		earlier version by Noscium, Layell, Quanyails	Mega
+V	475	1	back	still	G.E.Z.			confirmed		earlier version by aXl	Mega
+V	475	1	front	still	G.E.Z.			confirmed		earlier version by aXl	Mega
+V	531	1	back	still	Wobblebuns			confirmed	Layell; leParagon		Mega
+V	531	1	front	still	Wobblebuns			confirmed	Layell; leParagon		Mega
+V	650	0	back	still	GeoisEvil			confirmed	aXl; Kyleo; princessofmusic; leParagon		
+V	650	0	front	still	GeoisEvil			confirmed	aXl; Kyleo; princessofmusic; leParagon		
+V	651	0	back	animated	leParagon	Antiant	TheAetherPlayer	confirmed	Kyleo; Quanyails; Layell; princessofmusic; leParagon		
+V	651	0	front	animated	aXl	Antiant	TheAetherPlayer	confirmed	Kyleo; Quanyails; Layell; princessofmusic; leParagon		
+V	652	0	back	animated	G.E.Z.	Ayanocloud		likely	leParagon	earlier version by TeraVolt	
+V	652	0	front	animated	N-Kin	Ayanocloud		likely	leParagon	earlier version by TeraVolt	
+V	653	0	back	animated	N-Kin	arinoelle		confirmed	princessofmusic		
+V	653	0	front	animated	N-Kin	arinoelle		confirmed	princessofmusic		
+V	654	0	back	animated	aXl	Claire Starsword		confirmed	princessofmusic; leParagon		
+V	654	0	front	animated	aXl	Claire Starsword		confirmed	princessofmusic; leParagon		
+V	655	0	back	still	G.E.Z.			confirmed	Kyleo; princessofmusic; Layell; aXl; leParagon		
+V	655	0	front	still	Quanyails			confirmed	Kyleo; princessofmusic; Layell; aXl; leParagon		
+V	656	0	back	animated	G.E.Z.	seleccion		confirmed		earlier version by N-Kin	
+V	656	0	front	animated	Quanyails	N-Kin		confirmed		earlier version by N-Kin	
+V	657	0	back	still	aXl			confirmed	Kyleo; leParagon; G.E.Z.		
+V	657	0	front	still	aXl			confirmed	Kyleo; leParagon; G.E.Z.		
+V	658	0	back	still	aXl			confirmed	Layell		
+V	658	0	front	animated	aXl	Ayanocloud		likely	Layell		
+V	659	0	back	still	Wobblebuns			confirmed	Layell; princessofmusic; leParagon		
+V	659	0	front	still	Wobblebuns			confirmed	Layell; princessofmusic; leParagon		
+V	660	0	back	still	RedRooster			confirmed	Legitimate Username; Wobblebuns; Layell; princessofmusic; leParagon; G.E.Z.		
+V	660	0	front	still	RedRooster			confirmed	Legitimate Username; Wobblebuns; Layell; princessofmusic; leParagon; G.E.Z.		
+V	661	0	back	animated	Wyverii	arinoelle		confirmed	princessofmusic; leParagon; G.E.Z.		
+V	661	0	front	animated	Wyverii	arinoelle		confirmed	princessofmusic; leParagon; G.E.Z.		
+V	662	0	back	animated	princessofmusic	arinoelle		confirmed	leParagon; G.E.Z.		
+V	662	0	front	animated	princessofmusic	arinoelle		confirmed	leParagon; G.E.Z.		
+V	663	0	back	animated	Wyverii	princessofmusic		confirmed	Harrie; princessofmusic		
+V	663	0	front	animated	Wyverii	princessofmusic		confirmed	Harrie; princessofmusic		
+V	664	0	back	animated	leParagon	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer; G.E.Z.	earlier version by aXl	
+V	664	0	front	animated	leParagon	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer; G.E.Z.	earlier version by aXl	
+V	665	0	back	animated	leParagon	Antiant	TheAetherPlayer	confirmed	leParagon	earlier version by aXl	
+V	665	0	front	animated	leParagon	Antiant	TheAetherPlayer	confirmed	leParagon	earlier version by aXl	
+V	666	0	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Icy Snow Pattern
+V	666	0	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Icy Snow Pattern
+V	666	1	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Polar Pattern
+V	666	1	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Polar Pattern
+V	666	2	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Tundra Pattern
+V	666	2	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Tundra Pattern
+V	666	3	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Continental Pattern
+V	666	3	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Continental Pattern
+V	666	4	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Jungle Pattern
+V	666	4	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Jungle Pattern
+V	666	5	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Elegant Pattern
+V	666	5	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Elegant Pattern
+V	666	6	back	animated	Wobblebuns	Antiant	TheAetherPlayer	confirmed	princessofmusic		Meadow Pattern
+V	666	6	front	animated	Wobblebuns	Antiant	TheAetherPlayer	confirmed	princessofmusic		Meadow Pattern
+V	666	7	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Modern Pattern
+V	666	7	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Modern Pattern
+V	666	8	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Marine Pattern
+V	666	8	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Marine Pattern
+V	666	9	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Archipelago Pattern
+V	666	9	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Archipelago Pattern
+V	666	10	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	River Pattern
+V	666	10	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	River Pattern
+V	666	11	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	High Plains Pattern
+V	666	11	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	High Plains Pattern
+V	666	12	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Sandstorm Pattern
+V	666	12	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Sandstorm Pattern
+V	666	13	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Monsoon Pattern
+V	666	13	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Monsoon Pattern
+V	666	14	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Savanna Pattern
+V	666	14	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Savanna Pattern
+V	666	15	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Sun Pattern
+V	666	15	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Sun Pattern
+V	666	16	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Ocean Pattern
+V	666	16	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Ocean Pattern
+V	666	17	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Garden Pattern
+V	666	17	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Garden Pattern
+V	666	18	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Fancy Pattern
+V	666	18	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed	TheAetherPlayer	earlier version by Wobblebuns	Fancy Pattern
+V	666	19	back	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Pokeball Pattern
+V	666	19	front	animated	Basic Vanillite; Larryturbo	Antiant	TheAetherPlayer	confirmed		earlier version by Wobblebuns	Pokeball Pattern
+V	667	0	back	animated	TheCynicalPoet	Antiant		confirmed	Wobblebuns; princessofmusic; Layell; leParagon		
+V	667	0	front	animated	TheCynicalPoet	Antiant		confirmed	Wobblebuns; princessofmusic; Layell; leParagon		
+V	668	0	back	animated	Layell	Antiant		confirmed	leParagon; G.E.Z.		
+V	668	0	front	animated	Arkeis	Antiant		confirmed	leParagon; G.E.Z.		
+V	669	0	back	still	TheCynicalPoet			confirmed	leParagon	earlier version by princessofmusic	Red Flower
+V	669	0	front	animated	TheCynicalPoet			unknown	leParagon	earlier version by princessofmusic	Red Flower
+V	669	1	back	still	TheCynicalPoet			confirmed	leParagon	earlier version by princessofmusic	Yellow Flower
+V	669	1	front	animated	TheCynicalPoet			unknown	leParagon	earlier version by princessofmusic	Yellow Flower
+V	669	2	back	still	TheCynicalPoet			confirmed	leParagon	earlier version by princessofmusic	Orange Flower
+V	669	2	front	animated	TheCynicalPoet			unknown	leParagon	earlier version by princessofmusic	Orange Flower
+V	669	3	back	still	TheCynicalPoet			confirmed	leParagon	earlier version by princessofmusic	Blue Flower
+V	669	3	front	animated	TheCynicalPoet			unknown	leParagon	earlier version by princessofmusic	Blue Flower
+V	669	4	back	still	TheCynicalPoet			confirmed	leParagon	earlier version by princessofmusic	White Flower
+V	669	4	front	animated	TheCynicalPoet			unknown	leParagon	earlier version by princessofmusic	White Flower
+V	670	0	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		
+V	670	0	front	animated	princessofmusic	Ayanocloud		likely	Wobblebuns; leParagon		
+V	670	1	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Yellow Flower
+V	670	1	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Yellow Flower
+V	670	2	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Orange Flower
+V	670	2	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Orange Flower
+V	670	3	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Blue Flower
+V	670	3	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Blue Flower
+V	670	4	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		White Flower
+V	670	4	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		White Flower
+V	670	5	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Eternal Flower
+V	670	5	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Eternal Flower
+V	671	0	back	animated	princessofmusic	Typhlito		likely	Wobblebuns; leParagon		
+V	671	0	front	animated	princessofmusic	Typhlito		likely	Wobblebuns; leParagon		
+V	671	1	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Orange Flower
+V	671	1	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Orange Flower
+V	671	2	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Yellow Flower
+V	671	2	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Yellow Flower
+V	671	3	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		Blue Flower
+V	671	3	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		Blue Flower
+V	671	4	back	still	princessofmusic			confirmed	Wobblebuns; leParagon		White Flower
+V	671	4	front	still	princessofmusic			confirmed	Wobblebuns; leParagon		White Flower
+V	672	0	back	animated	paintseagull; Wyverii	Antiant		confirmed	princessofmusic; aXl; Layell; leParagon		
+V	672	0	front	animated	paintseagull; Wyverii	Antiant		confirmed	princessofmusic; aXl; Layell; leParagon		
+V	673	0	back	still	Siiilver			confirmed	princessofmusic; aXl; Layell; leParagon		
+V	673	0	front	still	Siiilver			confirmed	princessofmusic; aXl; Layell; leParagon		
+V	674	0	back	animated	N-Kin	arinoelle		confirmed			
+V	674	0	front	animated	N-Kin	N-Kin		confirmed			
+V	675	0	back	animated	Branflakes325	Branflakes325; Typhlito		likely	Wobblebuns; princessofmusic; leParagon		
+V	675	0	front	animated	Branflakes325	Branflakes325; Typhlito		likely	Wobblebuns; princessofmusic; leParagon		
+V	676	0	back	still	Layell; paintseagull			confirmed	leParagon	earlier version by aXl	
+V	676	0	front	still	Noscium			confirmed	leParagon	earlier version by aXl	
+V	676	1	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Heart Trim
+V	676	1	front	still	Noscium			inferred	leParagon	earlier version by aXl	Heart Trim
+V	676	2	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Star Trim
+V	676	2	front	still	Noscium			inferred	leParagon	earlier version by aXl	Star Trim
+V	676	3	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Diamond Trim
+V	676	3	front	still	Noscium			inferred	leParagon	earlier version by aXl	Diamond Trim
+V	676	4	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Debutante Trim
+V	676	4	front	still	Noscium			inferred	leParagon	earlier version by aXl	Debutante Trim
+V	676	5	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Matron Trim
+V	676	5	front	still	Noscium			inferred	leParagon	earlier version by aXl	Matron Trim
+V	676	6	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Dandy Trim
+V	676	6	front	still	Noscium			inferred	leParagon	earlier version by aXl	Dandy Trim
+V	676	7	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Lareine Trim
+V	676	7	front	still	Noscium			inferred	leParagon	earlier version by aXl	Lareine Trim
+V	676	8	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Kabuki Trim
+V	676	8	front	still	Noscium			inferred	leParagon	earlier version by aXl	Kabuki Trim
+V	676	9	back	still	Layell; paintseagull			inferred	leParagon	earlier version by aXl	Pharaoh Trim
+V	676	9	front	still	Noscium			inferred	leParagon	earlier version by aXl	Pharaoh Trim
+V	677	0	back	still	Quanyails			confirmed	Layell; Wobblebuns; Kyleo; aXl; princessofmusic		
+V	677	0	front	still	Quanyails			confirmed	Layell; Wobblebuns; Kyleo; aXl; princessofmusic		
+V	678	0	back	still	RedRooster			confirmed	Quanyails; Layell; aXl; leParagon		
+V	678	0	front	still	RedRooster			confirmed	Quanyails; Layell; aXl; leParagon		
+V	678	1	back	still	RedRooster			confirmed	Quanyails; Layell; aXl; leParagon		Female
+V	678	1	front	still	RedRooster			confirmed	Quanyails; Layell; aXl; leParagon		Female
+V	679	0	back	animated	Quanyails	arinoelle		likely	Legitimate Username; Layell; aXl; princessofmusic; leParagon		
+V	679	0	front	animated	Quanyails	arinoelle		likely	Legitimate Username; Layell; aXl; princessofmusic; leParagon		
+V	680	0	back	still	G.E.Z.			confirmed		earlier version by aXl	
+V	680	0	front	still	leParagon			confirmed		earlier version by aXl	
+V	681	0	back	animated	N-Kin	Legitimate Username		likely		earlier version by Legitimate Username, Branflakes325	
+V	681	0	front	animated	N-Kin	Legitimate Username		likely		earlier version by Legitimate Username, Branflakes325	
+V	681	1	back	animated	N-Kin; leParagon	Legitimate Username		likely		earlier version by Legitimate Username, Branflakes325	Blade Forme
+V	681	1	front	animated	N-Kin; leParagon	Legitimate Username		likely		earlier version by Legitimate Username, Branflakes325	Blade Forme
+V	682	0	back	animated	Sleet; Wyverii	Typhlito		likely	princessofmusic; leParagon		
+V	682	0	front	animated	Sleet; Wyverii	Typhlito		likely	princessofmusic; leParagon		
+V	683	0	back	still	Arkeis			confirmed	princessofmusic; leParagon		
+V	683	0	front	still	Arkeis			confirmed	princessofmusic; leParagon		
+V	684	0	back	animated	Wobblebuns	Antiant		confirmed	princessofmusic		
+V	684	0	front	animated	Wobblebuns	Antiant		confirmed	princessofmusic		
+V	685	0	back	still	Arkeis			confirmed	Wobblebuns; princessofmusic; leParagon		
+V	685	0	front	animated	Arkeis			unknown	Wobblebuns; princessofmusic; leParagon		
+V	686	0	back	still	Zermonious			confirmed	Siiilver; Layell; princessofmusic; leParagon		
+V	686	0	front	animated	Zermonious	arinoelle		likely	Siiilver; Layell; princessofmusic; leParagon		
+V	687	0	back	animated	Bynine	arinoelle		likely	Layell; Wyverii; Siiilver; princessofmusic; aXl; leParagon		
+V	687	0	front	animated	Bynine	arinoelle		likely	Layell; Wyverii; Siiilver; princessofmusic; aXl; leParagon		
+V	688	0	back	animated	N-Kin	hexagonereal	leParagon	confirmed	leParagon	earlier version by CoolStoryBrobat	
+V	688	0	front	animated	N-Kin	hexagonereal	leParagon	confirmed	leParagon	earlier version by CoolStoryBrobat	
+V	689	0	back	still	RedRooster; Layell			confirmed	Kyleo; aXl; leParagon		
+V	689	0	front	still	RedRooster; Layell			confirmed	Kyleo; aXl; leParagon		
+V	690	0	back	still	Sleet			confirmed	Quanyails; princessofmusic		
+V	690	0	front	still	Sleet			confirmed	Quanyails; princessofmusic		
+V	691	0	back	still	N-Kin		leParagon	confirmed		earlier version by aXl	
+V	691	0	front	animated	N-Kin	hexagonereal	leParagon	confirmed		earlier version by aXl	
+V	692	0	back	animated	Quanyails	Antiant		confirmed	princessofmusic		
+V	692	0	front	animated	Quanyails	Antiant		confirmed	princessofmusic		
+V	693	0	back	animated	aXl	Antiant	G.E.Z.	confirmed	leParagon; Antiant		
+V	693	0	front	animated	aXl	Antiant	G.E.Z.	confirmed	leParagon; Antiant		
+V	694	0	back	animated	leParagon	hexagonereal		confirmed	Layell; Kyleo; princessofmusic; leParagon		
+V	694	0	front	animated	Wobblebuns	hexagonereal		confirmed	Layell; Kyleo; princessofmusic; leParagon		
+V	695	0	back	still	Quanyails; Arkeis			confirmed	Layell; Kyleo; princessofmusic; Wobblebuns; leParagon		
+V	695	0	front	still	Quanyails; Arkeis			confirmed	Layell; Kyleo; princessofmusic; Wobblebuns; leParagon		
+V	696	0	back	animated	leParagon	Antiant		confirmed	Layell; Kyleo; princessofmusic; leParagon		
+V	696	0	front	animated	aXl	Antiant		confirmed	Layell; Kyleo; princessofmusic; leParagon		
+V	697	0	back	animated	leParagon	Antiant	leParagon	confirmed	leParagon	earlier version by Quanyails, Wyverii, aXl	
+V	697	0	front	animated	N-Kin	Antiant	leParagon	confirmed	leParagon	earlier version by Quanyails, Wyverii, aXl	
+V	698	0	back	animated	leParagon	Antiant		confirmed	princessofmusic; leParagon; Sphex		
+V	698	0	front	animated	aXl	Antiant		confirmed	princessofmusic; leParagon; Sphex		
+V	699	0	back	still	leParagon			confirmed	leParagon; G.E.Z.		
+V	699	0	front	still	aXl			confirmed	leParagon; G.E.Z.		
+V	700	0	back	animated	leParagon	Claire Starsword	TheAetherPlayer	confirmed	Wyverii; princessofmusic; Quanyails; leParagon; TheAetherPlayer		
+V	700	0	front	animated	Layell	Claire Starsword	TheAetherPlayer	confirmed	Wyverii; princessofmusic; Quanyails; leParagon; TheAetherPlayer		
+V	701	0	back	still	Wobblebuns			confirmed	princessofmusic; aXl		
+V	701	0	front	still	Wobblebuns			confirmed	princessofmusic; aXl		
+V	702	0	back	animated	princessofmusic	arinoelle		confirmed	leParagon		
+V	702	0	front	animated	GeoisEvil	arinoelle		confirmed	leParagon		
+V	703	0	back	animated	princessofmusic	Antiant		confirmed	leParagon		
+V	703	0	front	animated	princessofmusic	Antiant		confirmed	leParagon		
+V	704	0	back	animated	Corson	arinoelle		confirmed	Branflakes325; Layell; Wyverii; Wobblebuns; princessofmusic; leParagon		
+V	704	0	front	animated	Corson	arinoelle		confirmed	Branflakes325; Layell; Wyverii; Wobblebuns; princessofmusic; leParagon		
+V	705	0	back	animated	Branflakes325	Antiant		confirmed	Layell; Quanyails; aXl; princessofmusic; leParagon		
+V	705	0	front	animated	Branflakes325	Antiant		confirmed	Layell; Quanyails; aXl; princessofmusic; leParagon		
+V	706	0	back	still	Legitimate Username; Branflakes325; Quanyails			confirmed	Layell; Quanyails; aXl; princessofmusic; leParagon		
+V	706	0	front	animated	Legitimate Username; Branflakes325; Quanyails	uppa		likely	Layell; Quanyails; aXl; princessofmusic; leParagon		
+V	707	0	back	animated	princessofmusic	Antiant		confirmed	aXl; Wobblebuns		
+V	707	0	front	animated	princessofmusic	Antiant		confirmed	aXl; Wobblebuns		
+V	708	0	back	animated	leParagon	arinoelle		confirmed	Wyverii; princessofmusic; leParagon		
+V	708	0	front	animated	Wobblebuns	arinoelle		confirmed	Wyverii; princessofmusic; leParagon		
+V	709	0	back	animated	Galifia; N-Kin	Legitimate Username; Galifia		likely	Legitimate Username; princessofmusic; leParagon		
+V	709	0	front	animated	Galifia; N-Kin	Legitimate Username; Galifia		likely	Legitimate Username; princessofmusic; leParagon		
+V	710	0	back	still	Wobblebuns			confirmed			
+V	710	0	front	still	Wobblebuns			confirmed			
+V	710	1	back	still	Wobblebuns			inferred			Small Size
+V	710	1	front	still	Wobblebuns			inferred			Small Size
+V	710	2	back	still	Wobblebuns			inferred			Large Size
+V	710	2	front	still	Wobblebuns			inferred			Large Size
+V	710	3	back	still	Wobblebuns			inferred			Super Size
+V	710	3	front	still	Wobblebuns			inferred			Super Size
+V	711	0	back	still	RedRooster; N-Kin			confirmed	leParagon		
+V	711	0	front	still	RedRooster; N-Kin			confirmed	leParagon		
+V	711	1	back	still	RedRooster; N-Kin			inferred	leParagon		Small Size
+V	711	1	front	still	RedRooster; N-Kin			inferred	leParagon		Small Size
+V	711	2	back	still	RedRooster; N-Kin			inferred	leParagon		Large Size
+V	711	2	front	still	RedRooster; N-Kin			inferred	leParagon		Large Size
+V	711	3	back	still	RedRooster; N-Kin			inferred	leParagon		Super Size
+V	711	3	front	still	RedRooster; N-Kin			inferred	leParagon		Super Size
+V	712	0	back	animated	Sleet	arinoelle		confirmed	princessofmusic; aXl; leParagon		
+V	712	0	front	animated	Sleet	arinoelle		confirmed	princessofmusic; aXl; leParagon		
+V	713	0	back	animated	aXl	arinoelle		confirmed			
+V	713	0	front	animated	aXl	arinoelle		confirmed			
+V	714	0	back	animated	Quanyails	Antiant		confirmed	princessofmusic; aXl; Layell; leParagon; G.E.Z.		
+V	714	0	front	animated	Quanyails	Antiant		confirmed	princessofmusic; aXl; Layell; leParagon; G.E.Z.		
+V	715	0	back	still	leParagon; aXl			confirmed	princessofmusic; Layell		
+V	715	0	front	animated	leParagon; aXl	arinoelle		likely	princessofmusic; Layell		
+V	716	0	back	still	N-Kin; leParagon; G.E.Z.			confirmed			Neutral Mode
+V	716	0	front	still	N-Kin			confirmed			Neutral Mode
+V	716	1	back	still	N-Kin			confirmed	princessofmusic; leParagon; G.E.Z.		Active Mode
+V	716	1	front	animated	N-Kin	SelenaArmorclaw		confirmed	princessofmusic; leParagon; G.E.Z.		Active Mode
+V	717	0	back	still	G.E.Z.			confirmed		earlier version by Wyverii	
+V	717	0	front	animated	leParagon	Antiant		likely		earlier version by Wyverii	
+V	718	0	back	animated	Legitimate Username; Noscium	hexagonereal		confirmed	Layell; aXl; leParagon		
+V	718	0	front	animated	Legitimate Username; Noscium	hexagonereal		confirmed	Layell; aXl; leParagon		
+V	719	0	back	animated	leParagon	Antiant	TheAetherPlayer	confirmed	aXl; leParagon		
+V	719	0	front	animated	Legitimate Username	Antiant	TheAetherPlayer	confirmed	aXl; leParagon		
+V	719	1	back	still	leParagon		TheAetherPlayer	confirmed	TheAetherPlayer; G.E.Z.	earlier version by Wobblebuns	Mega
+V	719	1	front	still	leParagon		TheAetherPlayer	confirmed	TheAetherPlayer; G.E.Z.	earlier version by Wobblebuns	Mega
+V	720	0	back	still	aXl			confirmed	aXl; leParagon		
+V	720	0	front	animated	aXl	arinoelle		confirmed	aXl; leParagon		
+V	720	1	back	still	TrainerSplash; aXl; Quanyails			confirmed	leParagon		Unbound
+V	720	1	front	animated	TrainerSplash; aXl; Quanyails	uppa		likely	leParagon		Unbound
+V	721	0	back	still	N-Kin			confirmed	princessofmusic; leParagon	earlier version by Quanyails	
+V	721	0	front	animated	N-Kin	hexagonereal		confirmed	princessofmusic; leParagon	earlier version by Quanyails	

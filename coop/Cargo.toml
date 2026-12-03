@@ -1,0 +1,27 @@
+# The co-op networking code, as one Cargo "workspace".
+#
+# Rust note: a workspace groups several crates (Rust's word for a library or a program) that
+# are built together and share one `target/` folder and one `Cargo.lock` (the exact versions
+# of every dependency, so builds are repeatable). Each member has its own Cargo.toml.
+#
+#   protocol/  the messages players exchange, and how they're written on the wire
+#   relay/     the server both players connect to; it passes messages between them
+#   client/    the library the emulator calls (Rust API + a C API for melonDS's C++)
+#
+# Build and test everything:  cargo test        (from this folder)
+# Run the relay server:       cargo run -p coop-relay -- 0.0.0.0:7777
+
+[workspace]
+members = ["protocol", "relay", "client"]
+resolver = "2"
+
+# Settings every member can inherit with `version.workspace = true` etc.
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Dependency versions in one place; members say `serde = { workspace = true }`.
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,11 @@
+{
+  "_doc": "Level cap (codebuild/src/headers.rs writes iron_level_cap.h; tools/level_cap.py the same numbers for the emulator). The cap with n badges is the highest level on leaders[n]'s team (src/data/trainers), with 8 badges league's. Once one of champion_trainers is beaten (trainer flag 0x5F0 + id), champion_var is set to 1 for good and there is no cap. EXP over the cap is banked on each Pokemon (its unused contest stats) and added in its first battle after the cap rises. Rare Candies obey the cap.",
+  "enabled": true,
+  "leaders": [156, 157, 154, 153, 158, 155, 159, 160],
+  "_leaders": "Cheren, Roxie, Burgh, Elesa, Clay, Skyla, Drayden, Marlon",
+  "league": 341,
+  "_league": "Champion Iris (first League)",
+  "champion_trainers": [341, 776],
+  "champion_var": 16415,
+  "_champion_var": "0x401F: unused by every script in the base and built ROM (checked 2026-11-18); PW2Code's LVL_CAP_VAR"
+}

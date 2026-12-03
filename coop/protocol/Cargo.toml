@@ -1,0 +1,10 @@
+[package]
+name = "coop-protocol"
+description = "The messages Duotone co-op players exchange, as newline-delimited JSON"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

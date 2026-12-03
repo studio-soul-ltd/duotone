@@ -1,0 +1,135 @@
+{
+  "_doc": "Duotone's own items, laid over battler's (data.rs): Bag items the game has that battler knows by name but can't use from the Bag (no target or no effect). Each entry is merged into battler's (objects key by key, everything else replaced): Berry Juice only gains its target. Written in battler's item format and fxlang, after battler's Leppa Berry (a move's PP), Potion (HP), Full Heal (status) and Max Revive. Gen 5's numbers (Bulbapedia): Ether 10 PP to one move, Max Ether all of one move, Elixir 10 to every move, Max Elixir all; Energy Powder 50 HP, Energy Root 200 HP, Berry Juice 20 HP; Heal Powder and the regional treats (Casteliacone, Old Gateau, Lava Cookie, Rage Candy Bar) cure like a Full Heal; Revival Herb revives with full HP. The herbs' friendship loss is the game's to apply, not done here. docs/BATTLE_ENGINE.md 'Engine 2: catching and bag items'. Lucky Egg: Gen 5's ×1.5 (battler's ×2 is Gen 6+'s; docs/BATTLE_ENGINE.md 'Engine 3: rewards').",
+  "ether": {
+    "name": "Ether",
+    "target": "Party",
+    "input": "MoveSlot",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": [
+          "require !$target.fainted and $input.move.is_defined",
+          "$index = func_call(move_slot_index: $target $input.move)",
+          "require $index.is_defined",
+          "$move_slot = func_call(move_slot_at_index: $target $index)",
+          "require $move_slot.is_defined and $move_slot.pp < $move_slot.max_pp"
+        ],
+        "on_player_use": ["require $input.move.is_defined else return", "restore_pp: $mon $input.move 10"]
+      }
+    }
+  },
+  "maxether": {
+    "name": "Max Ether",
+    "target": "Party",
+    "input": "MoveSlot",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": [
+          "require !$target.fainted and $input.move.is_defined",
+          "$index = func_call(move_slot_index: $target $input.move)",
+          "require $index.is_defined",
+          "$move_slot = func_call(move_slot_at_index: $target $index)",
+          "require $move_slot.is_defined and $move_slot.pp < $move_slot.max_pp"
+        ],
+        "on_player_use": ["require $input.move.is_defined else return", "restore_pp: $mon $input.move 255"]
+      }
+    }
+  },
+  "elixir": {
+    "name": "Elixir",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": ["require !$target.fainted"],
+        "on_player_use": ["foreach $move_slot in $mon.move_slots:", ["restore_pp: $mon $move_slot.id 10"]]
+      }
+    }
+  },
+  "maxelixir": {
+    "name": "Max Elixir",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": ["require !$target.fainted"],
+        "on_player_use": ["foreach $move_slot in $mon.move_slots:", ["restore_pp: $mon $move_slot.id 255"]]
+      }
+    }
+  },
+  "energypowder": {
+    "name": "Energy Powder",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": ["require !$target.exited and $target.hp < $target.max_hp"],
+        "on_player_use": ["heal: $mon 50"]
+      }
+    }
+  },
+  "energyroot": {
+    "name": "Energy Root",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": ["require !$target.exited and $target.hp < $target.max_hp"],
+        "on_player_use": ["heal: $mon 200"]
+      }
+    }
+  },
+  "berryjuice": {
+    "target": "Party"
+  },
+  "healpowder": {
+    "name": "Heal Powder",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": { "delegates": ["item:fullheal"] }
+  },
+  "casteliacone": {
+    "name": "Casteliacone",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": { "delegates": ["item:fullheal"] }
+  },
+  "oldgateau": {
+    "name": "Old Gateau",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": { "delegates": ["item:fullheal"] }
+  },
+  "lavacookie": {
+    "name": "Lava Cookie",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": { "delegates": ["item:fullheal"] }
+  },
+  "ragecandybar": {
+    "name": "Rage Candy Bar",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": { "delegates": ["item:fullheal"] }
+  },
+  "revivalherb": {
+    "name": "Revival Herb",
+    "target": "Party",
+    "flags": ["Medicine"],
+    "effect": {
+      "callbacks": {
+        "on_player_try_use_item": ["require $target.fainted"],
+        "on_player_use": ["revive: $mon $mon.max_hp"]
+      }
+    }
+  },
+  "luckyegg": {
+    "name": "Lucky Egg",
+    "effect": {
+      "callbacks": {
+        "on_modify_experience": ["return $exp * 3 / 2"]
+      }
+    }
+  }
+}

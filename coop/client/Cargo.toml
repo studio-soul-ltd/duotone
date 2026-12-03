@@ -1,0 +1,18 @@
+[package]
+name = "coop-client"
+description = "The Duotone co-op client: connects a game to the relay (Rust API and C API)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Rust note: `crate-type` says what to build.
+#   rlib       a normal Rust library (for our tests and the example)
+#   staticlib  a C-style static library (libcoop_client.a) that melonDS's C++ links into its
+#              program, calling the functions in src/ffi.rs (declared in include/coop.h)
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+coop-protocol = { path = "../protocol" }
+# the relay itself, run inside the game when it hosts on the local network (src/lan.rs)
+coop-relay = { path = "../relay" }

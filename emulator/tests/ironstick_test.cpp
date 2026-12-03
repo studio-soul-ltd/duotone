@@ -1,0 +1,338 @@
+// Unit tests of the analog stick / grid movement logic (IronStick.h, in the melonDS patch;
+// docs/CONTROLLER.md). Built and run by tests/test_ironstick.py:
+//   c++ -std=c++17 -I third_party/melonDS/src/frontend/qt_sdl emulator/tests/ironstick_test.cpp
+#include "IronStick.h"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+using namespace IronStick;
+
+static int g_fail = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); g_fail++; } } while (0)
+
+static void deadzone()
+{
+    Mapper m;
+    CHECK(m.update(0.2f, 0, 0.25f) == None);           // inside the dead zone
+    CHECK(m.update(0.15f, 0.15f, 0.25f) == None);      // radial: 0.21 < 0.25
+    CHECK(m.update(0.3f, 0, 0.25f) == Right);
+    CHECK(m.update(0.22f, 0, 0.25f) == Right);         // above 85% of it: still on
+    CHECK(m.update(0.2f, 0, 0.25f) == None);           // below: released
+    CHECK(m.update(0, -1, 0.25f) == Up);
+    CHECK(m.update(0, 1, 0.25f) == Down);
+    CHECK(m.update(-1, 0, 0.25f) == Left);
+}
+
+static void hysteresis()
+{
+    Mapper m;
+    CHECK(m.update(1, 0, 0.25f) == Right);
+    // swept round to the diagonal and a bit past it: stays Right
+    for (float deg = 0; deg <= 52; deg += 1)
+    {
+        const float r = float(M_PI) * deg / 180;
+        CHECK(m.update(std::cos(r), std::sin(r), 0.25f) == Right);
+    }
+    // clearly down now
+    CHECK(m.update(std::cos(1.05f), std::sin(1.05f), 0.25f) == Down);   // ~60 degrees
+    // and back across the diagonal: stays Down until x clearly wins
+    for (float deg = 60; deg >= 38; deg -= 1)
+    {
+        const float r = float(M_PI) * deg / 180;
+        CHECK(m.update(std::cos(r), std::sin(r), 0.25f) == Down);
+    }
+    CHECK(m.update(1, 0.2f, 0.25f) == Right);
+    // a diagonal wobbling round 45 degrees never flickers
+    Mapper w;
+    int changes = 0, last = None;
+    for (int i = 0; i < 200; i++)
+    {
+        const float a = float(M_PI) / 4 + 0.08f * std::sin(i * 0.7f);
+        const int d = w.update(0.9f * std::cos(a), -0.9f * std::sin(a), 0.25f);
+        if (last != None && d != last) changes++;
+        last = d;
+    }
+    CHECK(changes == 0);
+    // a fresh push on the exact diagonal takes the horizontal
+    Mapper f;
+    CHECK(f.update(0.7f, 0.7f, 0.25f) == Right);
+}
+
+static void bands()
+{
+    Mapper m;
+    m.update(0.35f, 0, 0.25f);
+    CHECK(m.band == Light);
+    m.update(0.70f, 0, 0.25f);   // push 0.6: Walk
+    CHECK(m.band == Walk);
+    m.update(1.0f, 0, 0.25f);
+    CHECK(m.band == Run);
+    m.update(0.88f, 0, 0.25f);   // push 0.84: just under the line, inside the margin
+    CHECK(m.band == Run);
+    m.update(0.80f, 0, 0.25f);   // push 0.73
+    CHECK(m.band == Walk);
+    m.update(0.56f, 0, 0.25f);   // push 0.413: inside the margin of 0.45
+    CHECK(m.band == Walk);
+    m.update(0.50f, 0, 0.25f);   // push 0.333
+    CHECK(m.band == Light);
+}
+
+// ---- the shaper -----------------------------------------------------------------------------
+
+// A pretend game: 60 fps of emulated frames at `fps` real fps. The player turns the frame a new
+// direction is pressed (facing another way); a press held TurnWalkFrames frames after a turn, or
+// any press while facing that way, starts a step: GPos moves at once, the step takes 16 frames,
+// then it stands (a direction still held starts the next step at once).
+struct Game
+{
+    int facing = Down, gx = 10, gz = 10, stepLeft = 0, turnHeld = 0, steps = 0, turns = 0;
+    void frame(int dir)
+    {
+        if (stepLeft > 0) { stepLeft--; return; }
+        if (dir == None) { turnHeld = 0; return; }
+        if (dir != facing) { facing = dir; turnHeld = 1; turns++; return; }
+        if (turnHeld > 0 && turnHeld < Shaper::TurnWalkFrames) { turnHeld++; return; }
+        turnHeld = 0;
+        gx += dir == Right ? 1 : dir == Left ? -1 : 0;
+        gz += dir == Down ? 1 : dir == Up ? -1 : 0;
+        steps++;
+        stepLeft = 15;
+    }
+};
+
+struct Sim
+{
+    Shaper sh;
+    Settings s;
+    Game g;
+    double t = 0;
+    double fps;
+    bool fast;
+    explicit Sim(double fps_) : fps(fps_), fast(fps_ > 75) {}
+    // holds `dir` (real) for ms, as a stick (band) or the D-pad; frames as fast as fps
+    void hold(int dir, double ms, bool stick = false, int band = Walk, int context = Field)
+    {
+        const double end = t + ms;
+        while (t < end)
+        {
+            Input in;
+            in.nowMs = t;
+            in.dir = dir;
+            in.stick = stick;
+            in.band = band;
+            in.fast = fast;
+            in.context = context;
+            in.facing = g.facing;
+            in.posKnown = true;
+            in.gx = g.gx;
+            in.gz = g.gz;
+            g.frame(sh.step(in, s).dir);
+            t += 1000.0 / fps;
+        }
+    }
+};
+
+static void tile_exact()
+{
+    for (double fps : {240.0, 1000.0})
+    {
+        // a short tap facing that way = one tile, whatever the speed
+        Sim r(fps);
+        r.g.facing = Right;
+        r.hold(Right, 80);
+        r.hold(None, 500);
+        CHECK(r.g.steps == 1);
+        // a short tap the other way = a turn only
+        Sim t(fps);
+        t.g.facing = Down;
+        t.hold(Left, 120);   // (7.2 game frames: inside the turn)
+        t.hold(None, 500);
+        CHECK(t.g.facing == Left);
+        CHECK(t.g.steps == 0);
+        // a tap long enough (at the game's speed) to walk after turning = turn + one tile
+        Sim tw(fps);
+        tw.g.facing = Down;
+        tw.hold(Left, 160);   // (9.6 game frames: past the turn)
+        tw.hold(None, 500);
+        CHECK(tw.g.steps == 1);
+        // holding keeps walking: a 1 s hold at 4x (or Max) covers many tiles
+        Sim h(fps);
+        h.g.facing = Up;
+        h.hold(Up, 1000);
+        const int walked = h.g.steps;
+        h.hold(None, 500);
+        CHECK(walked > 8);
+        CHECK(h.g.steps <= walked + 1);   // the release stops at the next tile
+        // two taps = two tiles
+        Sim two(fps);
+        two.g.facing = Right;
+        two.hold(Right, 70); two.hold(None, 150); two.hold(Right, 70); two.hold(None, 300);
+        CHECK(two.g.steps == 2);
+    }
+    // at the game's speed nothing changes: the D-pad goes straight through
+    Sim n(60);
+    n.g.facing = Right;
+    n.hold(Right, 1000);
+    CHECK(n.g.steps >= 3);
+    // off in the settings: fast forward walks as it always did (a 100 ms tap at Max = many tiles)
+    Sim off(1000);
+    off.s.exactFF = false;
+    off.g.facing = Right;
+    off.hold(Right, 100);
+    off.hold(None, 200);
+    CHECK(off.g.steps > 3);
+}
+
+static void light_push()
+{
+    // a light push only turns, and does nothing when already facing that way
+    Sim r(60);
+    r.g.facing = Down;
+    r.hold(Left, 1000, true, Light);
+    CHECK(r.g.facing == Left);
+    CHECK(r.g.steps == 0);
+    r.hold(None, 100);
+    r.hold(Left, 1000, true, Light);
+    CHECK(r.g.steps == 0);
+    // full push runs (B)
+    Shaper sh;
+    Settings s;
+    Input in;
+    in.context = Field; in.dir = Up; in.stick = true; in.band = Run; in.facing = Up;
+    CHECK(sh.step(in, s).run);
+    in.band = Walk;
+    CHECK(!sh.step(in, s).run);
+    s.strength = false;   // off: a light push walks, a full one doesn't run
+    in.band = Light;
+    CHECK(sh.step(in, s).dir == Up);
+    in.band = Run;
+    CHECK(!sh.step(in, s).run);
+}
+
+// menus: count the presses (rising edges) the game sees while a direction is held
+static int menuPresses(double fps, double ms, bool stick, bool fast)
+{
+    Shaper sh;
+    Settings s;
+    int presses = 0, last = None;
+    for (double t = 0; t < ms; t += 1000.0 / fps)
+    {
+        Input in;
+        in.nowMs = t; in.dir = Down; in.stick = stick; in.fast = fast; in.context = Menu;
+        const int d = sh.step(in, s).dir;
+        if (d != None && last == None) presses++;
+        last = d;
+    }
+    return presses;
+}
+
+static void menus()
+{
+    // held 1 s: a press at 0, then 300 ms, then every 90 ms: 0, 300, 390, ..., 930 = 9 presses,
+    // at any speed
+    for (double fps : {60.0, 240.0, 1000.0})
+    {
+        const int n = menuPresses(fps, 1000, true, fps > 75);
+        CHECK(n >= 8 && n <= 9);
+    }
+    CHECK(menuPresses(1000, 1000, false, true) <= 9);   // the D-pad in fast forward too
+    CHECK(menuPresses(1000, 250, false, true) == 1);
+    // the D-pad at the game's speed: straight through (one long press)
+    CHECK(menuPresses(60, 1000, false, false) == 1);
+}
+
+// a controller on Android: key codes -> bits, bits + hat -> DS keys (by place / by letter), flat
+static void android_pad()
+{
+    const uint32_t A = 1u << 0, B = 1u << 1, Sel = 1u << 2, Start = 1u << 3, R = 1u << 8, L = 1u << 9, X = 1u << 10, Y = 1u << 11;
+    CHECK(PadKeyBit(96) == PadSouth && PadKeyBit(97) == PadEast && PadKeyBit(99) == PadWest && PadKeyBit(100) == PadNorth);
+    CHECK(PadKeyBit(4) == 0);    // KEYCODE_BACK: not ours
+    CHECK(PadKeyBit(24) == 0);   // volume up
+    // by place (default): the right face button is the DS's A, the bottom one B
+    CHECK(PadToDS(PadEast, 0, 0, false) == A);
+    CHECK(PadToDS(PadSouth, 0, 0, false) == B);
+    CHECK(PadToDS(PadNorth, 0, 0, false) == X);
+    CHECK(PadToDS(PadWest, 0, 0, false) == Y);
+    // by letter
+    CHECK(PadToDS(PadSouth, 0, 0, true) == A);
+    CHECK(PadToDS(PadEast, 0, 0, true) == B);
+    CHECK(PadToDS(PadWest, 0, 0, true) == X);
+    CHECK(PadToDS(PadNorth, 0, 0, true) == Y);
+    CHECK(PadToDS(PadL1 | PadR1 | PadStart | PadSelect, 0, 0, false) == (L | R | Start | Sel));
+    CHECK(PadToDS(PadL2 | PadR2 | PadThumbR | PadMode, 0, 0, false) == 0);   // (our menus / fast forward, not DS keys)
+    // the D-pad as keys or as the hat
+    CHECK(PadToDS(PadUp, 0, 0, false) == DirBit(Up));
+    CHECK(PadToDS(0, 1, 0, false) == DirBit(Right));
+    CHECK(PadToDS(0, -1, 0, false) == DirBit(Left));
+    CHECK(PadToDS(0, 0, -1, false) == DirBit(Up));
+    CHECK(PadToDS(0, 0, 1, false) == DirBit(Down));
+    CHECK(PadToDS(0, 0.3f, 0, false) == 0);
+    // the device's flat area
+    CHECK(PadFlat(0.03f, 0.05f) == 0);
+    CHECK(PadFlat(-0.05f, 0.05f) == 0);
+    CHECK(PadFlat(0.4f, 0.05f) == 0.4f);
+    CHECK(PadFlat(1.2f, 0.05f) == 1.f);
+    // a stick handed over this way walks the same as the PC's (the mapper takes the values)
+    Mapper m;
+    CHECK(m.update(PadFlat(0.9f, 0.04f), PadFlat(0.02f, 0.04f), 0.25f) == Right);
+}
+
+#ifndef NO_TOUCH_STICK   // (a melonDS tree built before the on-screen stick: tests/test_ironstick.py)
+// the phone's on-screen stick (IronStick::TouchStick): floating starts at rest where the finger
+// lands, its drawn base kept whole on the screen; a fixed one is pushed by an off-centre landing;
+// past the radius a floating centre follows, a fixed one clamps; through the mapper it walks / runs
+static void touch_stick()
+{
+    TouchStick t;
+    // floating, landing in the middle of the area: at rest, base = the landing point
+    t.start(3, 100, 200, 60, true, 77, 250, 62, 62, 838, 343);
+    CHECK(t.active && t.finger == 3 && t.x == 0 && t.y == 0 && t.bx == 100 && t.by == 200);
+    t.move(130, 200, 60, true);
+    CHECK(std::fabs(t.x - 0.5f) < 1e-5f && t.y == 0);
+    // past the radius: value 1 that way, the centre dragged after the finger
+    t.move(250, 200, 60, true);
+    CHECK(std::fabs(t.x - 1) < 1e-5f && std::fabs(t.ox - 190) < 1e-3f && std::fabs(t.bx - 190) < 1e-3f);
+    t.move(220, 200, 60, true);   // back in: reacts at once
+    CHECK(std::fabs(t.x - 0.5f) < 1e-5f);
+    t.end();
+    CHECK(!t.active && t.finger == -1 && t.x == 0);
+    // floating at the screen's edge: drawn moved in, but still at rest
+    t.start(1, 10, 395, 60, true, 77, 250, 62, 62, 838, 343);
+    CHECK(t.x == 0 && t.y == 0 && t.bx == 62 && t.by == 343 && t.ox == 10);
+    t.move(10, 365, 60, true);
+    CHECK(std::fabs(t.y + 0.5f) < 1e-5f);
+    // fixed: the base's place is the centre; an off-centre landing already pushes; clamped
+    t.start(2, 107, 250, 60, false, 77, 250, 62, 62, 838, 343);
+    CHECK(t.bx == 77 && std::fabs(t.x - 0.5f) < 1e-5f);
+    t.move(77, 400, 60, false);
+    CHECK(std::fabs(t.y - 1) < 1e-5f && t.ox == 77 && t.oy == 250);
+    // through the mapper: a full push runs, a small one turns, inside the dead zone nothing
+    Mapper m;
+    CHECK(m.update(t.x, t.y, 0.25f) == Down && m.band == Run);
+    Mapper m2;
+    t.move(77 + 20, 250, 60, false);   // 0.33: past the 0.25 dead zone, light
+    CHECK(m2.update(t.x, t.y, 0.25f) == Right && m2.band == Light);
+    Mapper m3;
+    t.move(77 + 10, 250, 60, false);   // 0.17: at rest
+    CHECK(m3.update(t.x, t.y, 0.25f) == None);
+}
+#endif
+
+int main()
+{
+    deadzone();
+    hysteresis();
+    bands();
+    tile_exact();
+    light_push();
+    menus();
+    android_pad();
+#ifndef NO_TOUCH_STICK
+    touch_stick();
+#endif
+    if (g_fail) { std::printf("%d failed\n", g_fail); return 1; }
+    std::printf("ok\n");
+    return 0;
+}

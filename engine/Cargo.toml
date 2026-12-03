@@ -1,0 +1,36 @@
+# The battle engine: every battle's rules, run by our emulator instead of by the game
+# (docs/BATTLE_ENGINE.md, docs/adr/0001-battles-on-the-battle-engine.md).
+#
+# Rust note: like coop/, this is a "workspace": crates built together with one target/ folder
+# and one Cargo.lock. Its members:
+#
+#   core/   our wrapper round `battler` (the Rust battle engine we build on): load the battle
+#           data, start a battle, send choices, read what happened
+#   host/   the host: one game battle run on the engine through the game's relay module
+#           (server command codec, translator, the game's party data, the state machine)
+#   capi/   the C API melonDS (C++) calls: libduo_engine_c.a + include/duo_engine.h
+#   ondevice/  the files the app makes on the player's device from their own ROM (icons, battle
+#           data, the save screen's Kyurem; docs/ON_DEVICE_FILES.md), linked into capi
+#   vendor/apicula/  apicula (0BSD), trimmed to a library: Nitro models to glTF (for ondevice)
+#
+# `battler` itself isn't in our repository: `make engine-setup` fetches it, at the exact commit
+# named in setup.sh, into third_party/battler (MIT licence).
+#
+# Build and test:  cargo test         (from this folder; needs `make engine-setup` first)
+
+[workspace]
+members = ["core", "host", "capi", "ondevice", "vendor/apicula"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+# The quick test loop (`make engine-test`): release optimisation (the AI's searches are timed, so
+# tests must run at the speed the game does) but built incrementally, so a one-line edit only
+# recompiles what changed. The shipped library (`cargo build --release`) is unaffected.
+[profile.quick]
+inherits = "release"
+incremental = true
+codegen-units = 256

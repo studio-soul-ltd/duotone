@@ -1,0 +1,9 @@
+# Rust note: this file picks the Rust compiler for everything built in this folder. `battler`
+# needs a "nightly" compiler (its zone-alloc dependency uses features stable Rust doesn't have
+# yet), so we pin one dated nightly: everyone, and every platform, builds with the same one.
+# rustup reads this file by itself (Homebrew's cargo doesn't: use rustup's, see README.md).
+[toolchain]
+channel = "nightly-2026-11-28"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-linux-android"]

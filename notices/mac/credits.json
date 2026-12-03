@@ -1,0 +1,117 @@
+{
+  "_about": "Text source of the in-app \"Credits & licences\" page (Options -> More -> Credits: menu screen 51, melonDS MenuCredits.cpp, docs/MENUS.md) and the download page's credits. tools/release/notices.py copies it into every bundle as credits.json with only that platform's items (an item's \"platforms\" limits it; none = all) and the build's tag. Plain words, the user's voice (docs/legal/licences.md \"Draft: Credits & licences\"). <placeholders> are filled before release.",
+  "version": 1,
+  "title": "Credits & licences",
+  "sections": [
+    {
+      "heading": "Duotone",
+      "items": [
+        {
+          "text": "A free fan project. Not affiliated with or endorsed by Nintendo, Game Freak, Creatures or The Pokémon Company."
+        },
+        {
+          "text": "You need your own copy of Pokémon Black 2 (US) to play. Duotone builds the game from it on your device and contains none of the original game's files."
+        },
+        {
+          "text": "Duotone's own code is free software under the GNU GPL version 3 or later.",
+          "link": "<source link>"
+        }
+      ]
+    },
+    {
+      "heading": "Made with",
+      "items": [
+        {
+          "name": "melonDS",
+          "by": "Arisotura and the melonDS team",
+          "licence": "GPL-3.0",
+          "text": "Duotone's app is a modified melonDS. Its full source is public.",
+          "link": "https://github.com/melonDS-emu/melonDS"
+        },
+        {
+          "name": "battler",
+          "by": "Jackson Nestelroad",
+          "licence": "MIT",
+          "text": "The battle engine.",
+          "link": "https://github.com/jackson-nestelroad/battler"
+        },
+        {
+          "name": "Pixelbasel",
+          "by": "GGBotNet",
+          "licence": "SIL Open Font License 1.1",
+          "text": "The pixel font.",
+          "link": "https://ggbot.itch.io/pixelbasel-font"
+        },
+        {
+          "name": "Qt",
+          "by": "The Qt Company",
+          "licence": "LGPL-3.0",
+          "link": "https://www.qt.io/"
+        },
+        {
+          "name": "SSEQPlayer",
+          "by": "Naram Qashat and kode54",
+          "licence": "WTFPL",
+          "text": "Plays the game's music."
+        },
+        {
+          "name": "apicula",
+          "by": "scurest",
+          "licence": "0BSD",
+          "text": "Reads the DS's 3D models."
+        },
+        {
+          "name": "SDL",
+          "licence": "zlib"
+        },
+        {
+          "name": "FAAD2",
+          "licence": "GPL-2.0-or-later"
+        },
+        {
+          "name": "libarchive",
+          "licence": "BSD"
+        },
+        {
+          "name": "zstd",
+          "licence": "BSD"
+        },
+        {
+          "name": "ENet",
+          "licence": "MIT"
+        },
+        {
+          "text": "And the other libraries and Rust crates listed in the licences file."
+        }
+      ]
+    },
+    {
+      "heading": "Sprites",
+      "items": [
+        {
+          "name": "Gen 6+ sprites",
+          "by": "the Smogon Sprite Project contributors",
+          "text": "Battle sprites and the menu icons made from them, #650 onwards and newer forms. From the X/Y Sprite Project and the Smogon Sprite Project.",
+          "link": "https://www.smogon.com/forums/threads/x-y-sprite-project.3486712/"
+        },
+        {
+          "text": "Each artist is named on the Sprite artists tab."
+        }
+      ]
+    },
+    {
+      "heading": "Licences",
+      "items": [
+        {
+          "text": "Every component's licence and copyright notice: THIRD_PARTY_NOTICES.txt and the LICENSES folder in Duotone's files.",
+          "file": "THIRD_PARTY_NOTICES.txt"
+        },
+        {
+          "text": "Pokémon and all related names are trademarks of Nintendo, Game Freak, Creatures and The Pokémon Company."
+        }
+      ]
+    }
+  ],
+  "build": "v0.1.0 (14748abe54)",
+  "platform": "mac"
+}

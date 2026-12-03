@@ -1,0 +1,5 @@
+# cargo-nextest's settings (used by the Makefile's test targets when nextest is installed).
+# Every run also writes each test's time to target/nextest/default/junit.xml: sort it to find
+# the slow tests.
+[profile.default.junit]
+path = "junit.xml"

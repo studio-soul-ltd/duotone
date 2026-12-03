@@ -1,0 +1,22 @@
+[package]
+name = "duo-engine"
+description = "Duotone's battle engine: battles run on battler, with our rules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Rust note: a `path` dependency is a crate on this disk rather than from crates.io.
+# These come from third_party/battler (make engine-setup).
+battler = { path = "../../third_party/battler/battler" }
+battler-data = { path = "../../third_party/battler/battler-data" }
+# the random number generator the Foe AI gives its copies of a battle (src/ai/view.rs)
+battler-prng = { path = "../../third_party/battler/battler-prng" }
+
+[features]
+# the player build (make release, through engine/host's and engine/capi's `release`): no build
+# machine path compiled in (Engine::load_default)
+release = []

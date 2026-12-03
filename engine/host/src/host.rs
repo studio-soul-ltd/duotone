@@ -1,0 +1,2595 @@
+//! The host: one game battle run on the engine, through the game's relay module.
+//!
+//! The game's battle server is replaced by a relay (`src/code/engine/relay.cpp`, mailbox
+//! `IRONENGN`): each time the clients have answered, the relay publishes their answers and waits
+//! for a *request* (send this adapter command, or end the battle). The emulator's C++ glue copies
+//! what the relay published into a [`Snapshot`], calls [`Host::step`], and writes the
+//! [`Request`] it gets back into the mailbox. Everything in between is here: what to ask the
+//! clients, the engine's battle, the translation of its log into server commands, the end and
+//! what goes back to the party. It does what `tools/engine/relay_driver.py` +
+//! `play_battler.py` did from outside, in one place (docs/BATTLE_ENGINE.md "Engine 2: the host").
+//!
+//! ```text
+//!  wait 1  ── adapter command 1 (set up: the clients load, "A wild X appeared! Go! Y!")
+//!  wait 2  ── (the parties are read, the engine's battle starts) command 8: the opening
+//!  wait 3  ── command 3: choose an action
+//!  wait 4  ── (answers → engine choices → the turn's log → translated) command 8: the turn
+//!          ── faint: [7 "Use next?" in a wild single] → 5 (or 6 mid-turn) → command 8 …
+//!  last    ── end: result (1 won, 0 lost, 3 fled), the Pokémon's HP / EXP / PP / item
+//! ```
+//!
+//! A **Pick four** battle (Gym Leaders, the Elite Four, the Champion: [`Host::pick_four`])
+//! starts differently: at wait 1 the parties are read, the engine's battle starts with Team
+//! preview, the foe's AI picks its four, the player's four come from the team preview screen
+//! (or the first four), and the relay puts both parties in pick order with only the four shown
+//! (`RELAY_ARRANGE`) before command 1, so the game sends out the right leads (`host/pick.rs`).
+
+mod pick;
+mod record;
+mod remote;
+mod think;
+
+pub use think::StepTimes;
+
+pub use pick::{PreviewMon, TeamPreview};
+pub use remote::{
+    CLIENTS_TOGETHER, RELAY_MONS, RELAY_VERSION_MONS, RemoteKind, RemoteSetup, TOGETHER_TEAM, VS_LEVEL,
+};
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+use anyhow::{Context, Result, anyhow, bail};
+use duo_engine::ai::{AiConfig, FoeAi, Level};
+use duo_engine::names::{Names, battler_id};
+use duo_engine::party::{MonAfter, MoveSlot, PartyMon, Stats, Status};
+use duo_engine::{Battle, Engine, Format, Kind, Player as SetupPlayer, Setup};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::gamemon::{BattleMon, PartyBytes};
+use crate::lookup::Lookup;
+use crate::rewards::{self, Earner, Rewards};
+use crate::scq::{self, Command};
+use crate::translate::{Caught, Mon, Output, Player, SE_RUN, STD_GOT_AWAY, Translator};
+
+// --- the relay's numbers (EngineMailbox in relay.cpp, version 1: keep equal) -------------------
+
+/// `state`: the answers are published, the game waits for request number `wait_seq`.
+pub const STATE_WAIT_HOST: u32 = 1;
+/// `state`: a command is with the clients.
+pub const STATE_WAIT_CLIENTS: u32 = 2;
+/// Adapter commands (server → client; docs/BATTLE_ENGINE.md "Adapter commands").
+pub const ACMD_SETUP: u32 = 1;
+pub const ACMD_CHOOSE: u32 = 3;
+pub const ACMD_REPLACE: u32 = 5;
+pub const ACMD_CHANGE: u32 = 6;
+pub const ACMD_USE_NEXT: u32 = 7;
+pub const ACMD_SERVER_COMMANDS: u32 = 8;
+/// Relay v3: a request-1 "command" the relay carries out itself, no client sees it (Pick four):
+/// data = 4 × 8 bytes, per client u8 count (0 = leave it) + u8 order[6] (party members, the
+/// picked ones first) + 1 pad. The relay puts both PokeCons' party of that client in that order
+/// and shows only `count` of them; at the end it shows all again, so the game writes every
+/// Pokémon back (the ones that sat out unchanged).
+pub const RELAY_ARRANGE: u32 = 0x80;
+/// The first relay version that knows [`RELAY_ARRANGE`] (the mailbox's `version`).
+pub const RELAY_VERSION_ARRANGE: u32 = 3;
+/// How many Pokémon each side brings to a Pick four battle.
+pub const PICK_FOUR: usize = 4;
+/// The battle's result (main module +0x444).
+pub const RESULT_LOST: u32 = 0;
+pub const RESULT_WON: u32 = 1;
+pub const RESULT_DRAW: u32 = 2;
+pub const RESULT_RAN: u32 = 3;
+/// A wild Pokémon was caught (with `END_CAUGHT` and its party place in `caught_pos`).
+pub const RESULT_CAUGHT: u32 = 5;
+/// End flags: copy the clients' Pokémon over the server's first.
+pub const END_COPY_CLIENTS: u32 = 1;
+
+/// The end of a battle nobody played (Engine 12's give-up): ran away, the Pokémon as the clients
+/// show them (as they came in), nothing changed or earned.
+fn ran_away() -> Request {
+    Request::End {
+        result: RESULT_RAN,
+        flags: END_COPY_CLIENTS,
+        caught_pos: 6,
+        mons: Vec::new(),
+        rewards: Vec::new(),
+    }
+}
+/// End flags: BtlSetup +0xAC (the caught Pokémon's place in the foe's party) = `caught_pos`;
+/// the game then adds it to the party / PC, asks for a nickname and fills in the Pokédex.
+pub const END_CAUGHT: u32 = 2;
+/// End flags (relay v2): write the [`EndReward`]s (EVs, banked EXP) into the party.
+pub const END_REWARDS: u32 = 4;
+/// End flags (relay v2): the prize money doubles (an Amulet Coin / Luck Incense holder took
+/// the field: what the game's server marks when it comes in, `MainModule_SetMoneyDblUp`).
+pub const END_MONEY_DOUBLE: u32 = 8;
+/// Relay request 3 (not in relay v1 before 2026-11-29: an older ROM refuses it with error 1):
+/// take an item out of the player's bag, the game's way.
+pub const RELAY_TAKE_ITEM: u32 = 3;
+/// The relay's `error` for a request it doesn't know.
+pub const ERR_REQUEST: u32 = 1;
+/// End mon flags (`EngineEndMon.flags`).
+pub const MON_HP: u8 = 1;
+pub const MON_EXP: u8 = 2;
+pub const MON_ITEM: u8 = 4;
+pub const MON_PP: u8 = 8;
+/// The form to give back (`EngineEndMon.pad[0]`). **Not in relay v1**: the relay must learn it,
+/// or the glue writes the form into the client's `BattleMon` +0x141 before the end request
+/// (else a Mega Evolution stays in the party).
+pub const MON_FORM: u8 = 16;
+/// The moves from the Pokémon's party data (2026-12-02, a dungeon's hand set: docs/BATTLE_ENGINE.md
+/// "Patch Pokémon with hand sets"): the relay writes the party data's four moves and their
+/// maximum PP into the server's `BattleMon` (both copies), so the game's write-back keeps them;
+/// the PP then come from [`MON_PP`]. An older relay ignores the flag (the moves the game made it
+/// with come back).
+pub const MON_MOVES: u8 = 32;
+/// BattleActionParam kinds (bits 0–3).
+pub const ACTION_FIGHT: u32 = 1;
+/// An item from the Bag: bits 4–6 the party member it's used on (the game's party order),
+/// 7–22 the item, 23–30 its parameter (an Ether: the move slot). Seen: Potion on member 0
+/// `0x882`, on member 1 `0x892`, Ether on slot 3 `0x1801302`, a Poké Ball `0x202`.
+pub const ACTION_ITEM: u32 = 2;
+pub const ACTION_SWITCH: u32 = 3;
+pub const ACTION_RUN: u32 = 4;
+/// A triple battle's Shift (the move list's SHIFT: a side Pokémon to the centre), no parameters:
+/// `05 00 00 00` (captured in the Floccesy Woods boss's triple, 2026-11-29).
+pub const ACTION_SHIFT: u32 = 5;
+/// A switch action's "nobody to send" bit.
+pub const SWITCH_NOBODY: u32 = 1 << 10;
+/// BtlSetup +0 (the competitor): 0 wild, 1 trainer.
+pub const SETUP_WILD: u32 = 0;
+pub const SETUP_TRAINER: u32 = 1;
+/// BtlSetup +4 (the rule): 0 single, 1 double, 2 triple (3 rotation: not hosted).
+pub const RULE_SINGLE: u32 = 0;
+pub const RULE_DOUBLE: u32 = 1;
+pub const RULE_TRIPLE: u32 = 2;
+/// The clients of a battle (the relay's `clientMask`): us (client 0) and one foe (client 1) …
+pub const CLIENTS_TWO: u32 = 0b11;
+/// … or a multi battle (two players a side, one place each): us 0, the first foe 1, our ally 2
+/// (a trainer whose own AI client chooses its moves), the second foe 3. The game numbers its
+/// battle positions by client then (position = client).
+pub const CLIENTS_MULTI: u32 = 0b1111;
+
+/// The look-ups every battle shares, made once per engine (about 0.1 s).
+pub struct HostData {
+    pub names: Names,
+    pub lookup: Arc<Lookup>,
+}
+
+impl HostData {
+    pub fn new(engine: &Engine) -> Result<Self> {
+        let names = Names::builtin()?;
+        // Rust note: `Arc` ("atomically reference counted") lets several owners share one value;
+        // each battle's translator holds a clone of the pointer, not a copy of the tables.
+        let lookup = Arc::new(Lookup::from_engine(engine, &names)?);
+        Ok(HostData { names, lookup })
+    }
+}
+
+/// What the emulator knows about the battle when the game asks (state Ask).
+#[derive(Debug, Clone)]
+pub struct HostSetup {
+    /// BtlSetup +0: 0 wild, 1 trainer (2 link, 3+ others: not hosted yet).
+    pub battle_type: u32,
+    /// BtlSetup +4: 0 single, 1 double, 2 triple (3 rotation: not hosted yet).
+    pub rule: u32,
+    /// The mailbox's `clientMask` (bit n = client n takes part): [`CLIENTS_TWO`] (any rule) or
+    /// [`CLIENTS_MULTI`] (a double with an ally; docs/BATTLE_ENGINE.md "Engine 4: battle types").
+    pub client_mask: u32,
+    /// The engine's random seed (`None` = a new one).
+    pub seed: Option<u64>,
+    /// Mega Evolution allowed.
+    pub mega: bool,
+    /// Frames the clients may take to play a command that needs no player input (1, 8)
+    /// before the host gives up (0 = never). Commands the player answers (3, 5, 6, 7) wait for ever.
+    pub timeout_frames: u32,
+    /// The trainer the player battles (BtlSetup's `trainerSetups[1]` +0 `trainerID`), for its
+    /// Foe AI level and archetype (`ai_levels.rs`); `None` = not known (the Route level).
+    pub foe_trainer: Option<u32>,
+    /// The Foe AI level, overriding the table (tests, a debug switch).
+    pub ai_level: Option<Level>,
+    /// The game's Challenge Mode: every trainer plays one AI level up.
+    pub challenge: bool,
+    /// Pick four (Engine 14): `None` = when the foe is a Leader in the AI table (Gym Leaders,
+    /// Elite Four, Champion), `Some` = forced on / off (tests, a debug switch).
+    pub pick_four: Option<bool>,
+    /// What a give-up **before command 1** does (Engine 12, the user's decision 2026-12-01:
+    /// every player battle runs on the engine). `false` (players, the default): the set-up
+    /// (command 1) goes out, then the battle ends as "ran away" ([`Request::End`] with
+    /// [`RESULT_RAN`]; the game's closing sequence hangs if the clients never loaded the battle). `true` (a developer switch): a
+    /// [`Request::Detach`], and the game's own battle code ("Game rules") takes the battle, as
+    /// before Engine 12. After command 1 a give-up is always a detach, which the relay ends as
+    /// "ran away" itself (relay.cpp `abandon`).
+    pub fallback: bool,
+}
+
+impl HostSetup {
+    pub fn new(battle_type: u32, rule: u32, client_mask: u32) -> Self {
+        HostSetup {
+            battle_type,
+            rule,
+            client_mask,
+            seed: None,
+            mega: true,
+            timeout_frames: 60 * 120,
+            foe_trainer: None,
+            ai_level: None,
+            challenge: false,
+            pick_four: None,
+            fallback: false,
+        }
+    }
+}
+
+/// One client's answer to the last adapter command.
+#[derive(Debug, Clone, Default)]
+pub struct Answer {
+    pub answered: bool,
+    /// The whole answer (the mailbox's `raw` holds 16 bytes; the glue may copy more from `ptr`).
+    pub data: Vec<u8>,
+}
+
+/// One of a client's Pokémon as the battle has it: its `BattleMon` bytes (at least 0x148) and
+/// the 220 bytes of the party Pokémon its +0 points at (empty when there's none).
+#[derive(Debug, Clone, Default)]
+pub struct MonBytes {
+    pub battle_mon: Vec<u8>,
+    pub party: Vec<u8>,
+}
+
+/// What the relay published (the mailbox's game-written fields) plus the clients' Pokémon.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    pub state: u32,
+    pub wait_seq: u32,
+    pub last_cmd: u32,
+    pub error: u32,
+    pub client_mask: u32,
+    pub data_max: u32,
+    pub answers: [Answer; 4],
+    /// Per client, its party in the battle (the clients' PokeCon, main +0xC8, `party[client]`):
+    /// needed when the answers to the set-up command (1) come; may be empty otherwise.
+    pub mons: [Vec<MonBytes>; 4],
+    /// The level cap for this battle (relay v2's `levelCap`: `IronLevelCap()`); 0 = not known
+    /// (a v1 relay): no cap.
+    pub level_cap: u32,
+    /// The player has no Key Stone (relay `levelCap` bit 8, Engine 13): the panel's Mega
+    /// button is ignored. `false` from an older relay.
+    pub no_key_stone: bool,
+    /// The new-game setup page turned affixes and rarity off (relay `levelCap` bit 9): every
+    /// Pokémon battles plain, nothing rolls, no tier words. `false` from an older relay.
+    pub affixes_off: bool,
+    /// The new-game setup page turned Pick four off (relay `levelCap` bit 12): Leaders battle
+    /// with their whole team, no team preview. `false` from an older relay.
+    pub pick_four_off: bool,
+    /// The battle's zone (relay `levelCap` bit 13 + bits 16-27, dungeons); `None` from an older
+    /// relay, which also can't add loot to the bag.
+    pub zone: Option<u16>,
+    /// This wild battle came from shaking grass / a dust cloud in a dungeon (relay `levelCap`
+    /// bit 14): the dungeon's `rustling_rarity` odds. `false` from an older relay.
+    pub phenomenon: bool,
+    /// The mailbox's `version` (0 = not known): Pick four needs [`RELAY_VERSION_ARRANGE`].
+    pub version: u32,
+}
+
+/// Engine 9: one Pokémon's rarity and the affixes the player may see ([`Host::affix_view`]; the
+/// guest's game gets its own in a `wire::Body::Affixes` piece).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffixShown {
+    /// Its ID in the game's battle.
+    pub id: u32,
+    /// 1 Trained … 4 Legendary.
+    pub rarity: u8,
+    /// What the game's messages call it: the species' name, or its nickname when it has one.
+    pub species: u16,
+    pub nickname: String,
+    /// Affix names ("Touched by Dialga", "the Fire Veteran"): ours all, a foe's once shown.
+    pub affixes: Vec<String>,
+}
+
+/// One Pokémon's values for the end request (`EngineEndMon`, 16 bytes).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndMon {
+    pub id: u8,
+    pub flags: u8,
+    pub hp: u16,
+    pub exp: u32,
+    pub item: u16,
+    pub pp: [u8; 4],
+    /// With [`MON_FORM`]: the form to give back (`pad[0]`; not in relay v1).
+    pub form: u8,
+}
+
+/// One of our Pokémon's rewards for the end request (relay v2 `EngineEndReward`, 12 bytes):
+/// written into its party data, which the game's own write-back doesn't touch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndReward {
+    pub id: u8,
+    /// [`REWARD_EVS`] | [`REWARD_BANK`].
+    pub flags: u8,
+    /// EVs after the battle, the game's order (HP, Atk, Def, Spe, SpA, SpD).
+    pub evs: [u8; 6],
+    /// EXP banked past the level cap (exact; the relay stores it rounded down to 32s: gamemon.rs
+    /// `bank_units`).
+    pub banked: u32,
+}
+
+/// `EndReward.flags`.
+pub const REWARD_EVS: u8 = 1;
+pub const REWARD_BANK: u8 = 2;
+
+/// What the glue writes into the mailbox (then `hostSeq` = the snapshot's `wait_seq`, last).
+/// (It also travels to a guest's game in a shared battle: `wire.rs`.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Request {
+    /// request 1: adapter command `cmd` with `data` at `dataAddr`, to the clients in `mask`
+    /// (0 = all).
+    Send {
+        cmd: u32,
+        #[serde(with = "crate::wire::hex")]
+        data: Vec<u8>,
+        mask: u32,
+    },
+    /// request 2: the end.
+    /// `rewards` go to the mailbox's `rewards` (relay v2; a v1 relay ignores them).
+    End { result: u32, flags: u32, caught_pos: u32, mons: Vec<EndMon>, rewards: Vec<EndReward> },
+    /// request 3 (`RELAY_TAKE_ITEM`): the relay takes `count` of `item` out of the player's bag
+    /// with the game's own function, then waits again with the same answers (nothing is sent to
+    /// the clients). The glue writes `request` = 3, `cmd` = item, `size` = count, `sendMask` = 0.
+    TakeItem { item: u16, count: u32 },
+    /// request 3 with `size` bit 31 ([`crate::mailbox::TAKE_ITEM_GIVE`]): the relay puts `count`
+    /// of `item` in the player's bag (a dungeon's loot drop; relays with
+    /// [`crate::mailbox::LEVEL_CAP_ZONE`] only). The glue writes it as `TakeItem` with that bit.
+    GiveItem { item: u16, count: u32 },
+    /// The host gives up (an engine error, a refused request, a client that never answers): the
+    /// glue sets `attach` to 2. After command 1 the relay ends the battle as "ran away" with the
+    /// Pokémon as the clients show them. Before command 1 only with [`HostSetup::fallback`] (a
+    /// developer switch: the game's own server takes the battle); a player's give-up there is the
+    /// set-up, then an [`Request::End`] as ran away instead (Engine 12).
+    Detach { reason: String },
+}
+
+/// What the last request was for (how to read its answers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Start,
+    Setup,
+    Play,
+    /// A command 8 with EXP in it: the game's client runs the level-up screens (a button for
+    /// the new stats, "forget a move?") inside it, so the player may take as long as they like.
+    PlayWaits,
+    /// The command 8 before the engine's "learn this move?" (level-up move learning below): its
+    /// answer means the game's own move screens are done; the clients' Pokémon tell what was picked.
+    Learn,
+    Choose,
+    UseNext,
+    Replace {
+        mid_turn: bool,
+    },
+    /// An item taken out of the bag (the answers stay the last command's).
+    Take,
+    /// The relay put the parties in pick order (Pick four; nothing went to the clients).
+    Arrange,
+    End,
+}
+
+/// One client of the game's battle as a player of the engine's battle.
+#[derive(Debug, Clone)]
+struct Seat {
+    /// The engine's player id: "me", "foe", "ally" (a multi battle's partner), "foe2".
+    ident: &'static str,
+    client: u32,
+    side: u32,
+    /// The game's battle positions of this client's places (left to right as the client counts).
+    positions: Vec<u32>,
+    /// Its first place's number on its side (battler's side position, 0-based).
+    base: u32,
+}
+
+/// Who takes part, from the client mask and the rule. `None` = a battle the host can't model.
+fn seats(client_mask: u32, rule: u32) -> Option<Vec<Seat>> {
+    // Rust note: a closure can build a struct; this one only saves typing the field names.
+    let seat = |ident, client, side, positions, base| Seat { ident, client, side, positions, base };
+    match (client_mask, rule) {
+        (CLIENTS_TWO, RULE_SINGLE | RULE_DOUBLE | RULE_TRIPLE) => {
+            // the game numbers places side + 2 × place: us 0 / 2 / 4, the foe 1 / 3 / 5
+            let places = rule + 1;
+            let ours = (0..places).map(|k| 2 * k).collect();
+            let theirs = (0..places).map(|k| 2 * k + 1).collect();
+            Some(vec![seat("me", 0, 0, ours, 0), seat("foe", 1, 1, theirs, 0)])
+        }
+        (CLIENTS_MULTI, RULE_DOUBLE) => Some(vec![
+            seat("me", 0, 0, vec![0], 0),
+            seat("foe", 1, 1, vec![1], 0),
+            seat("ally", 2, 0, vec![2], 1),
+            seat("foe2", 3, 1, vec![3], 1),
+        ]),
+        _ => None,
+    }
+}
+
+/// (the battle's [`Host::changes`], the Mega buttons that are on): what a panel's numbers are for.
+pub(crate) type PanelKey = (u64, u8);
+
+/// One battle panel kept up to date (Engine 7): its latest numbers and the one being worked out.
+#[derive(Default)]
+pub(crate) struct PanelSlot {
+    /// The numbers (JSON) for the battle at a key.
+    pub(crate) cache: Option<(PanelKey, String)>,
+    /// Being worked out on a thread (host/think.rs).
+    pub(crate) job: Option<(PanelKey, std::thread::JoinHandle<Result<crate::panel::PanelView>>)>,
+}
+
+/// One game battle on the engine.
+pub struct Host<'e> {
+    engine: &'e Engine,
+    data: &'e HostData,
+    setup: HostSetup,
+    battle: Option<Battle<'e>>,
+    tr: Option<Translator>,
+    outbox: VecDeque<(Request, Purpose)>,
+    waiting: Purpose,
+    answered_seq: u32,
+    data_max: usize,
+    /// Mega Evolve at our place n with the next choice (set by the battle panel).
+    mega: [bool; 3],
+    /// The player has no Key Stone (the snapshot's `no_key_stone`): `mega` is ignored.
+    no_key_stone: bool,
+    /// The new-game setup page turned affixes off (the snapshot's `affixes_off`, read at the
+    /// first wait): every Pokémon battles plain ([`Host::assign_affixes`]).
+    affixes_off: bool,
+    /// The dungeon this wild battle is in (the snapshot's `zone`, src/areas: docs/BATTLE_ENGINE.md
+    /// "Dungeon wild battles"): its rarity odds and loot. `None` elsewhere, in shared battles.
+    dungeon: Option<&'static crate::dungeons::Dungeon>,
+    /// The dungeon battle came from shaking grass / a dust cloud (the snapshot's `phenomenon`).
+    phenomenon: bool,
+    /// The relay can add items to the bag (the snapshot carried a zone): loot drops go in.
+    give_items: bool,
+    /// (player, place 1..) a move called back in the last chunk (U-turn): not fainted.
+    last_recalled: Vec<(String, u32)>,
+    /// Who takes part (client, side, places).
+    seats: Vec<Seat>,
+    /// Per seat, the places (0-based, the player's own) the engine wants a Pokémon sent into:
+    /// ours from the party screen, a trainer's (or our ally's) from its own AI client.
+    pending: Vec<Vec<u32>>,
+    /// Our party as it came in (team index = place in it), for the end.
+    ours: Vec<PartyMon>,
+    items_used: Vec<u32>,
+    /// The wild Pokémon a Poké Ball caught (the battle then ends as caught).
+    caught: Option<Caught>,
+    /// The glue can write `Request::TakeItem` ([`Host::set_take_items`]).
+    take_items: bool,
+    /// A test switch: give up at the next wait with this reason (`give_up_at_next_wait`).
+    test_give_up: Option<String>,
+    /// A give-up before command 1 sent the set-up (command 1) first: the next wait ends the battle
+    /// as ran away (Engine 12: the game's closing sequence needs clients that loaded the battle).
+    end_after_setup: bool,
+    /// The relay's wait number at the last WaitHost seen (what a give-up's set-up answers).
+    seen_wait: u32,
+    frames_waiting: u32,
+    /// The clients' Pokémon asked for again (`mons_round`, after the setup's round 1) and the
+    /// frames waited for them (level-up move learning).
+    mons_round: u32,
+    learn_frames: u32,
+    /// The game's moves per Pokémon ID as last read from the clients (after a level-up).
+    learned_view: Vec<(u32, Vec<u16>)>,
+    finished: bool,
+    /// The foe's AI (Engine 6), made when the engine's battle starts.
+    /// Each foe's AI (Engine 6), by its engine player id ("foe", "foe2"), made when the
+    /// engine's battle starts.
+    ai: Vec<(&'static str, FoeAi)>,
+    /// What the *player* has seen of the other side (public log lines only): the battle panel's
+    /// numbers use it so they never show a hidden detail (Engine 7, panel.rs).
+    panel_seen: duo_engine::ai::seen::Seen,
+    /// The panels kept up to date: [0] the host's own player's, [1] the guest's in a shared
+    /// battle (Engine 5: worked out here, sent to its game; host/remote.rs).
+    panels: [PanelSlot; 2],
+    panel_spawner: Option<think::PanelSpawner<'e>>,
+    /// The Mega buttons the panel shows as on, per our place (they change the numbers: Mega
+    /// Evolution happens before any move). Unlike `mega` (sent with the choice) these follow
+    /// the button as it is toggled.
+    panel_mega: [bool; 3],
+    /// Pick four (host/pick.rs): the team preview from the first wait to the set-up.
+    pick: Option<pick::PickState>,
+    /// The player's picks from the team preview screen (party places, leads first).
+    player_picks: Option<Vec<usize>>,
+    /// The glue shows a team preview screen: wait for the player's picks (else the first four).
+    wait_for_picks: bool,
+    /// The round number the set-up's Pokémon are asked for with (1; 2 when round 1 was the
+    /// first wait's, Pick four).
+    setup_round: u32,
+    log: Vec<String>,
+    /// A battle shared with the guest's game (Engine 5: host/remote.rs), else `None`.
+    remote: Option<remote::Remote>,
+    /// Foe AI decisions on threads ([`Host::think_on_threads`], host/think.rs): how to start
+    /// one, the ones being made, and a count of every change to the battle (a decision made for
+    /// another count is thrown away).
+    spawner: Option<think::Spawner<'e>>,
+    thinking: Vec<think::Thinking>,
+    changes: u64,
+    /// How long `step`'s work took (on the emulator's thread).
+    times: StepTimes,
+    /// Engine 9: each wild Pokémon's rolled affixes by PID (rolled once a battle, so the team
+    /// preview and the battle agree), and the ones the emulator still has to write into the
+    /// game's copies of that Pokémon ([`Host::take_affix_writes`]).
+    rolled: HashMap<u32, duo_engine::affixes::Affixes>,
+    /// A sleeper from the party gets its turns rolled from this and its PID (party.rs
+    /// `Status::roll_sleep`: the game keeps no turns): the setup's seed, else the clock once a
+    /// battle, so every read of a Pokémon in this battle gives it the same turns.
+    sleep_salt: u64,
+    /// The affix view from the first wait, before the translator exists ([`Host::affix_view`]).
+    early_affixes: Option<Vec<AffixShown>>,
+    /// Engine 9: each Pokémon's species and nickname by its ID (what the game's messages call it).
+    affix_who: HashMap<u32, (u16, String)>,
+    affix_writes: Vec<(u32, duo_engine::affixes::Affixes)>,
+    /// Hand sets given to a dungeon's shaking grass / dust cloud Pokémon (`wild.rustling_sets`):
+    /// by PID, the ones the emulator still has to write into the game's copies
+    /// ([`Host::take_set_writes`]), and by battle ID the ones that have a set (a caught one's
+    /// moves then come from its party data at the end: [`MON_MOVES`]).
+    set_writes: Vec<(u32, crate::gamemon::RecordSet)>,
+    set_written: HashSet<u32>,
+    set_mons: HashSet<u32>,
+    /// Every request sent (for tests and the debug report).
+    pub sent: Vec<Request>,
+    /// The engine choices sent, in order ("me: move 0,2;move 1").
+    pub choices: Vec<String>,
+    /// Engine 11: this battle in the recorder (host/record.rs).
+    rec: record::HostRecord,
+}
+
+/// Rust note: `Drop` is what runs when a value goes away (here: the C side frees the host).
+/// A Foe AI thread still deciding reads the battle data, so it is waited for first.
+impl Drop for Host<'_> {
+    fn drop(&mut self) {
+        self.stop_thinking();
+    }
+}
+
+impl<'e> Host<'e> {
+    /// A host for a battle the game is starting (state Ask). Fails for a battle it can't host
+    /// yet: the glue then answers `attach` = 2 and the game's own server runs it.
+    pub fn new(engine: &'e Engine, data: &'e HostData, setup: HostSetup) -> Result<Self> {
+        if setup.battle_type != SETUP_WILD && setup.battle_type != SETUP_TRAINER {
+            bail!("battle type {} isn't hosted yet (wild 0 and trainer 1 are)", setup.battle_type);
+        }
+        if !matches!(setup.rule, RULE_SINGLE | RULE_DOUBLE | RULE_TRIPLE) {
+            bail!("rule {} isn't hosted yet (single 0, double 1 and triple 2 are)", setup.rule);
+        }
+        let Some(seats) = seats(setup.client_mask, setup.rule) else {
+            bail!(
+                "clients {:#b} with rule {}: hosted are us and one foe (0b11) or a multi double (0b1111)",
+                setup.client_mask,
+                setup.rule
+            );
+        };
+        if setup.battle_type == SETUP_WILD && seats.len() > 2 {
+            bail!("a wild battle with an ally isn't hosted yet");
+        }
+        Ok(Host::build(engine, data, setup, seats))
+    }
+
+    /// A host for these seats (checked by the caller).
+    fn build(engine: &'e Engine, data: &'e HostData, setup: HostSetup, seats: Vec<Seat>) -> Self {
+        let sleep_salt = setup.seed.unwrap_or_else(|| {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            SystemTime::now().duration_since(UNIX_EPOCH).map_or(0x5EED, |d| d.as_nanos() as u64)
+        });
+        let pending = vec![Vec::new(); seats.len()];
+        Host {
+            engine,
+            data,
+            setup,
+            battle: None,
+            tr: None,
+            outbox: VecDeque::new(),
+            waiting: Purpose::Start,
+            answered_seq: 0,
+            data_max: 3000,
+            mega: [false; 3],
+            no_key_stone: false,
+            affixes_off: false,
+            dungeon: None,
+            phenomenon: false,
+            give_items: false,
+            last_recalled: Vec::new(),
+            seats,
+            pending,
+            ours: Vec::new(),
+            items_used: Vec::new(),
+            caught: None,
+            take_items: false,
+            test_give_up: None,
+            end_after_setup: false,
+            seen_wait: 0,
+            frames_waiting: 0,
+            mons_round: 1,
+            learn_frames: 0,
+            learned_view: Vec::new(),
+            finished: false,
+            ai: Vec::new(),
+            panel_seen: duo_engine::ai::seen::Seen::new(),
+            panels: [PanelSlot::default(), PanelSlot::default()],
+            panel_spawner: None,
+            panel_mega: [false; 3],
+            pick: None,
+            player_picks: None,
+            wait_for_picks: false,
+            setup_round: 1,
+            log: Vec::new(),
+            remote: None,
+            spawner: None,
+            thinking: Vec::new(),
+            changes: 0,
+            times: StepTimes::default(),
+            rolled: HashMap::new(),
+            sleep_salt,
+            early_affixes: None,
+            affix_who: HashMap::new(),
+            affix_writes: Vec::new(),
+            set_writes: Vec::new(),
+            set_written: HashSet::new(),
+            set_mons: HashSet::new(),
+            sent: Vec::new(),
+            choices: Vec::new(),
+            rec: record::HostRecord::new(),
+        }
+    }
+
+    /// The trainer the player battles (for its Foe AI level) and the game's Challenge Mode.
+    /// Before the battle starts (the glue calls it right after the host is made).
+    pub fn set_foe(&mut self, trainer: Option<u32>, challenge: bool) {
+        self.setup.foe_trainer = trainer;
+        self.setup.challenge = challenge;
+    }
+
+    /// Plays the foe at this AI level whatever the table says (`None` = the table's).
+    pub fn set_ai_level(&mut self, level: Option<Level>) {
+        self.setup.ai_level = level;
+    }
+
+    /// The Foe AI's level for this battle: wild Pokémon Wild; a trainer from the table
+    /// (ai_levels.rs) or the override, one up in Challenge Mode.
+    pub fn ai_config(&self) -> AiConfig {
+        let (mut level, archetype) = match self.setup.foe_trainer {
+            Some(t) => crate::ai_levels::for_trainer(t),
+            None => (Level::Route, Default::default()),
+        };
+        if let Some(l) = self.setup.ai_level {
+            level = l;
+        } else if self.setup.challenge {
+            level = level.harder();
+        }
+        if self.wild() {
+            level = Level::Wild;
+        }
+        let seed = self.setup.seed.unwrap_or(0x5EED)
+            ^ u64::from(self.setup.foe_trainer.unwrap_or(0)).rotate_left(17);
+        AiConfig::new(level, archetype, seed)
+    }
+
+    /// The Foe AI's numbers so far (decisions, time), if it has been made.
+    pub fn ai_stats(&self) -> Option<&duo_engine::ai::AiStats> {
+        self.ai.first().map(|(_, a)| &a.stats)
+    }
+
+    /// Mega Evolve our Pokémon at place `place` (0 = left / the only one) with its next move.
+    pub fn set_mega(&mut self, place: usize, on: bool) {
+        if let Some(m) = self.mega.get_mut(place) {
+            *m = on;
+        }
+    }
+
+    /// The panel's Mega button for our place `place` as it is now (on / off while the player
+    /// picks): the panel's numbers are worked out again for the Mega form (Engine 7).
+    pub fn set_panel_mega(&mut self, place: usize, on: bool) {
+        if let Some(m) = self.panel_mega.get_mut(place) {
+            *m = on;
+        }
+    }
+
+    /// The host's own notes since the last call (choices, the engine's lines, what wasn't
+    /// translated): for the flight recorder.
+    pub fn take_log(&mut self) -> Vec<String> {
+        let lines = std::mem::take(&mut self.log);
+        self.rec.keep_notes(&lines); // (Engine 11: kept for the record too)
+        lines
+    }
+
+    /// The battle has ended (the end request was handed out) or was given up.
+    pub fn finished(&self) -> bool {
+        self.finished
+    }
+
+    /// A give-up before command 1 hands the battle to the game's own code (`true`, a developer
+    /// switch) or ends it as "ran away" (`false`, players: [`HostSetup::fallback`]).
+    pub fn set_fallback(&mut self, on: bool) {
+        self.setup.fallback = on;
+    }
+
+    /// A test switch (the emulator's `IRON_ENGINE_TEST_GIVEUP=1`): the host gives up at the
+    /// relay's next wait, as if it had refused the teams, so the give-up path can be watched in
+    /// the game (Engine 12: before command 1 the battle ends as ran away).
+    pub fn give_up_at_next_wait(&mut self, reason: &str) {
+        self.test_give_up = Some(reason.to_owned());
+    }
+
+    /// True once a command went to the game's clients (command 1 or later). The relay's own
+    /// requests (Pick four's arrange, VS's level-50 stats) don't count: nothing shows on the
+    /// screens yet, so before that the battle can still end quietly or go to the game's code.
+    pub fn clients_sent(&self) -> bool {
+        self.sent.iter().any(|r| matches!(r, Request::Send { cmd, .. } if *cmd < RELAY_ARRANGE))
+    }
+
+    /// Frames the clients may take to play a command no player answers (0 = never give up).
+    pub fn set_timeout(&mut self, frames: u32) {
+        self.setup.timeout_frames = frames;
+    }
+
+    /// The glue writes `Request::TakeItem` (relay request 3). Off by default: a glue that doesn't
+    /// know the request would write nothing and the relay would wait for ever, so the host only
+    /// asks for it once the glue says it can (`duo_host_set_take_items`). Off, a used item stays
+    /// in the bag (noted in the log).
+    pub fn set_take_items(&mut self, on: bool) {
+        self.take_items = on;
+    }
+
+    /// The next request needs the clients' Pokémon in the snapshot (`Snapshot::mons`): the
+    /// answers to the set-up command (1) are what it waits for. The glue copies them only then.
+    pub fn wants_mons(&self) -> bool {
+        self.mons_round() != 0
+    }
+
+    /// Which time the clients' Pokémon are wanted (0 = not now): 1 at the set-up, 2, 3 … after a
+    /// level-up's move screens (the game's choice is read from them). The glue copies them in
+    /// once per new number (`duo_host_wants_mons`); a glue that gives them only once still
+    /// works: the host then takes the move as not learned after a few frames (`learn_answer`).
+    pub fn mons_round(&self) -> u32 {
+        if self.finished {
+            0
+        } else if self.waiting == Purpose::Start
+            && ((self.pick_four() && self.pick.is_none()) || self.together())
+        {
+            // Pick four: the parties are read at the first wait, before command 1; a battle
+            // together: each player's first three are shown before command 1
+            1
+        } else if self.waiting == Purpose::Start && self.early_affixes.is_none() {
+            // Engine 9: the rarities before command 1's send-out messages (read_early_affixes;
+            // the set-up then asks again as round 2)
+            1
+        } else if self.waiting == Purpose::Setup {
+            self.setup_round
+        } else if self.waiting == Purpose::Learn && self.learn_frames > 0 {
+            self.mons_round
+        } else {
+            0
+        }
+    }
+
+    /// The translator (who is where): for tests and the battle panel.
+    pub fn translator(&self) -> Option<&Translator> {
+        self.tr.as_ref()
+    }
+
+    /// More than one Pokémon a side (doubles, triples, a multi battle): moves then need a target.
+    fn doubles(&self) -> bool {
+        self.setup.rule != RULE_SINGLE
+    }
+
+    /// The engine's format for the rule (two players a side make battler's Multi of a Doubles).
+    fn format(&self) -> Format {
+        match self.setup.rule {
+            RULE_TRIPLE => Format::Triples,
+            RULE_DOUBLE => Format::Doubles,
+            _ => Format::Singles,
+        }
+    }
+
+    fn wild(&self) -> bool {
+        self.setup.battle_type == SETUP_WILD
+    }
+
+    /// Call with every snapshot (every frame is fine). Returns a request when the relay waits
+    /// for one (`state` WaitHost and a `wait_seq` not answered yet), else `None`.
+    pub fn step(&mut self, snap: &Snapshot) -> Option<Request> {
+        let turn = self.waiting == Purpose::Choose && self.outbox.is_empty();
+        let started = std::time::Instant::now();
+        let request = self.step_inner(snap);
+        self.record_step(snap); // Engine 11: the record, when something changed
+        if request.is_some() {
+            let took = started.elapsed();
+            let t = &mut self.times;
+            t.answers += 1;
+            t.total += took;
+            t.longest = t.longest.max(took);
+            if turn {
+                t.turns += 1;
+                t.turn_total += took;
+            }
+            if self.finished {
+                let line = self.times.summary();
+                self.log.push(line);
+            }
+        }
+        request
+    }
+
+    /// How long the host's work inside `step` took so far (host/think.rs `StepTimes`).
+    pub fn step_times(&self) -> &StepTimes {
+        &self.times
+    }
+
+    fn step_inner(&mut self, snap: &Snapshot) -> Option<Request> {
+        if self.end_after_setup {
+            // Engine 12: the clients have loaded the battle (command 1): now the end, as ran away
+            if snap.state != STATE_WAIT_HOST || snap.wait_seq == self.answered_seq || snap.wait_seq == 0 {
+                return None;
+            }
+            self.end_after_setup = false;
+            self.answered_seq = snap.wait_seq;
+            let request = ran_away();
+            self.sent.push(request.clone());
+            return Some(request);
+        }
+        if self.finished {
+            return None;
+        }
+        if self.remote.is_some() {
+            // a shared battle: we left (the battle ends as ran away), or the guest's game hasn't
+            // played everything it was sent yet (both games show each turn together)
+            let (now, blocked) = self.remote_gate();
+            if now.is_some() {
+                return now;
+            }
+            if blocked && snap.state == STATE_WAIT_HOST && snap.wait_seq != self.answered_seq {
+                return None;
+            }
+        }
+        if snap.state != STATE_WAIT_HOST {
+            if snap.state == STATE_WAIT_CLIENTS
+                && matches!(self.waiting, Purpose::Setup | Purpose::Play)
+                && self.setup.timeout_frames != 0
+            {
+                self.frames_waiting += 1;
+                if self.frames_waiting > self.setup.timeout_frames {
+                    return Some(self.give_up("the clients never finished playing a command".to_owned()));
+                }
+            }
+            return None;
+        }
+        if snap.wait_seq == self.answered_seq || snap.wait_seq == 0 {
+            return None;
+        }
+        self.seen_wait = snap.wait_seq;
+        if let Some(reason) = self.test_give_up.take() {
+            return Some(self.give_up(format!("a test asked for it: {reason}")));
+        }
+        if self.outbox.is_empty()
+            && matches!(self.waiting, Purpose::Choose | Purpose::Replace { .. })
+            && self.still_thinking()
+        {
+            // the Foe AI is still deciding on its thread (host/think.rs): answer next frame
+            return None;
+        }
+        self.frames_waiting = 0;
+        if self.waiting == Purpose::Learn
+            && snap.mons[0].is_empty()
+            && snap.error == 0
+            && self.learn_frames < LEARN_FRAMES
+        {
+            // the move screens are done: ask for the clients' Pokémon (a new round), wait a few
+            // frames for them, then go on without (`learn_answer` takes it as not learned)
+            if self.learn_frames == 0 {
+                self.mons_round += 1;
+            }
+            self.learn_frames += 1;
+            return None;
+        }
+        if snap.error == ERR_REQUEST && self.waiting == Purpose::Take {
+            // a ROM whose relay predates request 3: the item stays in the bag; the battle goes on
+            self.log
+                .push("the relay can't take items out of the bag (an older ROM): the item stays".to_owned());
+        } else if snap.error != 0 && self.waiting != Purpose::Start {
+            return Some(self.give_up(format!("the relay refused our request (error {})", snap.error)));
+        }
+        if snap.data_max != 0 {
+            self.data_max = snap.data_max as usize;
+        }
+        if self.waiting == Purpose::Start && self.early_affixes.is_none() {
+            // the new-game settings (relay levelCap bits 9-12, the same all battle): before
+            // anything reads the parties or decides Pick four
+            self.apply_game_settings(snap);
+            // Engine 9: rarities before command 1, whose send-out messages name them ("A wild
+            // Gifted Lillipup appeared!"); a wild roll is written into the game now
+            self.read_early_affixes(snap);
+        }
+        if self.waiting == Purpose::Start && self.outbox.is_empty() {
+            // Pick four: the team preview happens before command 1 (host/pick.rs)
+            match self.pick_four_start(snap) {
+                Ok(true) => {}
+                Ok(false) => return None, // the player is still on the team preview screen
+                Err(e) => return Some(self.give_up(format!("{e:#}"))),
+            }
+        }
+        if let Err(e) = self.answered(snap) {
+            return Some(self.give_up(format!("{e:#}")));
+        }
+        let Some((request, purpose)) = self.outbox.pop_front() else {
+            return Some(self.give_up("nothing left to send (a host bug)".to_owned()));
+        };
+        self.waiting = purpose;
+        self.answered_seq = snap.wait_seq;
+        if purpose == Purpose::End {
+            self.finished = true;
+        }
+        self.sent.push(request.clone());
+        Some(request)
+    }
+
+    fn give_up(&mut self, reason: String) -> Request {
+        self.finished = true;
+        self.remote_detach(&reason);
+        // Engine 12: before command 1 a player's battle never goes to the game's own code (the
+        // "Game rules"): it ends as "ran away" at once, with the Pokémon as they were. A shared
+        // battle keeps its detach: the glue ends both games itself (IronEngine.cpp).
+        let request = if !self.clients_sent() && !self.setup.fallback && self.remote.is_none() {
+            // The game's closing sequence hangs when the clients never loaded the battle (seen in
+            // game 2026-12-01: the relay reached Ending and nothing more happened), so the set-up
+            // (command 1) goes first and the end follows at the next wait (`end_after_setup`).
+            self.log.push(format!(
+                "gave up before command 1: the set-up, then the battle ends as ran away ({reason})"
+            ));
+            self.end_after_setup = true;
+            self.answered_seq = self.seen_wait;
+            Request::Send { cmd: ACMD_SETUP, data: Vec::new(), mask: 0 }
+        } else {
+            self.log.push(format!("detach: {reason}"));
+            Request::Detach { reason }
+        };
+        self.sent.push(request.clone());
+        request
+    }
+
+    fn send(&mut self, cmd: u32, data: Vec<u8>, purpose: Purpose) {
+        self.outbox.push_back((Request::Send { cmd, data, mask: 0 }, purpose));
+        self.remote_mirror(cmd); // a shared battle: the guest's game is asked too
+        if matches!(cmd, ACMD_CHOOSE | ACMD_REPLACE | ACMD_CHANGE) {
+            self.think_ahead(); // the foes decide while the player does (host/think.rs)
+        }
+        if cmd == ACMD_CHOOSE {
+            // the panel's numbers for this choice (Engine 7, panel.rs): ours, and the guest's
+            self.panel_mega = [false; 3];
+            self.refresh_panel(0);
+            self.refresh_panel(1);
+        }
+    }
+
+    /// Server commands as adapter command 8, in chunks that fit the relay's buffer.
+    fn play(&mut self, commands: &[Command]) -> Result<()> {
+        let mut chunk = Vec::new();
+        // a chunk with EXP in it may wait for the player (the level-up screens): no time limit
+        let mut waits = false;
+        let purpose = |waits: bool| if waits { Purpose::PlayWaits } else { Purpose::Play };
+        for cmd in commands {
+            let bytes = scq::encode(std::slice::from_ref(cmd))?;
+            if !chunk.is_empty() && chunk.len() + bytes.len() > self.data_max {
+                let full = std::mem::take(&mut chunk);
+                self.send(ACMD_SERVER_COMMANDS, full, purpose(waits));
+                waits = false;
+            }
+            waits |= cmd.0 == scq::id::EXPERIENCE;
+            chunk.extend(bytes);
+        }
+        if !chunk.is_empty() {
+            self.send(ACMD_SERVER_COMMANDS, chunk, purpose(waits));
+        }
+        Ok(())
+    }
+
+    /// The answers to the last request: what to do next goes into the outbox.
+    fn answered(&mut self, snap: &Snapshot) -> Result<()> {
+        if !self.outbox.is_empty() {
+            return Ok(()); // the rest of a sequence already decided (more chunks, then …)
+        }
+        match self.waiting {
+            Purpose::Start if self.remote.is_some() => self.remote_start(snap)?,
+            Purpose::Start => self.send(ACMD_SETUP, Vec::new(), Purpose::Setup),
+            Purpose::Setup => self.start_battle(snap)?,
+            Purpose::Play | Purpose::PlayWaits | Purpose::Take | Purpose::Arrange | Purpose::End => {
+                bail!("nothing was decided after the last commands")
+            }
+            Purpose::Learn => self.learn_answer(snap)?,
+            Purpose::Choose => self.turn(snap)?,
+            Purpose::UseNext => {
+                let run = snap.answers[0].data.first() == Some(&1);
+                if run {
+                    // "Run" at "Use next Pokémon?": the engine can't flee between turns, so the
+                    // battle ends as fled (Gen 5 rolls for it: Engine 5)
+                    self.log.push("me: run at \"Use next Pokémon?\"".to_owned());
+                    self.play(&[(scq::id::MESSAGE_STANDARD_SE, vec![STD_GOT_AWAY, SE_RUN])])?;
+                    self.end(RESULT_RAN)?;
+                } else {
+                    self.ask_replacements(false)?;
+                }
+            }
+            Purpose::Replace { .. } => self.replaced(snap)?,
+        }
+        Ok(())
+    }
+
+    // --- the start -----------------------------------------------------------------------------
+
+    /// The clients have loaded the battle: read both parties, start the engine's battle, send
+    /// the opening, then ask for the first actions.
+    fn start_battle(&mut self, snap: &Snapshot) -> Result<()> {
+        // Pick four: the engine's battle started at the team preview, with the picked ones
+        // (host/pick.rs); otherwise it starts now with every Pokémon the clients have
+        let picked = self.pick.take().filter(|p| p.previewing);
+        let mut parties = match &picked {
+            Some(p) => self.picked_parties(p, snap)?,
+            None if self.together() => self.remote_parties(snap)?,
+            None => self.read_parties(snap)?,
+        };
+        self.assign_affixes(&mut parties);
+        // (a battle together: only the host's own Pokémon are the host's game's rewards)
+        let own = self.remote_host_reads(&parties[0]);
+        let rewards = self.rewards_for(&own, snap.level_cap);
+        let unknown = if snap.level_cap == 0 { " (the relay didn't say: none)" } else { "" };
+        self.log.push(format!("level cap {}{unknown}", rewards.cap));
+        self.no_key_stone = snap.no_key_stone; // (the relay writes it with Ask: the same all battle)
+        if snap.no_key_stone {
+            self.log.push("no Key Stone in the bag: our Pokémon can't Mega Evolve".to_owned());
+        }
+        let (battle, team_names) = match picked {
+            Some(p) => (self.battle.take().context("no preview battle")?, p.picked_names()),
+            None => self.start_engine(&parties, &rewards, None)?,
+        };
+        // the translator knows each Pokémon by the name the engine's team gave it
+        let mut players = Vec::new();
+        for (n, seat) in self.seats.iter().enumerate() {
+            let mons = parties[n]
+                .iter()
+                .enumerate()
+                .map(|(k, r)| Mon { name: team_names[n][k].clone(), ..r.mon.clone() })
+                .collect();
+            let wild = seat.side == 1 && self.wild();
+            let mut player =
+                Player::new(seat.ident, seat.client, seat.side, mons, seat.positions.clone(), wild);
+            player.base = seat.base;
+            players.push(player);
+        }
+        self.ours = parties[0].iter().map(|r| r.party.clone()).collect();
+        // a shared battle: the translators' players (ours split in two when together) and the
+        // guest's view
+        let players = self.remote_players(players, &team_names)?;
+        let mut tr = Translator::new(Arc::clone(&self.data.lookup), players);
+        // (a VS battle gives nothing)
+        tr.rewards = if self.versus() { None } else { Some(rewards) };
+        // a dungeon's loot (its area file): wild Pokémon defeated drop items
+        if let Some(d) = self.dungeon {
+            let seed = self.setup.seed.unwrap_or_else(|| self.roll_seed());
+            tr.loot = crate::dungeons::LootRoller::new(d, &self.data.names, seed);
+        }
+        self.battle = Some(battle);
+        if self.ai.is_empty() {
+            self.make_ai(); // (a Pick four battle made its AI at the team preview)
+        }
+        // the opening: the game showed the send-out itself (command 1); entry effects (an
+        // Intimidate, a weather ability) are the engine's and are written
+        let lines = self.battle_mut()?.new_log();
+        self.note_lines(&lines);
+        let lines = self.remote_lines(&lines);
+        tr.quiet_switches = true;
+        let out = tr.translate(&lines, true);
+        tr.quiet_switches = false;
+        let mut commands = Vec::new();
+        for p in &tr.players {
+            for (&epos, &index) in &p.active {
+                let member = p.order.iter().position(|&m| m == index).unwrap_or(index) as u32;
+                commands.push((scq::id::SET_ILLUSION, vec![p.client]));
+                commands.push((scq::id::SWITCH_IN, vec![p.client, p.place(epos), member, 0]));
+            }
+        }
+        self.note_unmapped(&out);
+        commands.extend(out.commands.iter().cloned());
+        self.tr = Some(tr);
+        self.play(&commands)?;
+        self.remote_translate_guest(true)?;
+        if self.decide(&out)? {
+            self.advance()?;
+        }
+        Ok(())
+    }
+
+    /// Every seat's Pokémon as the snapshot has them (the clients' PokeCon, party order).
+    fn read_parties(&self, snap: &Snapshot) -> Result<Vec<Vec<Read>>> {
+        let mut parties = Vec::new();
+        for seat in &self.seats {
+            let client = seat.client;
+            let mons = snap.mons[client as usize]
+                .iter()
+                .map(|m| self.read_mon(m))
+                .collect::<Result<Vec<_>>>()
+                .with_context(|| format!("client {client}'s Pokémon"))?;
+            if mons.is_empty() {
+                bail!("client {client} has no Pokémon in the snapshot");
+            }
+            parties.push(mons);
+        }
+        Ok(parties)
+    }
+
+    /// Engine 9: the affixes each Pokémon goes into the battle with. Ours (and a partner's) are
+    /// the ones in their own data; a trainer's are set by hand (src/vgc/teams.json → the
+    /// compiled-in ai_levels table); a wild Pokémon rolls its rarity and affixes now (seeded,
+    /// src/affixes.json's odds) unless its data already has some, and the roll is queued for
+    /// the emulator to write into the game's copies of it, so a caught one keeps them.
+    fn assign_affixes(&mut self, parties: &mut [Vec<Read>]) {
+        use duo_engine::affixes;
+        // (a dungeon's patch Pokémon get their hand sets first, whatever the affix setting)
+        self.apply_dungeon_sets(parties);
+        for r in parties.iter().flatten() {
+            self.affix_who.insert(r.mon.ident, (r.party.species, r.party.nickname.clone()));
+        }
+        if self.affixes_off {
+            // the player turned affixes off for this save: everyone battles plain (only this
+            // battle's copies: nothing is written back, so a Pokémon's own bytes stay as they are)
+            // Rust note: `iter_mut().flatten()` walks every Pokémon of every seat, mutably.
+            for r in parties.iter_mut().flatten() {
+                r.party.affixes = affixes::Affixes::default();
+                r.mon.affixes = affixes::Affixes::default();
+            }
+            return;
+        }
+        for (n, seat) in self.seats.iter().enumerate() {
+            if seat.side != 1 || self.versus() {
+                continue;
+            }
+            let Some(side) = parties.get_mut(n) else { continue };
+            for (k, r) in side.iter_mut().enumerate() {
+                let set = if self.wild() {
+                    let Some(pid) = r.pid else {
+                        self.log.push(format!(
+                            "affixes: wild slot {k}: its party data couldn't be read ({:02x?}): plain",
+                            r.raw_head
+                        ));
+                        continue;
+                    };
+                    if !r.party.affixes.is_plain() {
+                        continue; // rolled before (a Pokémon met again) or set by hand
+                    }
+                    let types = self
+                        .data
+                        .lookup
+                        .form_data
+                        .get(&(r.party.species, r.party.form))
+                        .or_else(|| self.data.lookup.form_data.get(&(r.party.species, 0)))
+                        .map(|d| if d.types[0] == d.types[1] { vec![d.types[0]] } else { d.types.to_vec() })
+                        .unwrap_or_default();
+                    let seed = self.setup.seed.unwrap_or(self.roll_seed())
+                        ^ u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    // tests: IRON_AFFIX_TEST="gifted:dialga,cresselia" gives every wild Pokémon that set;
+                    // sets split by '|' go to the wild slots in order (the last one to the rest; "none" = plain);
+                    // "@<file>" reads the value from that file at each battle (one window, many tests)
+                    let forced = forced_test_set("IRON_AFFIX_TEST", k, &self.data.names);
+                    // (a forced set wins over an earlier roll: a test's wild double is one Pokémon and its
+                    // twin, the same PID, and each slot may be given its own)
+                    let set = match forced {
+                        Some(f) => {
+                            self.rolled.insert(pid, f.clone());
+                            f
+                        }
+                        // a dungeon's own odds (much rarer things than the routes: its area file)
+                        None => {
+                            // (shaking grass / a dust cloud there: its own, higher odds)
+                            let odds = self.dungeon.and_then(|d| {
+                                if self.phenomenon {
+                                    d.rustling_rarity.as_ref().or(d.rarity.as_ref())
+                                } else {
+                                    d.rarity.as_ref()
+                                }
+                            });
+                            self.rolled
+                                .entry(pid)
+                                .or_insert_with(|| affixes::roll_with(&types, seed, odds))
+                                .clone()
+                        }
+                    };
+                    // (PID 0: a test Pokémon; its copies can't be told from empty memory: not written)
+                    if !set.is_plain() && pid != 0 && !self.affix_writes.iter().any(|(p, _)| *p == pid) {
+                        self.affix_writes.push((pid, set.clone()));
+                    }
+                    set
+                } else {
+                    // tests: IRON_AFFIX_TEST_TRAINER (IRON_AFFIX_TEST's form) gives the foe trainers'
+                    // Pokémon those sets by party slot (a trainer with none of its own: the triple boss)
+                    if let Some(set) = forced_test_set("IRON_AFFIX_TEST_TRAINER", k, &self.data.names) {
+                        r.party.affixes = set.clone();
+                        r.mon.affixes = set;
+                        continue;
+                    }
+                    // only the trainer the player battles (`foe`) has a table entry
+                    let Some(trainer) = self.setup.foe_trainer.filter(|_| seat.ident == "foe") else {
+                        continue;
+                    };
+                    let Some(hand) = crate::ai_levels::affixes_for(trainer, k, r.party.species) else {
+                        continue;
+                    };
+                    match affixes::from_keys(&hand.rarity, &hand.list, &self.data.names) {
+                        Ok(set) => set,
+                        Err(e) => {
+                            self.log.push(format!("trainer {trainer} slot {k}: affixes not used: {e:#}"));
+                            continue;
+                        }
+                    }
+                };
+                if !set.is_plain() {
+                    let shown: Vec<String> =
+                        set.ids.iter().filter_map(|&id| set.name_of(id, &self.data.names)).collect();
+                    self.log.push(format!(
+                        "affixes: {} {} rarity {}: {}",
+                        seat.ident,
+                        r.party.species,
+                        set.rarity,
+                        shown.join(", ")
+                    ));
+                }
+                r.party.affixes = set.clone();
+                r.mon.affixes = set;
+            }
+        }
+    }
+
+    /// A dungeon's shaking grass / dust cloud battle (docs/BATTLE_ENGINE.md "Patch Pokémon with
+    /// hand sets"): each wild Pokémon whose species has a `wild.rustling_sets` entry battles with
+    /// that set (moves with full PP, held item, ability, nature, IVs 31, EVs), and the set is
+    /// queued for the emulator to write into the game's copies of it, so a caught one keeps it
+    /// (the moves at the end through [`MON_MOVES`]: the game writes the party back from its
+    /// own `BattleMon`, which still has the moves it was made with). Called at every party read:
+    /// the game's `BattleMon` keeps its own moves, so the set goes on again each time.
+    fn apply_dungeon_sets(&mut self, parties: &mut [Vec<Read>]) {
+        let Some(dungeon) = self.dungeon.filter(|_| self.phenomenon && self.wild() && self.remote.is_none())
+        else {
+            return;
+        };
+        let names = &self.data.names;
+        let Ok(dex) = self.engine.dex() else { return };
+        for (n, seat) in self.seats.iter().enumerate() {
+            if seat.side != 1 {
+                continue;
+            }
+            let Some(side) = parties.get_mut(n) else { continue };
+            for r in side.iter_mut() {
+                let Some(species) = names
+                    .species(r.party.species, 0)
+                    .or_else(|| names.species(r.party.species, r.party.form))
+                else {
+                    continue;
+                };
+                let Some(set) = dungeon.rustling_set(species) else { continue };
+                // (the HP IV stays the game's, as the HP EVs: the game's BattleMon keeps its own
+                // maximum HP, which the engine's must match; wild IVs are 31 anyway: max_ivs.json)
+                let hp_iv = r.party.ivs.hp.min(31) as u8;
+                let ivs = [hp_iv, 31, 31, 31, 31, 31];
+                let mut rec = crate::gamemon::RecordSet {
+                    ivs: Some(ivs),
+                    evs: Some(set.evs),
+                    nature: set.nature,
+                    ..Default::default()
+                };
+                let mut problems = Vec::new();
+                for m in &set.moves {
+                    let Some(id) = names.moves.id(m) else {
+                        problems.push(format!("no move {m:?}"));
+                        continue;
+                    };
+                    let pp = names
+                        .moves
+                        .name(id)
+                        .and_then(|b| dex.moves.get_by_id(&battler::Id::from(b)).ok())
+                        .map_or(5, |d| d.data.pp);
+                    rec.moves.push((id, pp));
+                }
+                rec.item = set.item.as_ref().and_then(|i| {
+                    let id = names.items.id(i);
+                    if id.is_none() {
+                        problems.push(format!("no item {i:?}"));
+                    }
+                    id
+                });
+                if let Some(a) = &set.ability {
+                    match names.abilities.id(a) {
+                        Some(id) => {
+                            rec.ability = Some(id);
+                            let form_name = names.species(r.party.species, r.party.form).unwrap_or(species);
+                            let hidden =
+                                dex.species.get(form_name).ok().and_then(|d| d.data.hidden_ability.clone());
+                            rec.hidden = hidden.is_some_and(|h| battler_id(&h) == battler_id(a));
+                        }
+                        None => problems.push(format!("no ability {a:?}")),
+                    }
+                }
+                // into the engine's view of it ...
+                let p = &mut r.party;
+                if !rec.moves.is_empty() {
+                    p.moves = rec.moves.iter().map(|&(id, pp)| MoveSlot { id, pp, pp_ups: 0 }).collect();
+                }
+                if let Some(item) = rec.item {
+                    p.item = item;
+                }
+                if let Some(ability) = rec.ability {
+                    p.ability = ability;
+                }
+                if let Some(nature) = rec.nature {
+                    p.nature = nature;
+                }
+                p.ivs = Stats { hp: p.ivs.hp, ..Stats::all(31) };
+                // (HP EVs stay the game's: its BattleMon keeps its own maximum HP)
+                let e = set.evs;
+                p.evs = Stats {
+                    hp: p.evs.hp,
+                    atk: e[1].into(),
+                    def: e[2].into(),
+                    spe: e[3].into(),
+                    spa: e[4].into(),
+                    spd: e[5].into(),
+                };
+                r.mon.moves = p.moves.iter().map(|m| m.id).collect();
+                r.mon.ivs = [p.ivs.hp, p.ivs.atk, p.ivs.def, p.ivs.spe, p.ivs.spa, p.ivs.spd];
+                r.mon.evs = [p.evs.hp, p.evs.atk, p.evs.def, p.evs.spe, p.evs.spa, p.evs.spd];
+                r.mon.nature = p.nature;
+                self.set_mons.insert(r.mon.ident);
+                // ... and into the game's copies, once (PID 0: a test Pokémon, not written)
+                if let Some(pid) = r.pid.filter(|&pid| pid != 0)
+                    && self.set_written.insert(pid)
+                {
+                    let moves: Vec<&str> = set.moves.iter().map(String::as_str).collect();
+                    let item = set.item.as_deref().unwrap_or("its own item");
+                    let nature =
+                        rec.nature.map_or("its own nature", |k| crate::dungeons::NATURES[usize::from(k)]);
+                    self.log.push(format!(
+                        "dungeon set: {species} (PID {pid:08x}): {}, {item}, {}, {nature}, EVs {:?}{}",
+                        moves.join(" / "),
+                        set.ability.as_deref().unwrap_or("its own ability"),
+                        set.evs,
+                        if problems.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" ({})", problems.join("; "))
+                        }
+                    ));
+                    self.set_writes.push((pid, rec));
+                }
+            }
+        }
+    }
+
+    /// Hand sets the emulator must still write into the game's copies of those Pokémon (PID,
+    /// set: [`crate::gamemon::set_wild_set_in_record`]); taken once.
+    pub fn take_set_writes(&mut self) -> Vec<(u32, crate::gamemon::RecordSet)> {
+        std::mem::take(&mut self.set_writes)
+    }
+
+    /// The new-game settings the relay published with Ask (docs/BATTLE_ENGINE.md "New-game
+    /// settings"). Pick four off only when nobody forced it ([`Host::set_pick_four`]).
+    fn apply_game_settings(&mut self, snap: &Snapshot) {
+        if snap.affixes_off && !self.affixes_off {
+            self.affixes_off = true;
+            self.log.push("new-game settings: affixes and rarity off".to_owned());
+        }
+        if snap.pick_four_off && self.setup.pick_four.is_none() {
+            self.setup.pick_four = Some(false);
+            self.log.push("new-game settings: Pick four off (whole teams, no team preview)".to_owned());
+        }
+        // dungeons: the relay's zone (a newer relay, which can also add the loot to the bag);
+        // one player's wild battles only (a dungeon is never shared)
+        self.give_items = snap.zone.is_some();
+        if let Some(zone) = snap.zone
+            && self.wild()
+            && self.remote.is_none()
+            && self.dungeon.is_none()
+            && let Some(d) = crate::dungeons::for_zone(zone)
+        {
+            self.dungeon = Some(d);
+            self.phenomenon = snap.phenomenon;
+            let from = if snap.phenomenon {
+                " (shaking grass / a dust cloud: its rustling_rarity odds)"
+            } else {
+                ""
+            };
+            self.log.push(format!("dungeon: {} (zone {zone}): its rarity odds and loot{from}", d.name));
+        }
+    }
+
+    /// The affix view at the first wait (the snapshot's Pokémon, when the glue hands them in
+    /// then): ours with every affix, the foes' with none shown yet.
+    fn read_early_affixes(&mut self, snap: &Snapshot) {
+        let Ok(mut parties) = self.read_parties(snap) else { return };
+        if !self.pick_four() && !self.together() && self.setup_round < 2 {
+            // the Pokémon were handed in as round 1 at this wait: the set-up's are round 2 (as
+            // Pick four's), so the glue copies them in again then
+            self.setup_round = 2;
+            self.mons_round = 2;
+        }
+        self.assign_affixes(&mut parties);
+        let mut view = Vec::new();
+        for (n, seat) in self.seats.iter().enumerate() {
+            for r in parties.get(n).into_iter().flatten() {
+                let a = &r.party.affixes;
+                if a.is_plain() {
+                    continue;
+                }
+                let names = if seat.side == 0 {
+                    a.ids.iter().filter_map(|&id| a.name_of(id, &self.data.names)).collect()
+                } else {
+                    Vec::new()
+                };
+                view.push(AffixShown {
+                    id: r.mon.ident,
+                    rarity: a.rarity,
+                    species: r.party.species,
+                    nickname: r.party.nickname.clone(),
+                    affixes: names,
+                });
+            }
+        }
+        self.early_affixes = Some(view);
+    }
+
+    /// A seed for wild rolls when the battle has none (tests set one): from the clock, once.
+    fn roll_seed(&self) -> u64 {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0x5EED, |d| d.as_nanos() as u64)
+    }
+
+    /// Engine 9: wild Pokémon whose rolled affixes the emulator must still write into the
+    /// game's copies of them (PID, affixes); taken once.
+    pub fn take_affix_writes(&mut self) -> Vec<(u32, duo_engine::affixes::Affixes)> {
+        std::mem::take(&mut self.affix_writes)
+    }
+
+    /// Engine 9: what the player may see of the battle's Pokémon: per Pokémon ID in the game's
+    /// battle, its rarity and the affixes it showed (ours: all of them).
+    pub fn affix_view(&self) -> Vec<AffixShown> {
+        let Some(tr) = &self.tr else { return self.early_affixes.clone().unwrap_or_default() };
+        self.affix_view_of(tr, |ident| self.affix_who.get(&ident).cloned())
+    }
+
+    /// The affix view through one translator's eyes (the host's, or the guest's in a shared
+    /// battle: its own battle IDs, its own side 0): side 0 shows every affix, the other side only
+    /// what that translator saw revealed. `who` gives a Pokémon's species and nickname by ID.
+    ///
+    /// Rust note: `impl Fn(u32) -> …` takes any closure with that shape, so each caller passes
+    /// its own way of looking the names up (the guest's IDs go through the host's first).
+    fn affix_view_of(&self, tr: &Translator, who: impl Fn(u32) -> Option<(u16, String)>) -> Vec<AffixShown> {
+        let mut out = Vec::new();
+        for p in &tr.players {
+            for m in &p.mons {
+                if m.affixes.is_plain() {
+                    continue;
+                }
+                let ours = p.side == 0;
+                let shown = tr.revealed.get(&m.ident);
+                let names: Vec<String> = m
+                    .affixes
+                    .ids
+                    .iter()
+                    .filter(|id| ours || shown.is_some_and(|v| v.contains(id)))
+                    .filter_map(|&id| m.affixes.name_of(id, &self.data.names))
+                    .collect();
+                let (species, nickname) = who(m.ident).unwrap_or((m.species, String::new()));
+                out.push(AffixShown {
+                    id: m.ident,
+                    rarity: m.affixes.rarity,
+                    species,
+                    nickname,
+                    affixes: names,
+                });
+            }
+        }
+        out
+    }
+
+    /// Engine 3: what the game gets from this battle, followed per Pokémon of ours (rewards.rs).
+    fn rewards_for(&self, ours: &[Read], level_cap: u32) -> Rewards {
+        let cap = u8::try_from(level_cap).unwrap_or(rewards::NO_CAP);
+        let mut rewards = Rewards::new(Arc::clone(&self.data.lookup), cap);
+        for r in ours {
+            let p = &r.party;
+            rewards.add(Earner {
+                ident: r.mon.ident,
+                species: p.species,
+                form: p.form,
+                level: p.level,
+                exp: p.experience,
+                banked: p.banked_exp,
+                evs: [p.evs.hp, p.evs.atk, p.evs.def, p.evs.spe, p.evs.spa, p.evs.spd],
+                item: p.item,
+                pokerus: p.pokerus,
+                appeared: false,
+            });
+        }
+        rewards
+    }
+
+    /// One Foe AI per foe (a pair of trainers = two); the second gets its own dice.
+    fn make_ai(&mut self) {
+        if self.versus() {
+            return; // the foe is the other player
+        }
+        let config = self.ai_config();
+        self.log.push(format!("foe AI: {:?}, {:?}", config.level, config.archetype));
+        self.ai = self
+            .seats
+            .iter()
+            .filter(|s| s.side == 1)
+            .map(|s| {
+                let mut c = config.clone();
+                c.seed ^= u64::from(s.client).wrapping_mul(0x9E37_79B9);
+                (s.ident, FoeAi::new(c))
+            })
+            .collect();
+    }
+
+    /// One of a client's Pokémon: the battle's numbers, the party's for what the battle doesn't
+    /// keep (IVs, EVs, nature, gender, EXP, a Mega Stone it didn't take over).
+    fn read_mon(&self, bytes: &MonBytes) -> Result<Read> {
+        let bm = BattleMon::parse(&bytes.battle_mon)?;
+        let party = PartyBytes::decode(&bytes.party)
+            .ok()
+            .map(|p| p.to_party_mon())
+            .filter(|p| p.species == bm.species);
+        let known = party.is_some();
+        let mut pm = party.unwrap_or_else(|| PartyMon { ivs: Stats::all(31), ..Default::default() });
+        let pp_ups = |id: u16| pm.moves.iter().find(|m| m.id == id).map_or(0, |m| m.pp_ups);
+        let moves: Vec<MoveSlot> =
+            bm.moves.iter().map(|&(id, pp)| MoveSlot { id, pp, pp_ups: pp_ups(id) }).collect();
+        pm.species = bm.species;
+        pm.form = bm.form;
+        pm.level = bm.level;
+        pm.hp = bm.hp;
+        pm.ability = bm.ability;
+        if bm.item != 0 {
+            pm.item = bm.item;
+        }
+        pm.moves = moves;
+        if !known {
+            // (the BattleMon's condition slot has the party's numbers)
+            pm.status = Status::from_game(u32::from(bm.status));
+        }
+        // asleep: the party keeps no turns, so they are rolled (1-3) as the game does when a
+        // battle starts (card lu7g2i4h); the same Pokémon gets the same roll all battle
+        let pid = PartyBytes::decode(&bytes.party).ok().map_or(0, |p| p.pid);
+        let roll = (self.sleep_salt ^ u64::from(pid)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+        pm.status = pm.status.roll_sleep(roll);
+        // the engine's maximum HP must be the game's: when the IVs / EVs we have don't give it
+        // (a foe whose party data we couldn't read), pick an HP IV and EV that do
+        let base = self.base_hp(pm.species, pm.form);
+        let hp_of = |iv: u16, ev: u16| {
+            (2 * u32::from(base) + u32::from(iv) + u32::from(ev) / 4) * u32::from(pm.level) / 100
+                + u32::from(pm.level)
+                + 10
+        };
+        if base != 0 && hp_of(pm.ivs.hp, pm.evs.hp) != u32::from(bm.max_hp) {
+            'search: for iv in std::iter::once(31).chain(0..31) {
+                for ev in (0..256).step_by(4) {
+                    if hp_of(iv, ev) == u32::from(bm.max_hp) {
+                        pm.ivs.hp = iv;
+                        pm.evs.hp = ev;
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let mon = Mon {
+            name: String::new(), // set once the team's names are known (start_engine)
+            ident: u32::from(bm.id),
+            moves: pm.moves.iter().map(|m| m.id).collect(),
+            hp: u32::from(bm.hp),
+            max_hp: u32::from(bm.max_hp),
+            status: String::new(),
+            species: pm.species,
+            form: pm.form,
+            level: pm.level,
+            ivs: [pm.ivs.hp, pm.ivs.atk, pm.ivs.def, pm.ivs.spe, pm.ivs.spa, pm.ivs.spd],
+            evs: [pm.evs.hp, pm.evs.atk, pm.evs.def, pm.evs.spe, pm.evs.spa, pm.evs.spd],
+            nature: pm.nature,
+            disguised_as: String::new(),
+            affixes: pm.affixes.clone(),
+        };
+        let pid = if known {
+            bytes.party.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        } else {
+            None
+        };
+        let raw_head = bytes.party.get(..8).map(|b| b.to_vec()).unwrap_or_default();
+        Ok(Read { party: pm, mon, pid, raw_head })
+    }
+
+    fn base_hp(&self, species: u16, form: u8) -> u16 {
+        let lookup = &self.data.lookup;
+        lookup
+            .form_data
+            .get(&(species, form))
+            .or_else(|| lookup.form_data.get(&(species, 0)))
+            .map_or(0, |d| d.base.hp)
+    }
+
+    /// Starts the engine's battle. The engine checks teams strictly (a Chansey must be female,
+    /// an ability must be one the species has), and the game's data may not say everything, so
+    /// a refused team is tried again with the gender it asks for, then without abilities
+    /// (play_battler.py's rule).
+    /// Returns the battle and each side's names (team index order), as the engine's log will use them.
+    /// `pick` = Some(4): with Team preview, each side picking that many (Pick four).
+    fn start_engine(
+        &self,
+        parties: &[Vec<Read>],
+        rewards: &Rewards,
+        pick: Option<usize>,
+    ) -> Result<(Battle<'e>, Vec<Vec<String>>)> {
+        let names = &self.data.names;
+        let mut genders: Vec<Vec<u8>> =
+            parties.iter().map(|side| side.iter().map(|r| r.party.gender).collect()).collect();
+        let mut abilities = true;
+        let mut last = anyhow!("the engine refused the teams");
+        for _ in 0..24 {
+            let mut sides = Vec::new();
+            let mut all_names = Vec::new();
+            for (s, side) in parties.iter().enumerate() {
+                let label = |r: &Read| {
+                    names
+                        .species(r.party.species, r.party.form)
+                        .or_else(|| names.species(r.party.species, 0))
+                        .unwrap_or("Pokemon")
+                        .to_owned()
+                };
+                let labels: Vec<String> = side.iter().map(label).collect();
+                let mut members = Vec::new();
+                for (k, r) in side.iter().enumerate() {
+                    let base = &labels[k];
+                    let name = if labels.iter().filter(|l| *l == base).count() == 1 {
+                        base.clone()
+                    } else {
+                        format!("{base} {}", k + 1)
+                    };
+                    let mut pm = r.party.clone();
+                    pm.gender = genders[s][k];
+                    if s == 0
+                        && let Some(e) = rewards.mon(r.mon.ident)
+                    {
+                        // at the cap battler must not level it; below, the bank counts (rewards.rs)
+                        pm.experience = rewards.engine_exp(e);
+                    } else if s == 0
+                        && let Some(exp) = self.remote_engine_exp(r.mon.ident)
+                    {
+                        pm.experience = exp; // a guest's Pokémon: its own level cap and bank
+                    }
+                    self.remote_vs_level(r, &mut pm);
+                    let mut member = pm.to_battler(names).with_context(|| format!("side {s} member {k}"))?;
+                    member.name = name.clone();
+                    if !abilities {
+                        member.ability = "No Ability".to_owned();
+                    }
+                    all_names.push((s, k, name));
+                    members.push(member);
+                }
+                sides.push(battler::TeamData { members, ..Default::default() });
+            }
+            // each seat's team goes to its side, in seat order (a multi battle: us, then the ally)
+            // Rust note: `zip` walks two lists side by side; it hands each team over by value.
+            let mut engine_sides: [Vec<SetupPlayer>; 2] = [Vec::new(), Vec::new()];
+            for (seat, team) in self.seats.iter().zip(sides) {
+                let kind = match (seat.ident, seat.side) {
+                    _ if self.versus() => Kind::Trainer, // two people: no EXP, no Bag
+                    ("me", _) => Kind::Player,
+                    (_, 1) if self.wild() => Kind::Wild,
+                    _ => Kind::Trainer,
+                };
+                let name = if seat.ident == "me" { "Player" } else { seat.ident };
+                engine_sides[seat.side as usize].push(SetupPlayer {
+                    id: seat.ident.to_owned(),
+                    name: name.to_owned(),
+                    kind,
+                    team,
+                });
+            }
+            // the ally comes after us on our side (side position 1), as `seats` numbers it
+            let setup = Setup {
+                format: self.format(),
+                seed: self.setup.seed,
+                mega: self.setup.mega,
+                sides: engine_sides,
+            };
+            // a shared battle: a player who is away may `pass` (their Pokémon idle)
+            let started = self.engine.start_with(&setup, pick, self.remote.is_some());
+            match started {
+                Ok(battle) => {
+                    let mut team_names: Vec<Vec<String>> = vec![Vec::new(); parties.len()];
+                    for (s, _, name) in all_names {
+                        team_names[s].push(name);
+                    }
+                    return Ok((battle, team_names));
+                }
+                Err(e) => {
+                    let text = format!("{e:#}");
+                    let mut fixed = false;
+                    for (s, k, name) in &all_names {
+                        if text.contains(&format!("{name} must be")) {
+                            genders[*s][*k] = if text.contains(&format!("{name} must be female")) {
+                                1
+                            } else if text.contains(&format!("{name} must be male")) {
+                                0
+                            } else {
+                                2
+                            };
+                            fixed = true;
+                        }
+                    }
+                    if !fixed && abilities {
+                        abilities = false;
+                        fixed = true;
+                    }
+                    last = e;
+                    if !fixed {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last.context("the engine refused the teams"))
+    }
+
+    /// The battle panel's numbers for the battle as it is now (Engine 7, `panel.rs`): JSON with
+    /// the Pokémon on the field as the player sees them, each of our moves against each target
+    /// (effectiveness, damage range) and the field. Worked out when the player is asked to
+    /// choose (and again when a Mega button changes) and kept until the battle changes; `None`
+    /// before the battle starts or when it can't be worked out (a note goes to the log). While
+    /// the numbers for a new Mega button are being worked out the previous ones are given.
+    pub fn panel_json(&mut self) -> Option<String> {
+        self.poll_panel(0);
+        self.refresh_panel(0);
+        let changes = self.changes;
+        self.panels[0].cache.as_ref().filter(|(key, _)| key.0 == changes).map(|(_, j)| j.clone())
+    }
+
+    /// What panel `slot` is for now (0 the host's player, 1 the guest's: host/remote.rs).
+    fn panel_ask(&self, slot: usize) -> Option<crate::panel::PanelAsk> {
+        if slot == 1 {
+            return self.remote_panel_ask();
+        }
+        let ids = |side: u32| -> Vec<String> {
+            self.seats
+                .iter()
+                .filter(|s| s.side == side && s.ident != "me")
+                .map(|s| s.ident.to_owned())
+                .collect()
+        };
+        let mut mega = 0u8;
+        for (n, on) in self.panel_mega.iter().enumerate() {
+            if *on && !self.no_key_stone {
+                mega |= 1 << n;
+            }
+        }
+        Some(crate::panel::PanelAsk {
+            me: "me".to_owned(),
+            allies: ids(0),
+            foes: ids(1),
+            mega,
+            // a battle together: only the host's own place (the guest's numbers are its own panel)
+            places: if self.together() { 1 } else { 0 },
+            swap_ours: false,
+        })
+    }
+
+    /// Takes panel `slot`'s numbers from its thread once they're done (never waits).
+    fn poll_panel(&mut self, slot: usize) {
+        // (one for an older state is let finish first: a thread must not outlive the battle data
+        // it reads, so jobs are never left running on their own)
+        if !self.panels[slot].job.as_ref().is_some_and(|(_, job)| job.is_finished()) {
+            return;
+        }
+        let (key, job) = self.panels[slot].job.take().expect("checked");
+        let result = job.join().unwrap_or_else(|_| Err(anyhow!("the panel's thread panicked")));
+        self.keep_panel(slot, key, result);
+    }
+
+    /// Starts working panel `slot`'s numbers out again when the battle or a Mega button changed:
+    /// on a thread when the host has them (`think_on_threads`), else here and now.
+    fn refresh_panel(&mut self, slot: usize) {
+        let Some(ask) = self.panel_ask(slot) else { return };
+        let key: PanelKey = (self.changes, ask.mega);
+        let p = &self.panels[slot];
+        if p.cache.as_ref().is_some_and(|(k, _)| *k == key) || p.job.is_some() {
+            return; // done, or one is being made (an older one: the next poll starts this one)
+        }
+        let Some(battle) = self.battle.as_ref() else { return };
+        if let Some(spawn) = self.panel_spawner {
+            match battle.try_clone() {
+                Ok(copy) => {
+                    let job = spawn(copy, self.panel_seen.clone(), ask);
+                    self.panels[slot].job = Some((key, job));
+                }
+                Err(e) => self.log.push(format!("panel numbers: no copy of the battle ({e:#})")),
+            }
+            return;
+        }
+        let result = crate::panel::PanelView::compute_for(battle, &ask, &self.panel_seen);
+        self.keep_panel(slot, key, result);
+    }
+
+    fn keep_panel(&mut self, slot: usize, key: PanelKey, result: Result<crate::panel::PanelView>) {
+        let whose = if slot == 0 { "" } else { " (the guest's)" };
+        match result {
+            Ok(view) => {
+                self.log.push(format!("panel numbers{whose} in {:.1} ms", view.ms));
+                self.panels[slot].cache = Some((key, view.to_json()));
+            }
+            Err(e) => {
+                self.log.push(format!("panel numbers{whose} failed ({e:#})"));
+                self.panels[slot].cache = None;
+            }
+        }
+    }
+
+    fn battle_mut(&mut self) -> Result<&mut Battle<'e>> {
+        self.changes += 1; // (anything that may change the battle: see host/think.rs)
+        self.battle.as_mut().context("no battle yet")
+    }
+
+    fn tr_mut(&mut self) -> Result<&mut Translator> {
+        self.tr.as_mut().context("no translator yet")
+    }
+
+    /// Every log line the engine writes goes through here: into our log, and to the Foe AI
+    /// (which keeps only what the player's screen shows too).
+    fn note_lines(&mut self, lines: &[String]) {
+        self.log.extend(lines.iter().map(|l| format!("  {l}")));
+        for (_, ai) in &mut self.ai {
+            ai.observe(lines);
+        }
+        self.panel_seen.observe(lines);
+    }
+
+    /// The Foe AI's choice for the foe now (`None` = random: a wild Pokémon, nothing asked, or
+    /// the AI failed). Asked **before** our choice goes to the engine, so it can't see it.
+    fn foe_ai_choice(&mut self, foe: &str) -> Option<String> {
+        if let Some(thought) = self.thought_for(foe) {
+            return thought; // decided on its thread while the player chose
+        }
+        let ai = self.ai.iter_mut().find(|(id, _)| *id == foe).map(|(_, ai)| ai);
+        let (Some(ai), Some(battle)) = (ai, self.battle.as_ref()) else { return None };
+        let started = std::time::Instant::now();
+        // (the other side is us: in a multi battle the ally's hidden details aren't guessed yet)
+        match ai.choose(battle, foe, "me") {
+            Ok(Some(choice)) => {
+                let ms = started.elapsed().as_secs_f64() * 1000.0;
+                let level = ai.config.level;
+                self.log.push(format!("{foe} AI ({level:?}): {choice} ({ms:.0} ms)"));
+                Some(choice)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                self.log.push(format!("foe AI failed ({e:#}): random"));
+                None
+            }
+        }
+    }
+
+    /// Sends the foe's choice: the AI's, else (or when the engine refuses it) a random one.
+    fn choose_foe(&mut self, foe: &str, choice: Option<String>) -> Result<()> {
+        if let Some(c) = choice
+            && self.choose(foe, &c, false).is_ok()
+        {
+            return Ok(());
+        }
+        self.choose(foe, "randomall", false)
+    }
+
+    fn note_unmapped(&mut self, out: &Output) {
+        for (line, why) in &out.unmapped {
+            self.log.push(format!("  ?? {line} ({why})"));
+        }
+    }
+
+    // --- turns -----------------------------------------------------------------------------
+
+    /// The engine's request for a player, as JSON (battler's `Request`).
+    fn request(&self, player: &str) -> Option<Value> {
+        self.battle.as_ref().and_then(|b| b.request(player).ok().flatten())
+    }
+
+    /// The answers to command 3 → the engine's choices → the turn.
+    fn turn(&mut self, snap: &Snapshot) -> Result<()> {
+        if self.remote.is_some() {
+            return self.remote_turn(snap);
+        }
+        // the foes decide first: their AI never sees what we chose this turn
+        let waiting = self.battle.as_ref().map(Battle::waiting_for).unwrap_or_default();
+        let foes: Vec<&'static str> = self.seats.iter().filter(|s| s.side == 1).map(|s| s.ident).collect();
+        let mut foe_choices = Vec::new();
+        for foe in foes {
+            if waiting.iter().any(|w| w == foe) {
+                let choice = self.foe_ai_choice(foe);
+                foe_choices.push((foe, choice));
+            }
+        }
+        let acts = actions(&snap.answers[0].data);
+        let request = self.request("me");
+        let ours = self.engine_choice("me", &acts, request.as_ref(), true)?;
+        self.mega = [false; 3];
+        self.choose("me", &ours, true)?;
+        // a multi battle's ally: its own AI client answered command 3 like ours (the game's
+        // trainer AI picks its move and target); a refused pick becomes a random one
+        let ally = self.seats.iter().find(|s| s.ident == "ally").map(|s| s.client as usize);
+        // (an ally with nobody left on the field isn't asked)
+        if let Some(ally) = ally.filter(|_| waiting.iter().any(|w| w == "ally")) {
+            let request = self.request("ally");
+            let acts = actions(&snap.answers[ally].data);
+            let theirs = self.engine_choice("ally", &acts, request.as_ref(), false)?;
+            if self.choose("ally", &theirs, false).is_err() {
+                self.choose("ally", "randomall", false)?;
+            }
+        }
+        // the foes: their AI's choices (random when it has none or the engine refuses it)
+        for (foe, choice) in foe_choices {
+            self.choose_foe(foe, choice)?;
+        }
+        self.advance()
+    }
+
+    /// Sends a choice; a refused one (the game's menu offered something the engine's rules
+    /// don't allow) falls back to the first move, as play_battler.py did, then to a random one.
+    fn choose(&mut self, player: &str, choice: &str, fallback: bool) -> Result<()> {
+        self.changes += 1; // (a decision thought ahead is for the battle before this)
+        let battle = self.battle.as_mut().context("no battle")?;
+        match battle.choose(player, choice) {
+            Ok(()) => {
+                self.choices.push(format!("{player}: {choice}"));
+                self.log.push(format!("{player} chooses {choice}"));
+                Ok(())
+            }
+            Err(e) if fallback => {
+                self.log
+                    .push(format!("the engine refused {player}'s {choice:?} ({e:#}); trying the first move"));
+                let places = choice.split(';').count();
+                for alt in ["move 0", "move 0,1", "move 0,2", "move 1", "move 1,1", "randomall"] {
+                    let alt = if alt == "randomall" { alt.to_owned() } else { vec![alt; places].join(";") };
+                    if battle.choose(player, &alt).is_ok() {
+                        self.choices.push(format!("{player}: {alt}"));
+                        self.log.push(format!("{player} chooses {alt} (fallback)"));
+                        return Ok(());
+                    }
+                }
+                Err(e.context(format!("{player}: no choice was taken")))
+            }
+            Err(e) => Err(e.context(format!("{player}: {choice}"))),
+        }
+    }
+
+    /// Our client's actions (BattleActionParam, one per Pokémon out) in the engine's words.
+    /// `who`: "me" (our client's answer) or "ally" (a multi battle's partner, its AI client's
+    /// answer); `panel`: the battle panel's Mega button counts (ours only).
+    fn engine_choice(&self, who: &str, acts: &[u32], request: Option<&Value>, panel: bool) -> Result<String> {
+        let tr = self.tr.as_ref().context("no translator")?;
+        // Mega Evolution needs the Key Stone in the bag (Engine 13; the foes' trainers need none)
+        let mega = if panel && !self.no_key_stone { self.mega } else { [false; 3] };
+        self.engine_choice_in(tr, who, acts, request, &mega, 0, &[])
+    }
+
+    /// [`Host::engine_choice`] read with one game's view (`tr`): `mega` = its Mega buttons per
+    /// place, `offer_offset` = where its places start in the engine's request (a battle together:
+    /// the guest's after the host's), `team_map` = the engine's team slot of each of its Pokémon
+    /// (a battle together: both teams are one; empty = the same numbers).
+    #[allow(clippy::too_many_arguments)]
+    fn engine_choice_in(
+        &self,
+        tr: &Translator,
+        who: &str,
+        acts: &[u32],
+        request: Option<&Value>,
+        mega: &[bool],
+        offer_offset: usize,
+        team_map: &[usize],
+    ) -> Result<String> {
+        let me = tr.player(who).with_context(|| format!("no player {who}"))?;
+        let offered =
+            request.and_then(|r| r.get("active")).and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut parts = Vec::new();
+        for (n, (&epos, &index)) in me.active.iter().enumerate() {
+            // one answer per place on the field when every place has one (a fainted one's is 0)
+            let act = if acts.len() == me.positions.len() {
+                acts.get(me.place(epos) as usize).copied()
+            } else {
+                acts.get(n.min(acts.len().saturating_sub(1))).copied()
+            }
+            .unwrap_or(ACTION_FIGHT);
+            let mon = &me.mons[index];
+            let text = match act & 15 {
+                ACTION_SWITCH => {
+                    let member = ((act >> 7) & 7) as usize;
+                    format!("switch {}", team_slot(team_map, me.order.get(member).copied().unwrap_or(member)))
+                }
+                ACTION_RUN if !self.wild() => {
+                    // the game's own client never lets the player run from a trainer (it says "No!
+                    // There's no running from a Trainer battle!" and asks again); an answer that
+                    // says so anyway falls back to the first move
+                    "move 0".to_owned()
+                }
+                ACTION_RUN => "escape".to_owned(),
+                ACTION_SHIFT => "shift".to_owned(),
+                ACTION_ITEM => self.item_choice(act, me, team_map)?,
+                _ => {
+                    let mv = ((act >> 7) & 0xFFFF) as u16;
+                    let slot = mon.moves.iter().position(|&m| m == mv).unwrap_or(0);
+                    let mut text = format!("move {slot}");
+                    let offer = offered.get(offer_offset + n);
+                    let kind = offer
+                        .and_then(|o| o.get("moves"))
+                        .and_then(|m| m.get(slot))
+                        .and_then(|m| m.get("target"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("Normal");
+                    // the engine takes a target only for moves that aim at one Pokémon
+                    let aimed = matches!(
+                        kind,
+                        "Normal" | "Any" | "AdjacentAlly" | "AdjacentAllyOrUser" | "AdjacentFoe"
+                    );
+                    let target = (act >> 4) & 7;
+                    if self.doubles() && aimed {
+                        // the engine's target number: the side position (1-based) of the Pokémon
+                        // there, negative on the chooser's own side
+                        let number = if target < 6 {
+                            at_position(tr, target).map(|(p, place)| {
+                                let them = &tr.players[p];
+                                let k = i64::from(them.base) + place as i64 + 1;
+                                if them.side == me.side { -k } else { k }
+                            })
+                        } else {
+                            None
+                        };
+                        text += &format!(",{}", number.unwrap_or(1));
+                    }
+                    let mega = mega.get(n).copied().unwrap_or(false)
+                        && offer
+                            .and_then(|o| o.get("can_mega_evolve"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                    if mega {
+                        text += ",mega";
+                    }
+                    text
+                }
+            };
+            parts.push(text);
+        }
+        Ok(parts.join(";"))
+    }
+
+    /// An item from the Bag (BattleActionParam kind 2) in battler's words: `item potion,-2`
+    /// (party slot 2 of the team as the engine was given it), `item xattack` (the Pokémon whose
+    /// turn it is), `item pokeball` (the lone wild foe), `item ether,-1,hydropump` (a move).
+    fn item_choice(&self, act: u32, me: &Player, team_map: &[usize]) -> Result<String> {
+        let item = ((act >> 7) & 0xFFFF) as u16;
+        let member = ((act >> 4) & 7) as usize;
+        let param = ((act >> 23) & 0xFF) as usize;
+        let names = &self.data.names;
+        let name = names.items.name(item).with_context(|| format!("item {item} isn't in the name table"))?;
+        let dex = self.engine.dex()?;
+        let found = dex
+            .items
+            .get_by_id(&battler::Id::from(name))
+            .with_context(|| format!("battler has no item {name:?}"))?;
+        let mut text = format!("item {}", battler_id(name));
+        // the game's party order → the team as the engine has it
+        let team = me.order.get(member).copied().unwrap_or(member);
+        match found.data.target {
+            Some(battler::ItemTarget::Party) => text += &format!(",-{}", team_slot(team_map, team) + 1),
+            // (no item of Gen 5 aims at one foe of several; the game's Bag has none)
+            Some(battler::ItemTarget::Foe) => text += ",1",
+            _ => {}
+        }
+        if found.data.input == Some(battler::ItemInput::MoveSlot) {
+            // an Ether: the parameter is the move slot
+            let mv = me.mons.get(team).and_then(|m| m.moves.get(param)).copied().unwrap_or(0);
+            let move_name =
+                names.moves.name(mv).with_context(|| format!("move {mv} isn't in the name table"))?;
+            text += &format!(",{}", battler_id(move_name));
+        }
+        Ok(text)
+    }
+
+    /// Translates the engine's log since the last choices, sends it, and decides what comes
+    /// next: another turn, replacements, the end.
+    fn advance(&mut self) -> Result<()> {
+        loop {
+            let lines = self.battle_mut()?.new_log();
+            self.note_lines(&lines);
+            let lines = self.remote_lines(&lines);
+            let out = self.tr_mut()?.translate(&lines, true);
+            self.note_unmapped(&out);
+            self.take_items(&out.bag_items);
+            self.give_items(&out.drops);
+            self.play(&out.commands)?;
+            self.remote_translate_guest(false)?; // a shared battle: the same lines for the guest's game
+            if !self.decide(&out)? {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The items the player used from the Bag come out of the game's bag (relay request 3, before
+    /// the turn is shown: the game's server takes them out as the turn runs). The game's own
+    /// screens put nothing back, so a refused choice (the engine said no) takes nothing.
+    fn take_items(&mut self, items: &[u16]) {
+        // Rust note: `chunk_by` groups runs of equal neighbours: two Potions in one turn (doubles)
+        // become one request for two
+        for run in items.chunk_by(|a, b| a == b) {
+            if run[0] == 0 {
+                continue;
+            }
+            if !self.take_items {
+                self.log.push(format!(
+                    "item {} x{} stays in the bag (the glue can't take items yet)",
+                    run[0],
+                    run.len()
+                ));
+                continue;
+            }
+            self.log.push(format!("take item {} x{} out of the bag", run[0], run.len()));
+            self.outbox
+                .push_back((Request::TakeItem { item: run[0], count: run.len() as u32 }, Purpose::Take));
+        }
+    }
+
+    /// A dungeon's loot drops go into the game's bag (relay request 3 with `size` bit 31, before
+    /// the turn is shown, as [`Host::take_items`]). A relay that can't add (no zone in its
+    /// mailbox) never gets here: the translator only drops loot in a dungeon it named.
+    fn give_items(&mut self, items: &[u16]) {
+        let mut sorted = items.to_vec();
+        sorted.sort_unstable();
+        for run in sorted.chunk_by(|a, b| a == b) {
+            if run[0] == 0 {
+                continue;
+            }
+            if !self.give_items {
+                self.log.push(format!(
+                    "loot item {} x{} not given (the relay can't add to the bag)",
+                    run[0],
+                    run.len()
+                ));
+                continue;
+            }
+            self.log.push(format!("loot: item {} x{} into the bag", run[0], run.len()));
+            self.outbox
+                .push_back((Request::GiveItem { item: run[0], count: run.len() as u32 }, Purpose::Take));
+        }
+    }
+
+    /// After a chunk was sent: the end, our replacements, or the next turn's question. `true` =
+    /// the engine went on by itself (a foe's replacement chosen here): translate its new lines.
+    fn decide(&mut self, out: &Output) -> Result<bool> {
+        self.items_used.extend(&out.items_used);
+        self.last_recalled = out.recalled.clone();
+        if out.caught.is_some() {
+            self.caught = out.caught;
+        }
+        if out.escaped {
+            self.end(RESULT_RAN)?;
+            return Ok(false);
+        }
+        if let Some(winner) = out.winner {
+            self.end(match winner {
+                0 if self.caught.is_some() => RESULT_CAUGHT,
+                0 => RESULT_WON,
+                -1 => RESULT_DRAW,
+                _ => RESULT_LOST,
+            })?;
+            return Ok(false);
+        }
+        let waiting = self.battle.as_ref().map(Battle::waiting_for).unwrap_or_default();
+        // per seat, the engine's switch request (a replacement to send in)
+        let mut waits: Vec<Option<Value>> = vec![None; self.seats.len()];
+        let mut others_chose = false;
+        for player in &waiting {
+            let request = self.request(player);
+            let kind =
+                request.as_ref().and_then(|r| r.get("type")).and_then(Value::as_str).unwrap_or("").to_owned();
+            let seat = self.seats.iter().position(|s| s.ident == player.as_str());
+            let wild_foe = seat.is_some_and(|n| self.seats[n].side == 1 && self.wild());
+            if player == "me" && kind == "learnmove" {
+                // "learn this move?": the game's client asks the player itself, inside the EXP
+                // command about to be played; the engine's answer waits for its move screens
+                if let Some((last, purpose)) = self.outbox.back_mut()
+                    && matches!(purpose, Purpose::Play | Purpose::PlayWaits)
+                    && matches!(last, Request::Send { cmd: ACMD_SERVER_COMMANDS, .. })
+                {
+                    *purpose = Purpose::Learn;
+                    self.remote_learn_mark();
+                    return Ok(false);
+                }
+                // nothing new to show (a second move offered by the same level-ups): the game's
+                // screens already ran; decide from what was read after them
+                let choice = self.learn_choice(request.as_ref())?;
+                self.choose(player, &choice, false)?;
+                others_chose = true;
+            } else if let Some(n) = seat.filter(|_| kind == "switch" && !wild_foe) {
+                // a replacement: ours from the party screen; a trainer's (or our ally's) from its
+                // own AI client, through the same command 5 / 6 (the game's server sends every
+                // empty place to every client)
+                waits[n] = request;
+            } else if kind != "turn" {
+                // a foe's "learn this move?" (no), a wild foe's replacement, or anything else
+                // asked of a player the game doesn't ask (random)
+                let choice = if kind == "learnmove" { "learnmove 4" } else { "randomall" };
+                self.choose(player, choice, false)?;
+                others_chose = true;
+            }
+        }
+        if waits.iter().any(Option::is_some) {
+            self.pending = waits.iter().map(|w| w.as_ref().map(needs_switch).unwrap_or_default()).collect();
+            let mid_turn = self.mid_turn();
+            let ours = !self.pending[0].is_empty();
+            if self.wild() && !self.doubles() && !mid_turn && ours {
+                // a wild single asks first: "Use next Pokémon" or "Run" (answer u8: 0 / 1)
+                self.send(ACMD_USE_NEXT, Vec::new(), Purpose::UseNext);
+            } else {
+                self.ask_replacements(mid_turn)?;
+            }
+            return Ok(false);
+        }
+        if others_chose {
+            return Ok(true);
+        }
+        self.send(ACMD_CHOOSE, Vec::new(), Purpose::Choose);
+        Ok(false)
+    }
+
+    /// The places the engine wants a Pokémon for were emptied by a move (U-turn), not a faint.
+    fn mid_turn(&self) -> bool {
+        let recalled = |n: usize, places: &[u32]| {
+            let seat = &self.seats[n];
+            // the engine names a recalled place by its side position (1-based)
+            places.iter().all(|&k| self.last_recalled.contains(&(seat.ident.to_owned(), k + 1 + seat.base)))
+        };
+        let any = self.pending.iter().any(|p| !p.is_empty());
+        any && self.pending.iter().enumerate().all(|(n, p)| recalled(n, p))
+    }
+
+    /// Command 5 (after a faint) or 6 (mid-turn) with every empty place's battle position, by
+    /// client (ours first, then the trainer's, …): our party screen, and each AI client picking
+    /// its own.
+    fn ask_replacements(&mut self, mid_turn: bool) -> Result<()> {
+        let mut order: Vec<usize> = (0..self.seats.len()).collect();
+        order.sort_by_key(|&n| self.seats[n].client);
+        let mut places = Vec::new();
+        for n in order {
+            let positions = &self.seats[n].positions;
+            places.extend(self.pending[n].iter().map(|&k| positions[k as usize % positions.len()] as u8));
+        }
+        self.send(if mid_turn { ACMD_CHANGE } else { ACMD_REPLACE }, places, Purpose::Replace { mid_turn });
+        self.remote_ask_replacements(mid_turn);
+        Ok(())
+    }
+
+    /// A client's party-screen answer as the engine's switch choice: one action per place asked
+    /// (`0x83` = switch to member 1, in the game's party order; bit 10 = nobody to send).
+    fn switch_choice(player: &Player, acts: &[u32], places: usize) -> String {
+        let mut parts = Vec::new();
+        for n in 0..places {
+            let act = acts.get(n).copied().unwrap_or(SWITCH_NOBODY | ACTION_SWITCH);
+            if act & SWITCH_NOBODY != 0 || act & 15 != ACTION_SWITCH {
+                parts.push("pass".to_owned());
+            } else {
+                let member = ((act >> 7) & 7) as usize;
+                parts.push(format!("switch {}", player.order.get(member).copied().unwrap_or(member)));
+            }
+        }
+        parts.join(";")
+    }
+
+    /// The party screens' answers: ours (client 0), then each AI client's (a trainer's, our
+    /// ally's).
+    fn replaced(&mut self, snap: &Snapshot) -> Result<()> {
+        if self.remote.is_some() {
+            return self.remote_replaced(snap);
+        }
+        // each trainer's Foe AI picks its own replacement (before ours goes in); the game's AI
+        // client's pick is the fallback
+        let mut foe_ai = Vec::new();
+        let asked: Vec<&'static str> = self
+            .seats
+            .iter()
+            .enumerate()
+            .filter(|(n, s)| s.side == 1 && !self.pending[*n].is_empty())
+            .map(|(_, s)| s.ident)
+            .collect();
+        for foe in asked {
+            if let Some(c) = self.foe_ai_choice(foe) {
+                foe_ai.push((foe, c));
+            }
+        }
+        let tr = self.tr.as_ref().context("no translator")?;
+        let mut picks = Vec::new();
+        for (n, seat) in self.seats.iter().enumerate() {
+            if self.pending[n].is_empty() {
+                continue;
+            }
+            let player = tr.player(seat.ident).context("no such player")?;
+            let acts = actions(&snap.answers[seat.client as usize].data);
+            picks.push((seat.ident, Self::switch_choice(player, &acts, self.pending[n].len())));
+        }
+        for p in &mut self.pending {
+            p.clear();
+        }
+        for (who, choice) in picks {
+            if who == "me" {
+                self.choose(who, &choice, true)?;
+            } else {
+                // the Foe AI's pick, else the game's AI client's; one the engine refuses (a
+                // fainted member) becomes a random one
+                let ai = foe_ai.iter().find(|(f, _)| *f == who).map(|(_, c)| c.clone());
+                let taken = ai.is_some_and(|c| self.choose(who, &c, false).is_ok());
+                if !taken && self.choose(who, &choice, false).is_err() {
+                    self.choose(who, "randomall", false)?;
+                }
+            }
+        }
+        self.advance()
+    }
+
+    // --- level-up move learning ---------------------------------------------------------
+    //
+    // The game's own server sends only `5A 42` · `3E` · `45 Experience` (ID, amount), however
+    // many levels that is (captured: Charizard Lv. 50 → 54 with Inferno offered, 2026-11-29);
+    // the client's 0x45 runs every level-up, the stats box (a button) and "X wants to learn
+    // Inferno… forget a move?" with its move screen, all inside that command 8. The engine
+    // meanwhile has levelled up too and waits for our answer to its `learnmove` request. So
+    // the game owns the choice: the host waits until the command was played, reads the
+    // clients' Pokémon again (round 2, 3 … of `mons_round`) and tells the engine what the
+    // player picked (`learnmove k` = forget slot k, `learnmove 4` = not learned).
+
+    /// The command 8 with the level-ups was played: read the game's moves, answer the engine.
+    fn learn_answer(&mut self, snap: &Snapshot) -> Result<()> {
+        self.learn_frames = 0;
+        if snap.mons[0].is_empty() {
+            self.log.push(
+                "learnmove: the clients' Pokémon weren't handed in again (an older glue?): not learned"
+                    .to_owned(),
+            );
+            self.learned_view.clear();
+        } else {
+            self.learned_view = snap.mons[0]
+                .iter()
+                .filter_map(|m| BattleMon::parse(&m.battle_mon).ok())
+                .map(|b| (u32::from(b.id), b.moves.iter().map(|&(id, _)| id).collect()))
+                .collect();
+        }
+        self.remote_learned_view(); // a battle together: the guest's moves too
+        let request = self.request("me");
+        let choice = self.learn_choice(request.as_ref())?;
+        self.choose("me", &choice, false)?;
+        self.advance()
+    }
+
+    /// The engine's answer to its `learnmove` request, from the game's moves as last read: the
+    /// slot that now holds the offered move, else 4 (not learned). Keeps the translator's move
+    /// list in step (`04 SubtractPP` names a slot).
+    fn learn_choice(&mut self, request: Option<&Value>) -> Result<String> {
+        let offer = request.and_then(|r| r.get("can_learn_move"));
+        let index = offer
+            .and_then(|o| o.get("team_position"))
+            .and_then(Value::as_u64)
+            .context("a learnmove request without a Pokémon")? as usize;
+        let name = offer.and_then(|o| o.get("name")).and_then(Value::as_str).unwrap_or("").to_owned();
+        let mv = self.data.lookup.move_id(&name);
+        // (a battle together: `me`'s team is the host's, then the guest's: the translator's `ally`)
+        let (who, index) = self.remote_learn_target(index);
+        let tr = self.tr.as_mut().context("no translator")?;
+        let me = tr.players.iter_mut().find(|p| p.ident == who).context("no player me")?;
+        let mon = me.mons.get_mut(index).context("learnmove: no such Pokémon")?;
+        let game = self.learned_view.iter().find(|(id, _)| *id == mon.ident).map(|v| v.1.clone());
+        // Rust note: `Option::filter` keeps the value only when the test holds.
+        let slot = game.as_ref().and_then(|moves| moves.iter().position(|&m| m == mv)).filter(|_| mv != 0);
+        let choice = match slot {
+            Some(k) if mon.moves.get(k) != Some(&mv) => {
+                if k < mon.moves.len() {
+                    mon.moves[k] = mv;
+                } else {
+                    mon.moves.push(mv);
+                }
+                let learned = format!("learnmove {k}");
+                self.remote_learned(who, index, k, mv); // the guest's view keeps the same moves
+                learned
+            }
+            _ => "learnmove 4".to_owned(),
+        };
+        let shown = game.map_or_else(|| "?".to_owned(), |m| format!("{m:?}"));
+        self.log.push(format!("learnmove {name}: the game's moves {shown} -> {choice}"));
+        Ok(choice)
+    }
+
+    // --- the end ---------------------------------------------------------------------------
+
+    /// The end request: the result and our Pokémon as the engine leaves them.
+    fn end(&mut self, result: u32) -> Result<()> {
+        if self.remote.is_some() {
+            return self.remote_end(result);
+        }
+        let names = &self.data.names;
+        let after: Vec<MonAfter> = self.battle.as_mut().context("no battle")?.party_after("me", names)?;
+        let tr = self.tr.as_ref().context("no translator")?;
+        let me = tr.player("me").context("no player me")?;
+        let rewards = tr.rewards.as_ref();
+        let mut mons = Vec::new();
+        for a in &after {
+            let (Some(mon), Some(start)) = (me.mons.get(a.slot), self.ours.get(a.slot)) else { continue };
+            let mut pp = [0u8; 4];
+            for (k, slot) in start.moves.iter().take(4).enumerate() {
+                pp[k] = a.pp.get(k).copied().unwrap_or(slot.pp);
+            }
+            // the held item: what it holds at the end; an item taken by a foe's move (Knock Off,
+            // Thief) comes back after the battle in Gen 5, a used-up one doesn't
+            let item = match a.item {
+                Some(item) => item,
+                None if self.items_used.contains(&mon.ident) => 0,
+                None => a.item_at_start.unwrap_or(start.item),
+            };
+            // the EXP the game got (the level cap's way), battler's without rewards
+            let exp = rewards.and_then(|r| r.mon(mon.ident)).map_or(a.experience, |e| e.exp);
+            mons.push(EndMon {
+                id: mon.ident as u8,
+                flags: MON_HP | MON_EXP | MON_PP | MON_ITEM | MON_FORM,
+                hp: a.hp,
+                exp,
+                item,
+                pp,
+                form: start.form,
+            });
+        }
+        let (mut flags, mut caught_pos) = (END_COPY_CLIENTS, 6);
+        let mut end_rewards = Vec::new();
+        let mut notes = Vec::new();
+        if let Some(r) = rewards {
+            flags |= END_REWARDS;
+            for e in &r.mons {
+                let evs = e.evs.map(|v| v.min(255) as u8);
+                end_rewards.push(EndReward {
+                    id: e.ident as u8,
+                    flags: REWARD_EVS | REWARD_BANK,
+                    evs,
+                    banked: e.banked,
+                });
+                if e.banked > 0 {
+                    notes.push(format!(
+                        "Pokémon {}: {} EXP banked past the level cap {}",
+                        e.ident, e.banked, r.cap
+                    ));
+                }
+            }
+            if r.money_doubled() {
+                flags |= END_MONEY_DOUBLE;
+                notes
+                    .push("an Amulet Coin / Luck Incense took the field: the prize money doubles".to_owned());
+            }
+        }
+        self.log.extend(notes);
+        if let Some(c) = self.caught.filter(|_| result == RESULT_CAUGHT) {
+            // the game builds the caught Pokémon from the server's copy of the foe's (the
+            // clients' copied over it: status, PP), with the engine's HP
+            mons.push(self.caught_mon(c)?);
+            flags |= END_CAUGHT;
+            caught_pos = c.member;
+        }
+        let words = ["lost", "won", "a draw", "fled", "the foe fled", "caught"];
+        self.log.push(format!("the end: {} (result {result})", words.get(result as usize).unwrap_or(&"?")));
+        self.outbox.push_back((
+            Request::End { result, flags, caught_pos, mons, rewards: end_rewards },
+            Purpose::End,
+        ));
+        Ok(())
+    }
+}
+
+/// Frames the host waits for the clients' Pokémon after a level-up's move screens.
+const LEARN_FRAMES: u32 = 3;
+
+impl Host<'_> {
+    /// The end values of a caught Pokémon: its HP as the engine leaves it.
+    fn caught_mon(&mut self, c: Caught) -> Result<EndMon> {
+        let tr = self.tr.as_ref().context("no translator")?;
+        let player = tr.players.get(c.player).context("no such player")?;
+        let (ident, tracked) = (player.ident.clone(), player.mons.get(c.mon).map_or(0, |m| m.hp));
+        let names = &self.data.names;
+        let after = self.battle.as_mut().context("no battle")?.party_after(&ident, names).unwrap_or_default();
+        let a = after.iter().find(|a| a.slot == c.mon);
+        let hp = a.map_or(tracked as u16, |a| a.hp);
+        if !self.set_mons.contains(&c.ident) {
+            return Ok(EndMon { id: c.ident as u8, flags: MON_HP, hp, ..Default::default() });
+        }
+        // a dungeon's patch Pokémon with a hand set: its moves (in the party data since the
+        // first wait) into the server's BattleMon, the engine's PP, and the item it ends with
+        let mut pp = [0u8; 4];
+        for (k, v) in a.map(|a| a.pp.as_slice()).unwrap_or_default().iter().take(4).enumerate() {
+            pp[k] = *v;
+        }
+        let item = a.and_then(|a| a.item).unwrap_or(0);
+        self.log.push(format!(
+            "caught {}: its hand set kept (moves from its party data, PP {pp:?}, item {item})",
+            c.ident
+        ));
+        Ok(EndMon {
+            id: c.ident as u8,
+            flags: MON_HP | MON_PP | MON_ITEM | MON_MOVES,
+            hp,
+            item,
+            pp,
+            ..Default::default()
+        })
+    }
+}
+
+/// One Pokémon read from a client: the plain numbers (for the engine) and the translator's view.
+#[derive(Clone)]
+struct Read {
+    party: PartyMon,
+    mon: Mon,
+    /// The Pokémon's PID (its party data's first word; `None` when that couldn't be read).
+    pid: Option<u32>,
+    /// The party data's first 8 bytes as they came (PID, flags, checksum: a note when it can't
+    /// be read).
+    raw_head: Vec<u8>,
+}
+
+/// The engine's team slot of a player's Pokémon number `local` (`map` empty: the same).
+fn team_slot(map: &[usize], local: usize) -> usize {
+    map.get(local).copied().unwrap_or(local)
+}
+
+/// An answer's actions: 4 bytes (u32) each.
+fn actions(data: &[u8]) -> Vec<u32> {
+    data.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+/// The places (0-based) a switch request names.
+fn needs_switch(request: &Value) -> Vec<u32> {
+    request
+        .get("needs_switch")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_u64).map(|v| v as u32).collect())
+        .unwrap_or_default()
+}
+
+/// Who stands at a battle position: (player index, place 0-based).
+fn at_position(tr: &Translator, pos: u32) -> Option<(usize, usize)> {
+    tr.players
+        .iter()
+        .enumerate()
+        .find_map(|(pi, p)| p.positions.iter().position(|&q| q == pos).map(|k| (pi, k)))
+}
+
+/// Tests only: a forced affix set for party slot `k` from the environment variable `var`
+/// ("gifted:dialga,cresselia"; sets split by '|' per slot, the last one for the rest; "none" =
+/// plain; "@<file>" = read the value from that file now). `None` = the variable isn't set (or
+/// its set doesn't parse).
+fn forced_test_set(var: &str, k: usize, names: &Names) -> Option<duo_engine::affixes::Affixes> {
+    use duo_engine::affixes;
+    // the player build has no test switches (a forced Legendary set would be a cheat)
+    if cfg!(feature = "release") {
+        return None;
+    }
+    let v = std::env::var(var).ok()?;
+    let v = match v.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path).ok()?.trim().to_owned(),
+        None => v,
+    };
+    let sets: Vec<&str> = v.split('|').collect();
+    let one = sets.get(k).or(sets.last())?.trim();
+    if one == "none" {
+        return Some(affixes::Affixes::default());
+    }
+    let (rarity, keys) = one.split_once(':')?;
+    let keys: Vec<String> = keys.split(',').map(str::to_owned).collect();
+    affixes::from_keys(rarity, &keys, names).ok()
+}

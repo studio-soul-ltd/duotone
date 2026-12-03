@@ -1,0 +1,410 @@
+{
+ "_doc": [
+  "Duotone's types (docs/OWN_CODE.md part A2), in the game's order: a type's number is its place in",
+  "this list (Normal 0 ... Dark 16, Fairy 17). NEVER reorder or remove: Pokemon and moves store the number.",
+  "Add new types at the end.",
+  "super_effective / not_very_effective / no_effect: what this type's moves do to each defending",
+  "type (x2 / x0.5 / x0; anything not listed is x1). Current chart (Gen 6 onwards).",
+  "icon_palette: which palette row the type's icon uses (the move / summary screens' type icons).",
+  "tools/types_data.py reads this; codebuild turns it into types_data.h for src/code/species.",
+  "battle_graphic: the type's entry in the move-type graphics archive a/0/1/1 (battle overlay 168 table;",
+  "  Fairy's 572 is the graphic White 2 Upgrade's data added there).",
+  "hall_of_fame: the type's two values for the Hall of Fame screen (overlay 265: an effect and a second",
+  "  value, both from archive 213). Fairy borrows Normal's until it gets its own graphics.",
+  "icon_colors / battle_color (types after the game's 17 only): tools/types_graphics.py makes their",
+  "  graphics at build time from the game's own: the icon spells the name with letters cut from the",
+  "  game's type icons in a box of these colours (fill, border; palette_slots = the two free colours",
+  "  of icon_palette's row they take), and the battle move graphic is Normal's palette tinted to",
+  "  battle_color."
+ ],
+ "types": [
+  {
+   "name": "Normal",
+   "icon_palette": 0,
+   "super_effective": [],
+   "not_very_effective": [
+    "Rock",
+    "Steel"
+   ],
+   "no_effect": [
+    "Ghost"
+   ],
+   "battle_graphic": 464,
+   "hall_of_fame": [
+    45,
+    3
+   ]
+  },
+  {
+   "name": "Fighting",
+   "icon_palette": 0,
+   "super_effective": [
+    "Normal",
+    "Rock",
+    "Steel",
+    "Ice",
+    "Dark"
+   ],
+   "not_very_effective": [
+    "Flying",
+    "Poison",
+    "Bug",
+    "Psychic",
+    "Fairy"
+   ],
+   "no_effect": [
+    "Ghost"
+   ],
+   "battle_graphic": 470,
+   "hall_of_fame": [
+    38,
+    9
+   ]
+  },
+  {
+   "name": "Flying",
+   "icon_palette": 1,
+   "super_effective": [
+    "Fighting",
+    "Bug",
+    "Grass"
+   ],
+   "not_very_effective": [
+    "Rock",
+    "Steel",
+    "Electric"
+   ],
+   "no_effect": [],
+   "battle_graphic": 473,
+   "hall_of_fame": [
+    40,
+    11
+   ]
+  },
+  {
+   "name": "Poison",
+   "icon_palette": 1,
+   "super_effective": [
+    "Grass",
+    "Fairy"
+   ],
+   "not_very_effective": [
+    "Poison",
+    "Ground",
+    "Rock",
+    "Ghost"
+   ],
+   "no_effect": [
+    "Steel"
+   ],
+   "battle_graphic": 471,
+   "hall_of_fame": [
+    46,
+    16
+   ]
+  },
+  {
+   "name": "Ground",
+   "icon_palette": 0,
+   "super_effective": [
+    "Poison",
+    "Rock",
+    "Steel",
+    "Fire",
+    "Electric"
+   ],
+   "not_very_effective": [
+    "Bug",
+    "Grass"
+   ],
+   "no_effect": [
+    "Flying"
+   ],
+   "battle_graphic": 472,
+   "hall_of_fame": [
+    43,
+    14
+   ]
+  },
+  {
+   "name": "Rock",
+   "icon_palette": 0,
+   "super_effective": [
+    "Flying",
+    "Bug",
+    "Fire",
+    "Ice"
+   ],
+   "not_very_effective": [
+    "Fighting",
+    "Ground",
+    "Steel"
+   ],
+   "no_effect": [],
+   "battle_graphic": 476,
+   "hall_of_fame": [
+    48,
+    18
+   ]
+  },
+  {
+   "name": "Bug",
+   "icon_palette": 2,
+   "super_effective": [
+    "Grass",
+    "Psychic",
+    "Dark"
+   ],
+   "not_very_effective": [
+    "Fighting",
+    "Flying",
+    "Poison",
+    "Ghost",
+    "Steel",
+    "Fire",
+    "Fairy"
+   ],
+   "no_effect": [],
+   "battle_graphic": 475,
+   "hall_of_fame": [
+    34,
+    5
+   ]
+  },
+  {
+   "name": "Ghost",
+   "icon_palette": 1,
+   "super_effective": [
+    "Ghost",
+    "Psychic"
+   ],
+   "not_very_effective": [
+    "Dark"
+   ],
+   "no_effect": [
+    "Normal"
+   ],
+   "battle_graphic": 477,
+   "hall_of_fame": [
+    41,
+    12
+   ]
+  },
+  {
+   "name": "Steel",
+   "icon_palette": 0,
+   "super_effective": [
+    "Rock",
+    "Ice",
+    "Fairy"
+   ],
+   "not_very_effective": [
+    "Steel",
+    "Fire",
+    "Water",
+    "Electric"
+   ],
+   "no_effect": [],
+   "battle_graphic": 479,
+   "hall_of_fame": [
+    49,
+    19
+   ]
+  },
+  {
+   "name": "Fire",
+   "icon_palette": 0,
+   "super_effective": [
+    "Bug",
+    "Steel",
+    "Grass",
+    "Ice"
+   ],
+   "not_very_effective": [
+    "Rock",
+    "Fire",
+    "Water",
+    "Dragon"
+   ],
+   "no_effect": [],
+   "battle_graphic": 465,
+   "hall_of_fame": [
+    39,
+    10
+   ]
+  },
+  {
+   "name": "Water",
+   "icon_palette": 1,
+   "super_effective": [
+    "Ground",
+    "Rock",
+    "Fire"
+   ],
+   "not_very_effective": [
+    "Water",
+    "Grass",
+    "Dragon"
+   ],
+   "no_effect": [],
+   "battle_graphic": 466,
+   "hall_of_fame": [
+    50,
+    20
+   ]
+  },
+  {
+   "name": "Grass",
+   "icon_palette": 2,
+   "super_effective": [
+    "Ground",
+    "Rock",
+    "Water"
+   ],
+   "not_very_effective": [
+    "Flying",
+    "Poison",
+    "Bug",
+    "Steel",
+    "Fire",
+    "Grass",
+    "Dragon"
+   ],
+   "no_effect": [],
+   "battle_graphic": 468,
+   "hall_of_fame": [
+    42,
+    13
+   ]
+  },
+  {
+   "name": "Electric",
+   "icon_palette": 0,
+   "super_effective": [
+    "Flying",
+    "Water"
+   ],
+   "not_very_effective": [
+    "Grass",
+    "Electric",
+    "Dragon"
+   ],
+   "no_effect": [
+    "Ground"
+   ],
+   "battle_graphic": 467,
+   "hall_of_fame": [
+    37,
+    8
+   ]
+  },
+  {
+   "name": "Psychic",
+   "icon_palette": 1,
+   "super_effective": [
+    "Fighting",
+    "Poison"
+   ],
+   "not_very_effective": [
+    "Steel",
+    "Psychic"
+   ],
+   "no_effect": [
+    "Dark"
+   ],
+   "battle_graphic": 469,
+   "hall_of_fame": [
+    47,
+    17
+   ]
+  },
+  {
+   "name": "Ice",
+   "icon_palette": 1,
+   "super_effective": [
+    "Flying",
+    "Ground",
+    "Grass",
+    "Dragon"
+   ],
+   "not_very_effective": [
+    "Steel",
+    "Fire",
+    "Water",
+    "Ice"
+   ],
+   "no_effect": [],
+   "battle_graphic": 478,
+   "hall_of_fame": [
+    44,
+    15
+   ]
+  },
+  {
+   "name": "Dragon",
+   "icon_palette": 2,
+   "super_effective": [
+    "Dragon"
+   ],
+   "not_very_effective": [
+    "Steel"
+   ],
+   "no_effect": [
+    "Fairy"
+   ],
+   "battle_graphic": 474,
+   "hall_of_fame": [
+    36,
+    7
+   ]
+  },
+  {
+   "name": "Dark",
+   "icon_palette": 0,
+   "super_effective": [
+    "Ghost",
+    "Psychic"
+   ],
+   "not_very_effective": [
+    "Fighting",
+    "Dark",
+    "Fairy"
+   ],
+   "no_effect": [],
+   "battle_graphic": 480,
+   "hall_of_fame": [
+    35,
+    6
+   ]
+  },
+  {
+   "name": "Fairy",
+   "icon_palette": 2,
+   "super_effective": [
+    "Fighting",
+    "Dragon",
+    "Dark"
+   ],
+   "not_very_effective": [
+    "Poison",
+    "Steel",
+    "Fire"
+   ],
+   "no_effect": [],
+   "battle_graphic": 572,
+   "hall_of_fame": [
+    45,
+    3
+   ],
+   "icon_colors": {
+    "fill": "#EE99AC",
+    "border": "#A0586A",
+    "palette_slots": [
+     8,
+     9
+    ]
+   },
+   "battle_color": "#F0A0C8"
+  }
+ ]
+}

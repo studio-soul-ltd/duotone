@@ -1,0 +1,2612 @@
+{
+ "_doc": [
+  "Stand-in animations: a Gen 5 move's animation (1-559) for each move the game can't",
+  "animate. Written by tools/engine/move_stand_ins.py (never edit by hand: change HAND",
+  "there and rerun). by_number = our moves 560-621; by_name = battler's moves with no",
+  "game number (battler id), which only Metronome can call; `number` = the line its name",
+  "and \"used\" text get in the game (src/events/engine_texts.py). Read by the translator",
+  "(engine/host/src/translate.rs, docs/BATTLE_ENGINE.md \"Engine 8\")."
+ ],
+ "last_animated": 559,
+ "by_number": {
+  "560": {
+   "name": "Flying Press",
+   "stand_in": 34,
+   "like": "Body Slam",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "561": {
+   "name": "Mat Block",
+   "stand_in": 182,
+   "like": "Protect",
+   "why": "by hand",
+   "occurs": []
+  },
+  "562": {
+   "name": "Belch",
+   "stand_in": 441,
+   "like": "Gunk Shot",
+   "why": "by hand",
+   "occurs": [
+    "egg",
+    "level-up"
+   ]
+  },
+  "563": {
+   "name": "Rototiller",
+   "stand_in": 300,
+   "like": "Mud Sport",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "564": {
+   "name": "Sticky Web",
+   "stand_in": 81,
+   "like": "String Shot",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "565": {
+   "name": "Fell Stinger",
+   "stand_in": 40,
+   "like": "Poison Sting",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "566": {
+   "name": "Phantom Force",
+   "stand_in": 467,
+   "like": "Shadow Force",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "567": {
+   "name": "Trick-or-Treat",
+   "stand_in": 174,
+   "like": "Curse",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "568": {
+   "name": "Noble Roar",
+   "stand_in": 46,
+   "like": "Roar",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "569": {
+   "name": "Ion Deluge",
+   "stand_in": 268,
+   "like": "Charge",
+   "why": "by hand",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "570": {
+   "name": "Parabolic Charge",
+   "stand_in": 435,
+   "like": "Discharge",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "571": {
+   "name": "Forest's Curse",
+   "stand_in": 275,
+   "like": "Ingrain",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "572": {
+   "name": "Petal Blizzard",
+   "stand_in": 80,
+   "like": "Petal Dance",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "573": {
+   "name": "Freeze-Dry",
+   "stand_in": 58,
+   "like": "Ice Beam",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "574": {
+   "name": "Disarming Voice",
+   "stand_in": 304,
+   "like": "Hyper Voice",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "575": {
+   "name": "Parting Shot",
+   "stand_in": 46,
+   "like": "Roar",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "576": {
+   "name": "Topsy-Turvy",
+   "stand_in": 244,
+   "like": "Psych Up",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "577": {
+   "name": "Draining Kiss",
+   "stand_in": 186,
+   "like": "Sweet Kiss",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up",
+    "trainer"
+   ]
+  },
+  "578": {
+   "name": "Crafty Shield",
+   "stand_in": 469,
+   "like": "Wide Guard",
+   "why": "by hand",
+   "occurs": [
+    "egg",
+    "level-up"
+   ]
+  },
+  "579": {
+   "name": "Flower Shield",
+   "stand_in": 312,
+   "like": "Aromatherapy",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "580": {
+   "name": "Grassy Terrain",
+   "stand_in": 275,
+   "like": "Ingrain",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "581": {
+   "name": "Misty Terrain",
+   "stand_in": 54,
+   "like": "Mist",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "582": {
+   "name": "Electrify",
+   "stand_in": 268,
+   "like": "Charge",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "583": {
+   "name": "Play Rough",
+   "stand_in": 38,
+   "like": "Double-Edge",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "584": {
+   "name": "Fairy Wind",
+   "stand_in": 16,
+   "like": "Gust",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "585": {
+   "name": "Moonblast",
+   "stand_in": 129,
+   "like": "Swift",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "586": {
+   "name": "Boomburst",
+   "stand_in": 304,
+   "like": "Hyper Voice",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "587": {
+   "name": "Fairy Lock",
+   "stand_in": 212,
+   "like": "Mean Look",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "588": {
+   "name": "King's Shield",
+   "stand_in": 182,
+   "like": "Protect",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "589": {
+   "name": "Play Nice",
+   "stand_in": 204,
+   "like": "Charm",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "590": {
+   "name": "Confide",
+   "stand_in": 213,
+   "like": "Attract",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "591": {
+   "name": "Diamond Storm",
+   "stand_in": 157,
+   "like": "Rock Slide",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "592": {
+   "name": "Steam Eruption",
+   "stand_in": 503,
+   "like": "Scald",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "593": {
+   "name": "Hyperspace Hole",
+   "stand_in": 425,
+   "like": "Shadow Sneak",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "594": {
+   "name": "Water Shuriken",
+   "stand_in": 352,
+   "like": "Water Pulse",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "595": {
+   "name": "Mystical Fire",
+   "stand_in": 52,
+   "like": "Ember",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "596": {
+   "name": "Spiky Shield",
+   "stand_in": 197,
+   "like": "Detect",
+   "why": "by hand",
+   "occurs": [
+    "egg",
+    "level-up"
+   ]
+  },
+  "597": {
+   "name": "Aromatic Mist",
+   "stand_in": 230,
+   "like": "Sweet Scent",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "598": {
+   "name": "Eerie Impulse",
+   "stand_in": 48,
+   "like": "Supersonic",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "599": {
+   "name": "Venom Drench",
+   "stand_in": 151,
+   "like": "Acid Armor",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "600": {
+   "name": "Powder",
+   "stand_in": 77,
+   "like": "Poison Powder",
+   "why": "by hand",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "601": {
+   "name": "Geomancy",
+   "stand_in": 322,
+   "like": "Cosmic Power",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "602": {
+   "name": "Magnetic Flux",
+   "stand_in": 393,
+   "like": "Magnet Rise",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "603": {
+   "name": "Happy Hour",
+   "stand_in": 6,
+   "like": "Pay Day",
+   "why": "by hand",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "604": {
+   "name": "Electric Terrain",
+   "stand_in": 268,
+   "like": "Charge",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "605": {
+   "name": "Dazzling Gleam",
+   "stand_in": 408,
+   "like": "Power Gem",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "606": {
+   "name": "Celebrate",
+   "stand_in": 150,
+   "like": "Splash",
+   "why": "by hand",
+   "occurs": []
+  },
+  "607": {
+   "name": "Hold Hands",
+   "stand_in": 270,
+   "like": "Helping Hand",
+   "why": "by hand",
+   "occurs": []
+  },
+  "608": {
+   "name": "Baby-Doll Eyes",
+   "stand_in": 204,
+   "like": "Charm",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "609": {
+   "name": "Nuzzle",
+   "stand_in": 209,
+   "like": "Spark",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "610": {
+   "name": "Hold Back",
+   "stand_in": 206,
+   "like": "False Swipe",
+   "why": "by hand",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "611": {
+   "name": "Infestation",
+   "stand_in": 450,
+   "like": "Bug Bite",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg",
+    "level-up"
+   ]
+  },
+  "612": {
+   "name": "Power-Up Punch",
+   "stand_in": 183,
+   "like": "Mach Punch",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "egg"
+   ]
+  },
+  "613": {
+   "name": "Oblivion Wing",
+   "stand_in": 413,
+   "like": "Brave Bird",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "614": {
+   "name": "Thousand Arrows",
+   "stand_in": 89,
+   "like": "Earthquake",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "615": {
+   "name": "Thousand Waves",
+   "stand_in": 89,
+   "like": "Earthquake",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "616": {
+   "name": "Land's Wrath",
+   "stand_in": 89,
+   "like": "Earthquake",
+   "why": "by hand",
+   "occurs": [
+    "Metronome",
+    "level-up"
+   ]
+  },
+  "617": {
+   "name": "Light of Ruin",
+   "stand_in": 63,
+   "like": "Hyper Beam",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "618": {
+   "name": "Origin Pulse",
+   "stand_in": 323,
+   "like": "Water Spout",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "619": {
+   "name": "Precipice Blades",
+   "stand_in": 444,
+   "like": "Stone Edge",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "620": {
+   "name": "Dragon Ascent",
+   "stand_in": 413,
+   "like": "Brave Bird",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  },
+  "621": {
+   "name": "Hyperspace Fury",
+   "stand_in": 400,
+   "like": "Night Slash",
+   "why": "by hand",
+   "occurs": [
+    "level-up"
+   ]
+  }
+ },
+ "by_name": {
+  "accelerock": {
+   "number": 622,
+   "name": "Accelerock",
+   "stand_in": 88,
+   "like": "Rock Throw",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "alluringvoice": {
+   "number": 623,
+   "name": "Alluring Voice",
+   "stand_in": 173,
+   "like": "Snore",
+   "why": "Normal for Fairy, one, sound",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "anchorshot": {
+   "number": 624,
+   "name": "Anchor Shot",
+   "stand_in": 442,
+   "like": "Iron Head",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "appleacid": {
+   "name": "Apple Acid",
+   "stand_in": 536,
+   "like": "Leaf Tornado",
+   "why": "type, one",
+   "occurs": []
+  },
+  "aquacutter": {
+   "number": 625,
+   "name": "Aqua Cutter",
+   "stand_in": 534,
+   "like": "Razor Shell",
+   "why": "type, one, slicing",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "aquastep": {
+   "number": 626,
+   "name": "Aqua Step",
+   "stand_in": 127,
+   "like": "Waterfall",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "armorcannon": {
+   "name": "Armor Cannon",
+   "stand_in": 126,
+   "like": "Fire Blast",
+   "why": "type, one",
+   "occurs": []
+  },
+  "astralbarrage": {
+   "name": "Astral Barrage",
+   "stand_in": 506,
+   "like": "Hex",
+   "why": "type",
+   "occurs": []
+  },
+  "aurawheel": {
+   "name": "Aura Wheel",
+   "stand_in": 550,
+   "like": "Bolt Strike",
+   "why": "type, one",
+   "occurs": []
+  },
+  "auroraveil": {
+   "number": 627,
+   "name": "Aurora Veil",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "axekick": {
+   "number": 628,
+   "name": "Axe Kick",
+   "stand_in": 276,
+   "like": "Superpower",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "baddybad": {
+   "name": "Baddy Bad",
+   "stand_in": 539,
+   "like": "Night Daze",
+   "why": "type, one",
+   "occurs": []
+  },
+  "banefulbunker": {
+   "name": "Baneful Bunker",
+   "stand_in": 182,
+   "like": "Protect",
+   "why": "by hand",
+   "occurs": []
+  },
+  "barbbarrage": {
+   "number": 629,
+   "name": "Barb Barrage",
+   "stand_in": 40,
+   "like": "Poison Sting",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "beakblast": {
+   "name": "Beak Blast",
+   "stand_in": 65,
+   "like": "Drill Peck",
+   "why": "type, one",
+   "occurs": []
+  },
+  "behemothbash": {
+   "name": "Behemoth Bash",
+   "stand_in": 231,
+   "like": "Iron Tail",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "behemothblade": {
+   "name": "Behemoth Blade",
+   "stand_in": 231,
+   "like": "Iron Tail",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "bitterblade": {
+   "number": 630,
+   "name": "Bitter Blade",
+   "stand_in": 299,
+   "like": "Blaze Kick",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "bittermalice": {
+   "number": 631,
+   "name": "Bitter Malice",
+   "stand_in": 506,
+   "like": "Hex",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "blazingtorque": {
+   "name": "Blazing Torque",
+   "stand_in": 221,
+   "like": "Sacred Fire",
+   "why": "type, one",
+   "occurs": []
+  },
+  "bleakwindstorm": {
+   "number": 632,
+   "name": "Bleakwind Storm",
+   "stand_in": 314,
+   "like": "Air Cutter",
+   "why": "type, spread, wind",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "bloodmoon": {
+   "number": 633,
+   "name": "Blood Moon",
+   "stand_in": 161,
+   "like": "Tri Attack",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "bodypress": {
+   "name": "Body Press",
+   "stand_in": 280,
+   "like": "Brick Break",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "boltbeak": {
+   "number": 634,
+   "name": "Bolt Beak",
+   "stand_in": 209,
+   "like": "Spark",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "bouncybubble": {
+   "name": "Bouncy Bubble",
+   "stand_in": 61,
+   "like": "Bubble Beam",
+   "why": "type, one",
+   "occurs": []
+  },
+  "branchpoke": {
+   "name": "Branch Poke",
+   "stand_in": 22,
+   "like": "Vine Whip",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "breakingswipe": {
+   "name": "Breaking Swipe",
+   "stand_in": 525,
+   "like": "Dragon Tail",
+   "why": "type, contact",
+   "occurs": []
+  },
+  "brutalswing": {
+   "number": 635,
+   "name": "Brutal Swing",
+   "stand_in": 185,
+   "like": "Feint Attack",
+   "why": "type, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "burningbulwark": {
+   "number": 636,
+   "name": "Burning Bulwark",
+   "stand_in": 182,
+   "like": "Protect",
+   "why": "by hand",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "burningjealousy": {
+   "number": 637,
+   "name": "Burning Jealousy",
+   "stand_in": 436,
+   "like": "Lava Plume",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "burnup": {
+   "number": 638,
+   "name": "Burn Up",
+   "stand_in": 315,
+   "like": "Overheat",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "buzzybuzz": {
+   "name": "Buzzy Buzz",
+   "stand_in": 351,
+   "like": "Shock Wave",
+   "why": "type, one",
+   "occurs": []
+  },
+  "ceaselessedge": {
+   "number": 639,
+   "name": "Ceaseless Edge",
+   "stand_in": 400,
+   "like": "Night Slash",
+   "why": "type, one, contact, slicing",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "chillingwater": {
+   "name": "Chilling Water",
+   "stand_in": 55,
+   "like": "Water Gun",
+   "why": "type, one",
+   "occurs": []
+  },
+  "chillyreception": {
+   "name": "Chilly Reception",
+   "stand_in": 28,
+   "like": "Sand Attack",
+   "why": "closest",
+   "occurs": []
+  },
+  "chloroblast": {
+   "number": 640,
+   "name": "Chloroblast",
+   "stand_in": 437,
+   "like": "Leaf Storm",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "clangingscales": {
+   "number": 641,
+   "name": "Clanging Scales",
+   "stand_in": 239,
+   "like": "Twister",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "clangoroussoul": {
+   "name": "Clangorous Soul",
+   "stand_in": 349,
+   "like": "Dragon Dance",
+   "why": "type, self, dance",
+   "occurs": []
+  },
+  "coaching": {
+   "number": 642,
+   "name": "Coaching",
+   "stand_in": 339,
+   "like": "Bulk Up",
+   "why": "type",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "collisioncourse": {
+   "name": "Collision Course",
+   "stand_in": 26,
+   "like": "Jump Kick",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "combattorque": {
+   "name": "Combat Torque",
+   "stand_in": 26,
+   "like": "Jump Kick",
+   "why": "type, one",
+   "occurs": []
+  },
+  "comeuppance": {
+   "name": "Comeuppance",
+   "stand_in": 386,
+   "like": "Punishment",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "coreenforcer": {
+   "number": 643,
+   "name": "Core Enforcer",
+   "stand_in": 239,
+   "like": "Twister",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "corrosivegas": {
+   "number": 644,
+   "name": "Corrosive Gas",
+   "stand_in": 139,
+   "like": "Poison Gas",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "courtchange": {
+   "number": 645,
+   "name": "Court Change",
+   "stand_in": 39,
+   "like": "Tail Whip",
+   "why": "type",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "darkestlariat": {
+   "number": 646,
+   "name": "Darkest Lariat",
+   "stand_in": 492,
+   "like": "Foul Play",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "decorate": {
+   "name": "Decorate",
+   "stand_in": 186,
+   "like": "Sweet Kiss",
+   "why": "type, one",
+   "occurs": []
+  },
+  "direclaw": {
+   "number": 647,
+   "name": "Dire Claw",
+   "stand_in": 398,
+   "like": "Poison Jab",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "doodle": {
+   "name": "Doodle",
+   "stand_in": 108,
+   "like": "Smokescreen",
+   "why": "type, one",
+   "occurs": []
+  },
+  "doubleironbash": {
+   "name": "Double Iron Bash",
+   "stand_in": 418,
+   "like": "Bullet Punch",
+   "why": "type, one, contact, punch",
+   "occurs": []
+  },
+  "doubleshock": {
+   "name": "Double Shock",
+   "stand_in": 550,
+   "like": "Bolt Strike",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "dragoncheer": {
+   "number": 648,
+   "name": "Dragon Cheer",
+   "stand_in": 349,
+   "like": "Dragon Dance",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "dragondarts": {
+   "number": 649,
+   "name": "Dragon Darts",
+   "stand_in": 530,
+   "like": "Dual Chop",
+   "why": "type, one, multi",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "dragonenergy": {
+   "name": "Dragon Energy",
+   "stand_in": 239,
+   "like": "Twister",
+   "why": "type, spread",
+   "occurs": []
+  },
+  "dragonhammer": {
+   "number": 650,
+   "name": "Dragon Hammer",
+   "stand_in": 337,
+   "like": "Dragon Claw",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "drumbeating": {
+   "name": "Drum Beating",
+   "stand_in": 402,
+   "like": "Seed Bomb",
+   "why": "type, one",
+   "occurs": []
+  },
+  "dualwingbeat": {
+   "number": 651,
+   "name": "Dual Wingbeat",
+   "stand_in": 64,
+   "like": "Peck",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "dynamaxcannon": {
+   "name": "Dynamax Cannon",
+   "stand_in": 434,
+   "like": "Draco Meteor",
+   "why": "type, one",
+   "occurs": []
+  },
+  "eeriespell": {
+   "number": 652,
+   "name": "Eerie Spell",
+   "stand_in": 326,
+   "like": "Extrasensory",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "electrodrift": {
+   "name": "Electro Drift",
+   "stand_in": 85,
+   "like": "Thunderbolt",
+   "why": "type, one",
+   "occurs": []
+  },
+  "electroshot": {
+   "number": 653,
+   "name": "Electro Shot",
+   "stand_in": 87,
+   "like": "Thunder",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "esperwing": {
+   "number": 654,
+   "name": "Esper Wing",
+   "stand_in": 326,
+   "like": "Extrasensory",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "eternabeam": {
+   "name": "Eternabeam",
+   "stand_in": 434,
+   "like": "Draco Meteor",
+   "why": "type, one",
+   "occurs": []
+  },
+  "expandingforce": {
+   "number": 655,
+   "name": "Expanding Force",
+   "stand_in": 326,
+   "like": "Extrasensory",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "falsesurrender": {
+   "name": "False Surrender",
+   "stand_in": 389,
+   "like": "Sucker Punch",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "ficklebeam": {
+   "number": 656,
+   "name": "Fickle Beam",
+   "stand_in": 225,
+   "like": "Dragon Breath",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "fierywrath": {
+   "name": "Fiery Wrath",
+   "stand_in": 555,
+   "like": "Snarl",
+   "why": "type, spread",
+   "occurs": []
+  },
+  "filletaway": {
+   "name": "Fillet Away",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": []
+  },
+  "firelash": {
+   "number": 657,
+   "name": "Fire Lash",
+   "stand_in": 299,
+   "like": "Blaze Kick",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "firstimpression": {
+   "number": 658,
+   "name": "First Impression",
+   "stand_in": 369,
+   "like": "U-turn",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "fishiousrend": {
+   "number": 659,
+   "name": "Fishious Rend",
+   "stand_in": 127,
+   "like": "Waterfall",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "fleurcannon": {
+   "name": "Fleur Cannon",
+   "stand_in": 63,
+   "like": "Hyper Beam",
+   "why": "by hand",
+   "occurs": []
+  },
+  "flipturn": {
+   "number": 660,
+   "name": "Flip Turn",
+   "stand_in": 127,
+   "like": "Waterfall",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "floatyfall": {
+   "name": "Floaty Fall",
+   "stand_in": 65,
+   "like": "Drill Peck",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "floralhealing": {
+   "number": 661,
+   "name": "Floral Healing",
+   "stand_in": 186,
+   "like": "Sweet Kiss",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "flowertrick": {
+   "number": 662,
+   "name": "Flower Trick",
+   "stand_in": 402,
+   "like": "Seed Bomb",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "freezingglare": {
+   "name": "Freezing Glare",
+   "stand_in": 94,
+   "like": "Psychic",
+   "why": "type, one",
+   "occurs": []
+  },
+  "freezyfrost": {
+   "name": "Freezy Frost",
+   "stand_in": 58,
+   "like": "Ice Beam",
+   "why": "type, one",
+   "occurs": []
+  },
+  "gearup": {
+   "number": 663,
+   "name": "Gear Up",
+   "stand_in": 334,
+   "like": "Iron Defense",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "gigatonhammer": {
+   "number": 664,
+   "name": "Gigaton Hammer",
+   "stand_in": 231,
+   "like": "Iron Tail",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "glaciallance": {
+   "name": "Glacial Lance",
+   "stand_in": 556,
+   "like": "Icicle Crash",
+   "why": "type",
+   "occurs": []
+  },
+  "glaiverush": {
+   "number": 665,
+   "name": "Glaive Rush",
+   "stand_in": 407,
+   "like": "Dragon Rush",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "glitzyglow": {
+   "name": "Glitzy Glow",
+   "stand_in": 326,
+   "like": "Extrasensory",
+   "why": "type, one",
+   "occurs": []
+  },
+  "grassyglide": {
+   "number": 666,
+   "name": "Grassy Glide",
+   "stand_in": 302,
+   "like": "Needle Arm",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "gravapple": {
+   "name": "Grav Apple",
+   "stand_in": 402,
+   "like": "Seed Bomb",
+   "why": "type, one",
+   "occurs": []
+  },
+  "hardpress": {
+   "number": 667,
+   "name": "Hard Press",
+   "stand_in": 484,
+   "like": "Heavy Slam",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "headlongrush": {
+   "number": 668,
+   "name": "Headlong Rush",
+   "stand_in": 529,
+   "like": "Drill Run",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "highhorsepower": {
+   "number": 669,
+   "name": "High Horsepower",
+   "stand_in": 529,
+   "like": "Drill Run",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "hydrosteam": {
+   "number": 670,
+   "name": "Hydro Steam",
+   "stand_in": 503,
+   "like": "Scald",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "hyperdrill": {
+   "name": "Hyper Drill",
+   "stand_in": 431,
+   "like": "Rock Climb",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "icehammer": {
+   "number": 671,
+   "name": "Ice Hammer",
+   "stand_in": 8,
+   "like": "Ice Punch",
+   "why": "type, one, contact, punch",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "icespinner": {
+   "number": 672,
+   "name": "Ice Spinner",
+   "stand_in": 419,
+   "like": "Avalanche",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "infernalparade": {
+   "number": 673,
+   "name": "Infernal Parade",
+   "stand_in": 466,
+   "like": "Ominous Wind",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "instruct": {
+   "name": "Instruct",
+   "stand_in": 95,
+   "like": "Hypnosis",
+   "why": "type, one",
+   "occurs": []
+  },
+  "ivycudgel": {
+   "number": 674,
+   "name": "Ivy Cudgel",
+   "stand_in": 402,
+   "like": "Seed Bomb",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "jawlock": {
+   "number": 675,
+   "name": "Jaw Lock",
+   "stand_in": 242,
+   "like": "Crunch",
+   "why": "type, one, contact, bite",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "jetpunch": {
+   "name": "Jet Punch",
+   "stand_in": 127,
+   "like": "Waterfall",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "junglehealing": {
+   "name": "Jungle Healing",
+   "stand_in": 235,
+   "like": "Synthesis",
+   "why": "type, self, heal",
+   "occurs": []
+  },
+  "kowtowcleave": {
+   "number": 676,
+   "name": "Kowtow Cleave",
+   "stand_in": 400,
+   "like": "Night Slash",
+   "why": "type, one, contact, slicing",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "laserfocus": {
+   "number": 677,
+   "name": "Laser Focus",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "lashout": {
+   "number": 678,
+   "name": "Lash Out",
+   "stand_in": 389,
+   "like": "Sucker Punch",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "lastrespects": {
+   "number": 679,
+   "name": "Last Respects",
+   "stand_in": 425,
+   "like": "Shadow Sneak",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "leafage": {
+   "number": 680,
+   "name": "Leafage",
+   "stand_in": 22,
+   "like": "Vine Whip",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "lifedew": {
+   "name": "Life Dew",
+   "stand_in": 110,
+   "like": "Withdraw",
+   "why": "type, self",
+   "occurs": []
+  },
+  "liquidation": {
+   "number": 681,
+   "name": "Liquidation",
+   "stand_in": 127,
+   "like": "Waterfall",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "luminacrash": {
+   "number": 682,
+   "name": "Lumina Crash",
+   "stand_in": 326,
+   "like": "Extrasensory",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "lunarblessing": {
+   "number": 683,
+   "name": "Lunar Blessing",
+   "stand_in": 96,
+   "like": "Meditate",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "lunge": {
+   "number": 684,
+   "name": "Lunge",
+   "stand_in": 369,
+   "like": "U-turn",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "magicaltorque": {
+   "name": "Magical Torque",
+   "stand_in": 6,
+   "like": "Pay Day",
+   "why": "Normal for Fairy, one",
+   "occurs": []
+  },
+  "magicpowder": {
+   "number": 685,
+   "name": "Magic Powder",
+   "stand_in": 95,
+   "like": "Hypnosis",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "makeitrain": {
+   "name": "Make It Rain",
+   "stand_in": 430,
+   "like": "Flash Cannon",
+   "why": "type",
+   "occurs": []
+  },
+  "malignantchain": {
+   "number": 686,
+   "name": "Malignant Chain",
+   "stand_in": 124,
+   "like": "Sludge",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "matchagotcha": {
+   "number": 687,
+   "name": "Matcha Gotcha",
+   "stand_in": 202,
+   "like": "Giga Drain",
+   "why": "type, heal, drain",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "meteorassault": {
+   "name": "Meteor Assault",
+   "stand_in": 136,
+   "like": "High Jump Kick",
+   "why": "type, one",
+   "occurs": []
+  },
+  "meteorbeam": {
+   "number": 688,
+   "name": "Meteor Beam",
+   "stand_in": 408,
+   "like": "Power Gem",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "mightycleave": {
+   "number": 689,
+   "name": "Mighty Cleave",
+   "stand_in": 444,
+   "like": "Stone Edge",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "mindblown": {
+   "name": "Mind Blown",
+   "stand_in": 284,
+   "like": "Eruption",
+   "why": "type, spread",
+   "occurs": []
+  },
+  "mistyexplosion": {
+   "number": 690,
+   "name": "Misty Explosion",
+   "stand_in": 129,
+   "like": "Swift",
+   "why": "Normal for Fairy, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "moongeistbeam": {
+   "name": "Moongeist Beam",
+   "stand_in": 506,
+   "like": "Hex",
+   "why": "type, one",
+   "occurs": []
+  },
+  "mortalspin": {
+   "number": 691,
+   "name": "Mortal Spin",
+   "stand_in": 342,
+   "like": "Poison Tail",
+   "why": "type, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "mountaingale": {
+   "number": 692,
+   "name": "Mountain Gale",
+   "stand_in": 556,
+   "like": "Icicle Crash",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "multiattack": {
+   "number": 693,
+   "name": "Multi-Attack",
+   "stand_in": 25,
+   "like": "Mega Kick",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "mysticalpower": {
+   "number": 694,
+   "name": "Mystical Power",
+   "stand_in": 60,
+   "like": "Psybeam",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "naturesmadness": {
+   "name": "Nature's Madness",
+   "stand_in": 376,
+   "like": "Trump Card",
+   "why": "Normal for Fairy, one",
+   "occurs": []
+  },
+  "noretreat": {
+   "number": 695,
+   "name": "No Retreat",
+   "stand_in": 339,
+   "like": "Bulk Up",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "noxioustorque": {
+   "name": "Noxious Torque",
+   "stand_in": 441,
+   "like": "Gunk Shot",
+   "why": "type, one",
+   "occurs": []
+  },
+  "obstruct": {
+   "name": "Obstruct",
+   "stand_in": 182,
+   "like": "Protect",
+   "why": "by hand",
+   "occurs": []
+  },
+  "octolock": {
+   "number": 696,
+   "name": "Octolock",
+   "stand_in": 339,
+   "like": "Bulk Up",
+   "why": "type",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "orderup": {
+   "name": "Order Up",
+   "stand_in": 337,
+   "like": "Dragon Claw",
+   "why": "type, one",
+   "occurs": []
+  },
+  "overdrive": {
+   "name": "Overdrive",
+   "stand_in": 435,
+   "like": "Discharge",
+   "why": "type, spread",
+   "occurs": []
+  },
+  "pass": {
+   "name": "Pass",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": []
+  },
+  "photongeyser": {
+   "name": "Photon Geyser",
+   "stand_in": 540,
+   "like": "Psystrike",
+   "why": "type, one",
+   "occurs": []
+  },
+  "pikapapow": {
+   "name": "Pika Papow",
+   "stand_in": 84,
+   "like": "Thunder Shock",
+   "why": "type, one",
+   "occurs": []
+  },
+  "plasmafists": {
+   "name": "Plasma Fists",
+   "stand_in": 9,
+   "like": "Thunder Punch",
+   "why": "type, one, contact, punch",
+   "occurs": []
+  },
+  "pollenpuff": {
+   "number": 697,
+   "name": "Pollen Puff",
+   "stand_in": 324,
+   "like": "Signal Beam",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "poltergeist": {
+   "number": 698,
+   "name": "Poltergeist",
+   "stand_in": 421,
+   "like": "Shadow Claw",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "populationbomb": {
+   "name": "Population Bomb",
+   "stand_in": 15,
+   "like": "Cut",
+   "why": "type, one, contact, slicing",
+   "occurs": []
+  },
+  "pounce": {
+   "name": "Pounce",
+   "stand_in": 537,
+   "like": "Steamroller",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "powershift": {
+   "name": "Power Shift",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": []
+  },
+  "powertrip": {
+   "number": 699,
+   "name": "Power Trip",
+   "stand_in": 386,
+   "like": "Punishment",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "prismaticlaser": {
+   "number": 700,
+   "name": "Prismatic Laser",
+   "stand_in": 354,
+   "like": "Psycho Boost",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "psyblade": {
+   "number": 701,
+   "name": "Psyblade",
+   "stand_in": 427,
+   "like": "Psycho Cut",
+   "why": "type, one, slicing",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "psychicfangs": {
+   "number": 702,
+   "name": "Psychic Fangs",
+   "stand_in": 428,
+   "like": "Zen Headbutt",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "psychicnoise": {
+   "number": 703,
+   "name": "Psychic Noise",
+   "stand_in": 326,
+   "like": "Extrasensory",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "psychicterrain": {
+   "number": 704,
+   "name": "Psychic Terrain",
+   "stand_in": 356,
+   "like": "Gravity",
+   "why": "by hand",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "psyshieldbash": {
+   "number": 705,
+   "name": "Psyshield Bash",
+   "stand_in": 428,
+   "like": "Zen Headbutt",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "purify": {
+   "number": 706,
+   "name": "Purify",
+   "stand_in": 92,
+   "like": "Toxic",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "pyroball": {
+   "name": "Pyro Ball",
+   "stand_in": 221,
+   "like": "Sacred Fire",
+   "why": "type, one",
+   "occurs": []
+  },
+  "ragefist": {
+   "name": "Rage Fist",
+   "stand_in": 325,
+   "like": "Shadow Punch",
+   "why": "type, one, contact, punch",
+   "occurs": []
+  },
+  "ragingbull": {
+   "name": "Raging Bull",
+   "stand_in": 431,
+   "like": "Rock Climb",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "ragingfury": {
+   "name": "Raging Fury",
+   "stand_in": 221,
+   "like": "Sacred Fire",
+   "why": "type, one",
+   "occurs": []
+  },
+  "recharge": {
+   "name": "Recharge",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": []
+  },
+  "revelationdance": {
+   "number": 707,
+   "name": "Revelation Dance",
+   "stand_in": 161,
+   "like": "Tri Attack",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "revivalblessing": {
+   "name": "Revival Blessing",
+   "stand_in": 105,
+   "like": "Recover",
+   "why": "type, self, heal",
+   "occurs": []
+  },
+  "risingvoltage": {
+   "number": 708,
+   "name": "Rising Voltage",
+   "stand_in": 521,
+   "like": "Volt Switch",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "ruination": {
+   "name": "Ruination",
+   "stand_in": 539,
+   "like": "Night Daze",
+   "why": "type, one",
+   "occurs": []
+  },
+  "saltcure": {
+   "name": "Salt Cure",
+   "stand_in": 88,
+   "like": "Rock Throw",
+   "why": "type, one",
+   "occurs": []
+  },
+  "sandsearstorm": {
+   "number": 709,
+   "name": "Sandsear Storm",
+   "stand_in": 89,
+   "like": "Earthquake",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "sappyseed": {
+   "name": "Sappy Seed",
+   "stand_in": 402,
+   "like": "Seed Bomb",
+   "why": "type, one",
+   "occurs": []
+  },
+  "scaleshot": {
+   "number": 710,
+   "name": "Scale Shot",
+   "stand_in": 530,
+   "like": "Dual Chop",
+   "why": "type, one, multi",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "scorchingsands": {
+   "number": 711,
+   "name": "Scorching Sands",
+   "stand_in": 341,
+   "like": "Mud Shot",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "shadowbone": {
+   "number": 712,
+   "name": "Shadow Bone",
+   "stand_in": 421,
+   "like": "Shadow Claw",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "shedtail": {
+   "name": "Shed Tail",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": []
+  },
+  "shellsidearm": {
+   "number": 713,
+   "name": "Shell Side Arm",
+   "stand_in": 124,
+   "like": "Sludge",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "shelltrap": {
+   "name": "Shell Trap",
+   "stand_in": 284,
+   "like": "Eruption",
+   "why": "type, spread",
+   "occurs": []
+  },
+  "shelter": {
+   "number": 714,
+   "name": "Shelter",
+   "stand_in": 334,
+   "like": "Iron Defense",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "shoreup": {
+   "number": 715,
+   "name": "Shore Up",
+   "stand_in": 28,
+   "like": "Sand Attack",
+   "why": "type",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "silktrap": {
+   "name": "Silk Trap",
+   "stand_in": 182,
+   "like": "Protect",
+   "why": "by hand",
+   "occurs": []
+  },
+  "sizzlyslide": {
+   "name": "Sizzly Slide",
+   "stand_in": 172,
+   "like": "Flame Wheel",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "skittersmack": {
+   "number": 716,
+   "name": "Skitter Smack",
+   "stand_in": 369,
+   "like": "U-turn",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "smartstrike": {
+   "number": 717,
+   "name": "Smart Strike",
+   "stand_in": 211,
+   "like": "Steel Wing",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "snaptrap": {
+   "name": "Snap Trap",
+   "stand_in": 22,
+   "like": "Vine Whip",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "snipeshot": {
+   "number": 718,
+   "name": "Snipe Shot",
+   "stand_in": 503,
+   "like": "Scald",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "snowscape": {
+   "name": "Snowscape",
+   "stand_in": 28,
+   "like": "Sand Attack",
+   "why": "closest",
+   "occurs": []
+  },
+  "solarblade": {
+   "number": 719,
+   "name": "Solar Blade",
+   "stand_in": 348,
+   "like": "Leaf Blade",
+   "why": "type, one, contact, slicing",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "sparklingaria": {
+   "number": 720,
+   "name": "Sparkling Aria",
+   "stand_in": 57,
+   "like": "Surf",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "sparklyswirl": {
+   "name": "Sparkly Swirl",
+   "stand_in": 161,
+   "like": "Tri Attack",
+   "why": "Normal for Fairy, one",
+   "occurs": []
+  },
+  "spectralthief": {
+   "name": "Spectral Thief",
+   "stand_in": 421,
+   "like": "Shadow Claw",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "speedswap": {
+   "number": 721,
+   "name": "Speed Swap",
+   "stand_in": 95,
+   "like": "Hypnosis",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "spicyextract": {
+   "name": "Spicy Extract",
+   "stand_in": 78,
+   "like": "Stun Spore",
+   "why": "type, one",
+   "occurs": []
+  },
+  "spinout": {
+   "number": 722,
+   "name": "Spin Out",
+   "stand_in": 231,
+   "like": "Iron Tail",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "spiritbreak": {
+   "name": "Spirit Break",
+   "stand_in": 38,
+   "like": "Double-Edge",
+   "why": "by hand",
+   "occurs": []
+  },
+  "spiritshackle": {
+   "number": 723,
+   "name": "Spirit Shackle",
+   "stand_in": 421,
+   "like": "Shadow Claw",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "splishysplash": {
+   "name": "Splishy Splash",
+   "stand_in": 57,
+   "like": "Surf",
+   "why": "type, spread",
+   "occurs": []
+  },
+  "spotlight": {
+   "name": "Spotlight",
+   "stand_in": 108,
+   "like": "Smokescreen",
+   "why": "type, one",
+   "occurs": []
+  },
+  "springtidestorm": {
+   "name": "Springtide Storm",
+   "stand_in": 129,
+   "like": "Swift",
+   "why": "Normal for Fairy, spread",
+   "occurs": []
+  },
+  "steelbeam": {
+   "name": "Steel Beam",
+   "stand_in": 430,
+   "like": "Flash Cannon",
+   "why": "type, one",
+   "occurs": []
+  },
+  "steelroller": {
+   "number": 724,
+   "name": "Steel Roller",
+   "stand_in": 231,
+   "like": "Iron Tail",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "stompingtantrum": {
+   "number": 725,
+   "name": "Stomping Tantrum",
+   "stand_in": 529,
+   "like": "Drill Run",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "stoneaxe": {
+   "number": 726,
+   "name": "Stone Axe",
+   "stand_in": 317,
+   "like": "Rock Tomb",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "strangesteam": {
+   "name": "Strange Steam",
+   "stand_in": 123,
+   "like": "Smog",
+   "why": "by hand",
+   "occurs": []
+  },
+  "strengthsap": {
+   "number": 727,
+   "name": "Strength Sap",
+   "stand_in": 78,
+   "like": "Stun Spore",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "stuffcheeks": {
+   "number": 728,
+   "name": "Stuff Cheeks",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "sunsteelstrike": {
+   "name": "Sunsteel Strike",
+   "stand_in": 231,
+   "like": "Iron Tail",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "supercellslam": {
+   "number": 729,
+   "name": "Supercell Slam",
+   "stand_in": 550,
+   "like": "Bolt Strike",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "surgingstrikes": {
+   "name": "Surging Strikes",
+   "stand_in": 128,
+   "like": "Clamp",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "syrupbomb": {
+   "number": 730,
+   "name": "Syrup Bomb",
+   "stand_in": 412,
+   "like": "Energy Ball",
+   "why": "type, one, bullet",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "tachyoncutter": {
+   "number": 731,
+   "name": "Tachyon Cutter",
+   "stand_in": 429,
+   "like": "Mirror Shot",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "takeheart": {
+   "number": 732,
+   "name": "Take Heart",
+   "stand_in": 96,
+   "like": "Meditate",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "tarshot": {
+   "number": 733,
+   "name": "Tar Shot",
+   "stand_in": 397,
+   "like": "Rock Polish",
+   "why": "type",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "tearfullook": {
+   "number": 734,
+   "name": "Tearful Look",
+   "stand_in": 108,
+   "like": "Smokescreen",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "teatime": {
+   "number": 735,
+   "name": "Teatime",
+   "stand_in": 39,
+   "like": "Tail Whip",
+   "why": "type",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "temperflare": {
+   "number": 736,
+   "name": "Temper Flare",
+   "stand_in": 299,
+   "like": "Blaze Kick",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "terablast": {
+   "number": 737,
+   "name": "Tera Blast",
+   "stand_in": 161,
+   "like": "Tri Attack",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "terastarstorm": {
+   "name": "Tera Starstorm",
+   "stand_in": 161,
+   "like": "Tri Attack",
+   "why": "type, one",
+   "occurs": []
+  },
+  "terrainpulse": {
+   "number": 738,
+   "name": "Terrain Pulse",
+   "stand_in": 161,
+   "like": "Tri Attack",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "throatchop": {
+   "number": 739,
+   "name": "Throat Chop",
+   "stand_in": 389,
+   "like": "Sucker Punch",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "thundercage": {
+   "name": "Thunder Cage",
+   "stand_in": 85,
+   "like": "Thunderbolt",
+   "why": "type, one",
+   "occurs": []
+  },
+  "thunderclap": {
+   "number": 740,
+   "name": "Thunderclap",
+   "stand_in": 521,
+   "like": "Volt Switch",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "thunderouskick": {
+   "name": "Thunderous Kick",
+   "stand_in": 26,
+   "like": "Jump Kick",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "tidyup": {
+   "name": "Tidy Up",
+   "stand_in": 74,
+   "like": "Growth",
+   "why": "type, self",
+   "occurs": []
+  },
+  "torchsong": {
+   "number": 741,
+   "name": "Torch Song",
+   "stand_in": 53,
+   "like": "Flamethrower",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "toxicthread": {
+   "number": 742,
+   "name": "Toxic Thread",
+   "stand_in": 92,
+   "like": "Toxic",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "trailblaze": {
+   "name": "Trailblaze",
+   "stand_in": 22,
+   "like": "Vine Whip",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "triplearrows": {
+   "number": 743,
+   "name": "Triple Arrows",
+   "stand_in": 26,
+   "like": "Jump Kick",
+   "why": "type, one",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "tripleaxel": {
+   "number": 744,
+   "name": "Triple Axel",
+   "stand_in": 333,
+   "like": "Icicle Spear",
+   "why": "type, one, multi",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "tripledive": {
+   "number": 745,
+   "name": "Triple Dive",
+   "stand_in": 128,
+   "like": "Clamp",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "tropkick": {
+   "number": 746,
+   "name": "Trop Kick",
+   "stand_in": 302,
+   "like": "Needle Arm",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "twinbeam": {
+   "name": "Twin Beam",
+   "stand_in": 93,
+   "like": "Confusion",
+   "why": "type, one",
+   "occurs": []
+  },
+  "upperhand": {
+   "number": 747,
+   "name": "Upper Hand",
+   "stand_in": 490,
+   "like": "Low Sweep",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "veeveevolley": {
+   "name": "Veevee Volley",
+   "stand_in": 12,
+   "like": "Guillotine",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "victorydance": {
+   "number": 748,
+   "name": "Victory Dance",
+   "stand_in": 339,
+   "like": "Bulk Up",
+   "why": "type, self",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "wavecrash": {
+   "number": 749,
+   "name": "Wave Crash",
+   "stand_in": 152,
+   "like": "Crabhammer",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "wickedblow": {
+   "name": "Wicked Blow",
+   "stand_in": 389,
+   "like": "Sucker Punch",
+   "why": "type, one, contact",
+   "occurs": []
+  },
+  "wickedtorque": {
+   "name": "Wicked Torque",
+   "stand_in": 389,
+   "like": "Sucker Punch",
+   "why": "type, one",
+   "occurs": []
+  },
+  "wildboltstorm": {
+   "number": 750,
+   "name": "Wildbolt Storm",
+   "stand_in": 435,
+   "like": "Discharge",
+   "why": "type, spread",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "zingzap": {
+   "number": 751,
+   "name": "Zing Zap",
+   "stand_in": 209,
+   "like": "Spark",
+   "why": "type, one, contact",
+   "occurs": [
+    "Metronome"
+   ]
+  },
+  "zippyzap": {
+   "name": "Zippy Zap",
+   "stand_in": 209,
+   "like": "Spark",
+   "why": "type, one, contact",
+   "occurs": []
+  }
+ }
+}

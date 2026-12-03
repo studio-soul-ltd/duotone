@@ -1,0 +1,1059 @@
+{
+ "_help": [
+  "Duotone's own items (docs/ITEMS.md): everything after the game's 639 (IDs 0-638).",
+  "An item's ID is first_id + its place in this list, and saves store IDs: only ever ADD AT THE END,",
+  "never reorder or remove (rename / re-describe freely).",
+  "name: shown in the game (the game's own names are at most 12 letters; longer ones are checked in game up to 14).",
+  "battler: the item's name in the battle engine's data (third_party/battler/battle-data/data/items).",
+  "pocket: items, medicine, tms, berries or key. price: Poke Dollars (a multiple of 10; 0 = can't be sold).",
+  "article / plural: 'a' or 'an' and the plural name, for the game's messages (\"You obtained an Absolite!\").",
+  "description: up to 3 lines (\\n) of about 38 letters.",
+  "mega / primal: the Pokemon and form (src/species) the item is for; the battle engine decides what it does.",
+  "icon: drawn by the build (tools/items.py, our own pictures): shape mega_stone / orb (two colours), key_stone, or pocket_key / time_shard / space_shard (the Pocket Key: bow in the first colour, shaft in the second; the shards are its two halves, split along a jagged seam).",
+  "changed: items the game already has (by id; the name is only checked) that we make into something else:",
+  "the Red / Blue Orb were key items left over from older games, now held items for Primal Reversion.",
+  "Their pocket, price and description change; the icon stays the game's.",
+  "tools/items.py writes the item data, names, descriptions and icons; src/code/items raises the game's limits.",
+  "bag_use: what the bag says when the item is Used (a key item: the build sets its field-use byte so the bag offers Use). One message (bag text = system text 6, appended); src/code/items/items.cpp BagUse_Item is where an item's real use goes later (the Pocket Key: the Pocket Dimension).",
+  "join: {with, makes, message}: Using this item while the bag also holds `with` removes one of each, gives one `makes` and shows `message` (both items need bag_use: it's said when `with` is missing). The Time / Space Shards -> the Pocket Key. Same message rules as bag_use."
+ ],
+ "first_id": 639,
+ "items": [
+  {
+   "name": "Key Stone",
+   "battler": "Key Stone",
+   "pocket": "key",
+   "price": 0,
+   "article": "a",
+   "plural": "Key Stones",
+   "description": "A stone a Trainer wears close. Its glow\nreaches a partner holding the matching\nMega Stone and lets it Mega Evolve.",
+   "icon": {
+    "shape": "key_stone"
+   }
+  },
+  {
+   "name": "Venusaurite",
+   "battler": "Venusaurite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Venusaurites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Venusaur holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Venusaur",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#78C850",
+     "#A040A0"
+    ]
+   }
+  },
+  {
+   "name": "Charizardite X",
+   "battler": "Charizardite X",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Charizardite X",
+   "description": "Swirls of colour drift inside this gem.\nWhen Charizard holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Charizard",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F08030",
+     "#7038F8"
+    ]
+   }
+  },
+  {
+   "name": "Charizardite Y",
+   "battler": "Charizardite Y",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Charizardite Y",
+   "description": "Swirls of colour drift inside this gem.\nWhen Charizard holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Charizard",
+    "form": 2
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F08030",
+     "#A890F0"
+    ]
+   }
+  },
+  {
+   "name": "Blastoisinite",
+   "battler": "Blastoisinite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Blastoisinites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Blastoise holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Blastoise",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#6890F0",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Beedrillite",
+   "battler": "Beedrillite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Beedrillites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Beedrill holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Beedrill",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8B820",
+     "#A040A0"
+    ]
+   }
+  },
+  {
+   "name": "Pidgeotite",
+   "battler": "Pidgeotite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Pidgeotites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Pidgeot holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Pidgeot",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8A878",
+     "#A890F0"
+    ]
+   }
+  },
+  {
+   "name": "Alakazite",
+   "battler": "Alakazite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Alakazites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Alakazam holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Alakazam",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F85888",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Slowbronite",
+   "battler": "Slowbronite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Slowbronites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Slowbro holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Slowbro",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#6890F0",
+     "#F85888"
+    ]
+   }
+  },
+  {
+   "name": "Gengarite",
+   "battler": "Gengarite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Gengarites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Gengar holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Gengar",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#705898",
+     "#A040A0"
+    ]
+   }
+  },
+  {
+   "name": "Kangaskhanite",
+   "battler": "Kangaskhanite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Kangaskhanites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Kangaskhan holds it in battle, it\ncan Mega Evolve.",
+   "mega": {
+    "species": "Kangaskhan",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8A878",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Pinsirite",
+   "battler": "Pinsirite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Pinsirites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Pinsir holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Pinsir",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8B820",
+     "#A890F0"
+    ]
+   }
+  },
+  {
+   "name": "Gyaradosite",
+   "battler": "Gyaradosite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Gyaradosites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Gyarados holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Gyarados",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#6890F0",
+     "#705848"
+    ]
+   }
+  },
+  {
+   "name": "Aerodactylite",
+   "battler": "Aerodactylite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Aerodactylites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Aerodactyl holds it in battle, it\ncan Mega Evolve.",
+   "mega": {
+    "species": "Aerodactyl",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8A038",
+     "#A890F0"
+    ]
+   }
+  },
+  {
+   "name": "Mewtwonite X",
+   "battler": "Mewtwonite X",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Mewtwonite X",
+   "description": "Swirls of colour drift inside this gem.\nWhen Mewtwo holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Mewtwo",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F85888",
+     "#C03028"
+    ]
+   }
+  },
+  {
+   "name": "Mewtwonite Y",
+   "battler": "Mewtwonite Y",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Mewtwonite Y",
+   "description": "Swirls of colour drift inside this gem.\nWhen Mewtwo holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Mewtwo",
+    "form": 2
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F85888",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Ampharosite",
+   "battler": "Ampharosite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Ampharosites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Ampharos holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Ampharos",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F8D030",
+     "#7038F8"
+    ]
+   }
+  },
+  {
+   "name": "Steelixite",
+   "battler": "Steelixite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Steelixites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Steelix holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Steelix",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8B8D0",
+     "#E0C068"
+    ]
+   }
+  },
+  {
+   "name": "Scizorite",
+   "battler": "Scizorite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Scizorites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Scizor holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Scizor",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8B820",
+     "#B8B8D0"
+    ]
+   }
+  },
+  {
+   "name": "Heracronite",
+   "battler": "Heracronite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Heracronites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Heracross holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Heracross",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8B820",
+     "#C03028"
+    ]
+   }
+  },
+  {
+   "name": "Houndoominite",
+   "battler": "Houndoominite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Houndoominites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Houndoom holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Houndoom",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#705848",
+     "#F08030"
+    ]
+   }
+  },
+  {
+   "name": "Tyranitarite",
+   "battler": "Tyranitarite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Tyranitarites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Tyranitar holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Tyranitar",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8A038",
+     "#705848"
+    ]
+   }
+  },
+  {
+   "name": "Sceptilite",
+   "battler": "Sceptilite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Sceptilites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Sceptile holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Sceptile",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#78C850",
+     "#7038F8"
+    ]
+   }
+  },
+  {
+   "name": "Blazikenite",
+   "battler": "Blazikenite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Blazikenites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Blaziken holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Blaziken",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F08030",
+     "#C03028"
+    ]
+   }
+  },
+  {
+   "name": "Swampertite",
+   "battler": "Swampertite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Swampertites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Swampert holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Swampert",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#6890F0",
+     "#E0C068"
+    ]
+   }
+  },
+  {
+   "name": "Gardevoirite",
+   "battler": "Gardevoirite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Gardevoirites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Gardevoir holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Gardevoir",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F85888",
+     "#F0A0C8"
+    ]
+   }
+  },
+  {
+   "name": "Sablenite",
+   "battler": "Sablenite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Sablenites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Sableye holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Sableye",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#705848",
+     "#705898"
+    ]
+   }
+  },
+  {
+   "name": "Mawilite",
+   "battler": "Mawilite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Mawilites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Mawile holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Mawile",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8B8D0",
+     "#F0A0C8"
+    ]
+   }
+  },
+  {
+   "name": "Aggronite",
+   "battler": "Aggronite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Aggronites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Aggron holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Aggron",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8B8D0",
+     "#B8A038"
+    ]
+   }
+  },
+  {
+   "name": "Medichamite",
+   "battler": "Medichamite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Medichamites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Medicham holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Medicham",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#C03028",
+     "#F85888"
+    ]
+   }
+  },
+  {
+   "name": "Manectite",
+   "battler": "Manectite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Manectites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Manectric holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Manectric",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F8D030",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Sharpedonite",
+   "battler": "Sharpedonite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Sharpedonites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Sharpedo holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Sharpedo",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#6890F0",
+     "#705848"
+    ]
+   }
+  },
+  {
+   "name": "Cameruptite",
+   "battler": "Cameruptite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Cameruptites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Camerupt holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Camerupt",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F08030",
+     "#E0C068"
+    ]
+   }
+  },
+  {
+   "name": "Altarianite",
+   "battler": "Altarianite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Altarianites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Altaria holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Altaria",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#7038F8",
+     "#F0A0C8"
+    ]
+   }
+  },
+  {
+   "name": "Banettite",
+   "battler": "Banettite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Banettites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Banette holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Banette",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#705898",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Absolite",
+   "battler": "Absolite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Absolites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Absol holds it in battle, it can Mega\nEvolve.",
+   "mega": {
+    "species": "Absol",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#705848",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Glalitite",
+   "battler": "Glalitite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Glalitites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Glalie holds it in battle, it can Mega\nEvolve.",
+   "mega": {
+    "species": "Glalie",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#98D8D8",
+     "#F8F8F8"
+    ]
+   }
+  },
+  {
+   "name": "Salamencite",
+   "battler": "Salamencite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Salamencites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Salamence holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Salamence",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#7038F8",
+     "#A890F0"
+    ]
+   }
+  },
+  {
+   "name": "Metagrossite",
+   "battler": "Metagrossite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Metagrossites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Metagross holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Metagross",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8B8D0",
+     "#F85888"
+    ]
+   }
+  },
+  {
+   "name": "Latiasite",
+   "battler": "Latiasite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Latiasites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Latias holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Latias",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#7038F8",
+     "#F85888"
+    ]
+   }
+  },
+  {
+   "name": "Latiosite",
+   "battler": "Latiosite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Latiosites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Latios holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Latios",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#7038F8",
+     "#F85888"
+    ]
+   }
+  },
+  {
+   "name": "Lopunnite",
+   "battler": "Lopunnite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Lopunnites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Lopunny holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Lopunny",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8A878",
+     "#C03028"
+    ]
+   }
+  },
+  {
+   "name": "Garchompite",
+   "battler": "Garchompite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Garchompites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Garchomp holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Garchomp",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#7038F8",
+     "#E0C068"
+    ]
+   }
+  },
+  {
+   "name": "Lucarionite",
+   "battler": "Lucarionite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Lucarionites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Lucario holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Lucario",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#C03028",
+     "#B8B8D0"
+    ]
+   }
+  },
+  {
+   "name": "Abomasite",
+   "battler": "Abomasite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Abomasites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Abomasnow holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Abomasnow",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#78C850",
+     "#98D8D8"
+    ]
+   }
+  },
+  {
+   "name": "Galladite",
+   "battler": "Galladite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Galladites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Gallade holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Gallade",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#F85888",
+     "#C03028"
+    ]
+   }
+  },
+  {
+   "name": "Audinite",
+   "battler": "Audinite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "an",
+   "plural": "Audinites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Audino holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Audino",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#A8A878",
+     "#F0A0C8"
+    ]
+   }
+  },
+  {
+   "name": "Diancite",
+   "battler": "Diancite",
+   "pocket": "items",
+   "price": 10000,
+   "article": "a",
+   "plural": "Diancites",
+   "description": "Swirls of colour drift inside this gem.\nWhen Diancie holds it in battle, it can\nMega Evolve.",
+   "mega": {
+    "species": "Diancie",
+    "form": 1
+   },
+   "icon": {
+    "shape": "mega_stone",
+    "colors": [
+     "#B8A038",
+     "#F0A0C8"
+    ]
+   }
+  },
+  {
+   "name": "Pocket Key",
+   "pocket": "key",
+   "price": 0,
+   "article": "a",
+   "plural": "Pocket Keys",
+   "description": "Folded time and folded space, joined\ninto one. It hums, as if a door\nsomewhere is waiting for it.",
+   "bag_use": "The Pocket Key hums softly...\nThe tear is still too weak to open.",
+   "icon": {
+    "shape": "pocket_key",
+    "colors": [
+     "#5878E0",
+     "#E070B8"
+    ]
+   }
+  },
+  {
+   "name": "Time Shard",
+   "pocket": "key",
+   "price": 0,
+   "article": "a",
+   "plural": "Time Shards",
+   "description": "A shard of folded time that Dialga\nleft behind. Its jagged edge waits\nfor a shard of folded space.",
+   "bag_use": "The shard feels incomplete...\nAs if half of something is missing.",
+   "join": {
+    "with": "Space Shard",
+    "makes": "Pocket Key",
+    "message": "The two shards fit together\nwith a soft click... A Pocket Key!"
+   },
+   "icon": {
+    "shape": "time_shard",
+    "colors": [
+     "#5878E0",
+     "#E070B8"
+    ]
+   }
+  },
+  {
+   "name": "Space Shard",
+   "pocket": "key",
+   "price": 0,
+   "article": "a",
+   "plural": "Space Shards",
+   "description": "A shard of folded space that Palkia\nleft behind. Its jagged edge waits\nfor a shard of folded time.",
+   "bag_use": "The shard feels incomplete...\nAs if half of something is missing.",
+   "join": {
+    "with": "Time Shard",
+    "makes": "Pocket Key",
+    "message": "The two shards fit together\nwith a soft click... A Pocket Key!"
+   },
+   "icon": {
+    "shape": "space_shard",
+    "colors": [
+     "#5878E0",
+     "#E070B8"
+    ]
+   }
+  }
+ ],
+ "changed": [
+  {
+   "id": 534,
+   "name": "Red Orb",
+   "battler": "Red Orb",
+   "pocket": "items",
+   "price": 10000,
+   "description": "A deep red ball that seems to hold\nmagma. Held by Groudon, it wakes its\nancient, primal shape in battle.",
+   "primal": {
+    "species": "Groudon",
+    "form": 1
+   }
+  },
+  {
+   "id": 535,
+   "name": "Blue Orb",
+   "battler": "Blue Orb",
+   "pocket": "items",
+   "price": 10000,
+   "description": "A deep blue ball that seems to hold the\nsea. Held by Kyogre, it wakes its\nancient, primal shape in battle.",
+   "primal": {
+    "species": "Kyogre",
+    "form": 1
+   }
+  }
+ ]
+}

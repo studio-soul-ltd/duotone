@@ -1,0 +1,144 @@
+{
+  "_doc": "Black 2 battle touch-screen layout (DS coordinates, 256x192), measured from the user's screenshots on 2026-11-15, and battle RAM layout from save states. For the planned battle panel in our melonDS build.",
+  "touch": {
+    "main_menu": {
+      "fight": [
+        128,
+        96
+      ],
+      "bag": [
+        38,
+        167
+      ],
+      "run": [
+        128,
+        180
+      ],
+      "pokemon": [
+        218,
+        167
+      ]
+    },
+    "moves": {
+      "move1": [
+        63,
+        56
+      ],
+      "move2": [
+        188,
+        56
+      ],
+      "move3": [
+        63,
+        103
+      ],
+      "move4": [
+        188,
+        103
+      ],
+      "back": [
+        210,
+        168
+      ],
+      "shift_triple": [
+        38,
+        167
+      ]
+    },
+    "targets": {
+      "foe_left": [
+        63,
+        59
+      ],
+      "foe_right": [
+        192,
+        59
+      ],
+      "ally_left": [
+        63,
+        107
+      ],
+      "ally_right": [
+        192,
+        107
+      ],
+      "back": [
+        215,
+        165
+      ],
+      "_doc": "Foe row mirrors the field: top-left = foe's 2nd active (T+0x34), top-right = foe's 1st (T+0x30); bottom-left = our 1st, bottom-right = our 2nd."
+    },
+    "bag": {
+      "hp_pp_restore": [
+        63,
+        41
+      ],
+      "poke_balls": [
+        190,
+        41
+      ],
+      "status_restore": [
+        63,
+        112
+      ],
+      "battle_items": [
+        190,
+        112
+      ],
+      "back": [
+        231,
+        171
+      ]
+    },
+    "targets_triple": {
+      "foe_left": [
+        44,
+        59
+      ],
+      "foe_centre": [
+        128,
+        59
+      ],
+      "foe_right": [
+        211,
+        59
+      ],
+      "ally_left": [
+        44,
+        107
+      ],
+      "ally_centre": [
+        128,
+        107
+      ],
+      "ally_right": [
+        211,
+        107
+      ],
+      "back": [
+        215,
+        165
+      ],
+      "_doc": "Triple battle target screen (Floccesy Woods boss, 2026-11-28): 3x2, foes on top as the field shows them, ours below; non-reachable ones greyed. Foe party member 0 = right, 1 = centre, 2 = left; ours 0 left, 1 centre, 2 right."
+    }
+  },
+  "ram": {
+    "_doc": "Battle Pokemon records are heap-allocated (address changes per battle): find them by scanning main RAM. Record stride 0x224: player's Pokemon first, then the opponent's. A second full copy follows 0x890 bytes later. Seen at 0x225b1f0 (Tepig), 0x225b414 (Tyrogue), 0x225b638 (rival Oshawott), 0x225b85c (rival Litwick).",
+    "record_stride": "0x224",
+    "species": "+0x00 u16",
+    "max_hp": "+0x02 u16",
+    "hp": "+0x04 u16",
+    "level": "+0x0C u8 from species (record start + 0x18)",
+    "status": "+0x14 u8 from species (record start + 0x20): 0 none, 1 paralysis, 2 sleep, 3 freeze, 4 burn, 5 poison",
+    "ability": "+0x0A u16 from species",
+    "stat_stages": "+0xF0 7 x u8 (6 = neutral)",
+    "moves": "+0xF8 4 x 14 bytes: u16 move, u8 pp, u8 max_pp, u16 0, then the same 6 bytes again, then u16 1",
+    "current_chooser": "u8 at ui_handler_ptr - 0x7C (0 = player's left Pokemon, 1 = right). Seen at 0x225f380 = Tepig record + 0x4190.",
+    "savestate_main_ram": "melonDS .mlN file: main RAM starts at file offset 0x24 (address 0x02000000)",
+    "ui_handler_ptr": "u32 code pointer to the active battle-UI screen handler, seen at 0x225f3fc, followed by a u32 sub-state. Values: 0x021B3629 main menu (sub 4), 0x021B3C01 move select (sub 3), 0x021B4025 bag (sub 1). Target select: not captured yet. Fixed code addresses, so scan RAM for them to find the struct in any battle. Target select is the move-select handler with sub-state 6 (move list = 3).",
+    "record_start": "Records begin 0xC bytes before the species field (pointers point there).",
+    "party_lists": "Per side: 6 record pointers + u32 count (ours at 0x225736c, count 0x2257384; foe's at 0x2257388, count 0x22573a0 in the sample battle).",
+    "front_table": "Active Pokemon: our record pointers at T, T+4; foe's at T+0x30, T+0x34 (T = 0x22573ec in the sample). Found by scanning for a pointer to our first record with a valid foe record at +0x30.",
+    "triple": "Battle mailbox IRONBATL style (+0x8C) = 2. PokeCon party[client] members 0-2 are on the field. Chooser byte (slot - 0x7C) counts the Pokemon choosing this turn in field order (0 left, 1 centre, 2 right; fainted skipped). The pointer after the message holder (+0x10) names the choosing record exactly once the main menu is ready (sub 4) or on the move list; at a new turn's sub 1-3 it still points at last turn's last chooser."
+  }
+}

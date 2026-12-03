@@ -1,0 +1,17 @@
+{
+ "_doc": [ "Duotone's species settings (docs/OWN_CODE.md part A1). codebuild turns this into", "build/code/include/species/species_data.h for src/code/species (patches/IronSpecies.dll).", "count: the highest species number (Pokedex numbers 1..count).", "sprites / icons: where the game's archives keep eggs and alternate forms (they follow the", "species: entries are 20 per species in a/0/0/4 and 2 per species + 8 in a/0/0/7). These match", "White 2 Upgrade's data until part B writes our own; then the generator updates them.", "sprite_stand_ins: a form with no picture anywhere borrows another form's (species/form: species/form):", "Arceus's Fairy form (17) uses Psychic's palette (13) until it gets its own (tools/sprites_layout.py).", "regional_dex: the Unova Pokedex's order (personal NARC entry `file`, `count` Pokemon).", "form_slots: the Pokedex's seen-form flags, one slot per form, in THIS ORDER. Saves store the", "flags by slot, so NEVER reorder, remove or resize an entry: only add new species at the end", "(a species that gains forms gets a new entry at the end and the old one is left unused).", "The first 21 entries are the game's own table (ARM9 0x208F91C), so vanilla saves keep their", "meaning; the rest were White 2 Upgrade's Gen 6 forms.", "source: \"files\" = the build reads src/species, src/moves, src/abilities (one JSON file each,", "tools/species/files.py; docs/OWN_CODE.md B6b); \"generator\" = the generators below run in the build.", "generate: which archives our own generator (tools/species, docs/OWN_CODE.md part B) writes", "instead of White 2 Upgrade's data: base_data = a/0/1/6 (stats, types, abilities, TM bits),", "moves = a/0/2/1 (moves 1-621: power, accuracy, PP, priority, type, category, flags),", "learnsets = a/0/1/8 level-up moves and a/1/2/4 egg moves (tutor bits come with base_data),", "evolutions = a/0/1/9 (species 1-count; Gen 5 special ways kept),", "text = names, categories, Pokedex entries, heights, weights, move and ability names and descriptions (a/0/0/2)."
+ ],
+ "source": "files",
+ "generate": { "base_data": true, "moves": true, "learnsets": true, "evolutions": true, "text": true },
+ "count": 721,
+ "egg_sprite": 722,
+ "sprites": { "form_start": 14480, "rare_form_start": 17953
+ },
+ "icons": { "form_start": 1456
+ },
+ "regional_dex": { "file": 826, "count": 302
+ },
+ "sprite_stand_ins": { "493/17": "493/13" },
+ "form_slots": [ [  201,  28 ], [  386,  4 ], [  492,  2 ], [  487,  2 ], [  479,  6 ], [  422,  2 ], [  423,  2 ], [  412,  3 ], [  413,  3 ], [  351,  4 ], [  421,  2 ], [  585,  4 ], [  586,  4 ], [  648,  2 ], [  555,  2 ], [  550,  2 ], [  646,  3 ], [  647,  2 ], [  642,  2 ], [  641,  2 ], [  645,  2 ], [  3,  2 ], [  6,  3 ], [  9,  2 ], [  15,  2 ], [  18,  2 ], [  25,  7 ], [  65,  2 ], [  80,  2 ], [  94,  2 ], [  115,  2 ], [  127,  2 ], [  130,  2 ], [  142,  2 ], [  150,  3 ], [  181,  2 ], [  208,  2 ], [  212,  2 ], [  214,  2 ], [  229,  2 ], [  248,  2 ], [  254,  2 ], [  257,  2 ], [  260,  2 ], [  282,  2 ], [  302,  2 ], [  303,  2 ], [  306,  2 ], [  308,  2 ], [  310,  2 ], [  319,  2 ], [  323,  2 ], [  334,  2 ], [  354,  2 ], [  359,  2 ], [  362,  2 ], [  373,  2 ], [  376,  2 ], [  380,  2 ], [  381,  2 ], [  382,  2 ], [  383,  2 ], [  384,  2 ], [  428,  2 ], [  445,  2 ], [  448,  2 ], [  460,  2 ], [  475,  2 ], [  531,  2 ], [  670,  6 ], [  676,  10 ], [  678,  2 ], [  681,  2 ], [  710,  4 ], [  711,  4 ], [  719,  2 ], [  720,  2 ]
+ ]
+}

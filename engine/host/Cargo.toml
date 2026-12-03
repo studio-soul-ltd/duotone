@@ -1,0 +1,31 @@
+[package]
+name = "duo-engine-host"
+description = "The battle engine's host: one game battle run on the engine through the game's relay module (IRONENGN)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+duo-engine = { path = "../core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# battler's own types (its data look-ups: a move's type, a form's base stats and abilities)
+battler = { path = "../../third_party/battler/battler" }
+# the battle panel's plays use dice of their own (src/panel.rs)
+battler-prng = { path = "../../third_party/battler/battler-prng" }
+
+# build.rs reads the area files (src/areas) and keeps only what the host uses
+[build-dependencies]
+serde_json = "1"
+
+# Rust note: a *feature* is a switch chosen when building (`cargo build --features release`);
+# code reads it with `#[cfg(feature = "release")]`. `release` = the player build (make release,
+# docs/RELEASE.md): the test switches (IRON_AFFIX_TEST, …) are left out.
+[features]
+release = ["duo-engine/release"]
+
+# tests only: a battle together over the real co-op relay (tests/together.rs)
+[dev-dependencies]
+coop-client = { path = "../../coop/client" }
+coop-relay = { path = "../../coop/relay" }
