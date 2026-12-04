@@ -4,8 +4,8 @@
 
 ### Black 2, played like VGC. With a friend.
 
-A free, fan-made remix of Pokémon Black 2: every battle a double, Gyms that teach you how to beat
-them, its own battle engine, and co-op in the same world.
+A free, fan-made remix of Pokémon Black 2. Every battle is a double, every Gym teaches you how to
+beat it, and you can play the whole thing with a friend.
 
 <a href="https://github.com/studio-soul-ltd/duotone/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/studio-soul-ltd/duotone?style=for-the-badge&labelColor=181b25&color=6ea8ff&label=release"></a> <img alt="Android, Windows, Mac" src="https://img.shields.io/badge/Android%20%C2%B7%20Windows%20%C2%B7%20Mac-ff7aa8?style=for-the-badge&labelColor=181b25"> <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-7fd99a?style=for-the-badge&labelColor=181b25"></a>
 
@@ -17,10 +17,13 @@ them, its own battle engine, and co-op in the same world.
 
 ## What it is
 
-Same region, same story, but everything around the battles is new. Every trainer battle is a
-double, the way competitive players (VGC) play it. Every Gym has a style, and the trainers on the
-way there tell you how to beat it. Wild Pokémon can be rare, with extras of their own. And you can
-play the whole thing with a friend, each on your own game and save.
+Duotone is Black 2 with the same region and the same story. Everything around the battles is new.
+
+Every trainer battle is a double, the way competitive players (VGC) play it. Every Gym has a style,
+and the trainers on the way there drop clues on how to beat it. Wild Pokémon can roll extras of
+their own. You can play with a friend, each on your own game and save.
+
+Battles run on our own engine, written in Rust. It's in this repository.
 
 <table>
   <tr><td width="50%"><img src=".github/readme/card-doubles.svg" alt="Every battle a double" width="100%"></td><td width="50%"><img src=".github/readme/card-damage.svg" alt="See the damage" width="100%"></td></tr>
@@ -30,16 +33,16 @@ play the whole thing with a friend, each on your own game and save.
 
 ### Rarer than shiny
 
-Wild Pokémon (and some trainers' teams) can roll a **rarity tier** with **affixes**: extra effects
-in battle, from a small edge to something that changes the fight. Rarer tiers carry more. More in
-[Affixes and rarity](docs/affixes.md).
+Wild Pokémon, and some trainers' teams, can roll a **rarity tier** with **affixes**. These are
+extra effects in battle, from a small edge to something that changes the fight. The rarer the tier,
+the more it carries. The whole list is in [Affixes and rarity](docs/affixes.md).
 
 <p align="center"><img src=".github/readme/rarity.svg" alt="The four rarity tiers: Trained, Gifted, Champion, Legendary" width="100%"></p>
 
 ### New places
 
-Two new areas before the first Gym, each with its own rules, rare Pokémon and something waiting at
-the end. No spoilers here: see [Dungeons](docs/dungeons.md) when you're ready.
+Two new areas sit before the first Gym. Each has its own rules, rare Pokémon and a boss at the end.
+No spoilers here. Read [Dungeons](docs/dungeons.md) when you're ready.
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
@@ -47,9 +50,9 @@ the end. No spoilers here: see [Dungeons](docs/dungeons.md) when you're ready.
 
 <p align="center"><img src=".github/readme/how-it-works.svg" alt="How it works: your Black 2, the Duotone app, play" width="100%"></p>
 
-**You need your own Pokémon Black 2** (English, game code IREO). Neither this repository nor the
-app contains any of the original game: the app builds Duotone from a dump of your own cartridge,
-on your device, and nothing is sent anywhere.
+**You need your own Pokémon Black 2**, the English version (game code IREO). We never hand out the
+game, and neither this repository nor the app contains any of it. The app builds Duotone from a dump
+of your own cartridge, on your device. Nothing is sent anywhere.
 
 | | Download | Needs |
 |---|---|---|
@@ -57,7 +60,8 @@ on your device, and nothing is sent anywhere.
 | **Windows** | [Installer (`.exe`) or `.zip`](https://github.com/studio-soul-ltd/duotone/releases/latest) | Windows 10 or 11, 64-bit |
 | **Mac** | [Duotone for Mac (`.zip`)](https://github.com/studio-soul-ltd/duotone/releases/latest) | Apple Silicon, macOS 26 or newer |
 
-The first release runs up to the first Gym. Later Gyms come as updates.
+The game runs up to the first Gym for now. I'd rather have the start polished than the whole game
+half done, so later Gyms come as updates.
 Step by step: [Download and get started](docs/download.md).
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
@@ -65,11 +69,10 @@ Step by step: [Download and get started](docs/download.md).
 ## What this repository is
 
 The Duotone app is a modified melonDS, which is licensed under the GPL-3.0. This repository is the
-**complete corresponding source of the app** we ship, as the GPL requires: the melonDS patch and
-the scripts that build each app, and the Rust library linked into it (our battle engine and the
-co-op networking, with the data files it compiles in). It is published for that reason, and for
-the player pages in `docs/`. The rest of the project (the game patch's tools, data and DS code)
-stays private.
+**complete corresponding source of the app** we ship, as the GPL requires. It holds the melonDS
+patch, the scripts that build each app, and the Rust library linked into it: our battle engine and
+the co-op networking, with the data files they compile in. It also holds the player pages in
+`docs/`. The rest of the project (the game patch's tools, data and DS code) stays private.
 
 - `emulator/`, `shaders/`: the emulator: our patch to melonDS 1.1 and its build scripts (Mac, Windows, Android), and the shaders the app loads
 - `engine/`: the battle engine (Rust): the library the app links (`engine/capi`), with its core, host and on-device file maker
@@ -82,15 +85,17 @@ stays private.
 <details>
 <summary><b>Building the app</b></summary>
 
-1. melonDS: `emulator/build_melonds.sh` (Mac, or Windows from Git Bash) fetches melonDS 1.1 from
+1. **melonDS.** `emulator/build_melonds.sh` (Mac, or Windows from Git Bash) fetches melonDS 1.1 from
    github.com/melonDS-emu/melonDS, applies `emulator/melonds-overlay.patch` and builds it with our
-   Rust library; `emulator/android/build.sh` builds the Android app, `emulator/windows/` the Windows one.
-2. The Rust library: `engine/setup.sh` fetches the battler battle engine (MIT, our fork, pinned to a
-   commit), then `cargo build --release` in `engine/capi` makes `libduo_engine_c.a` (it carries the
-   co-op client from `coop/` too). Needs the Rust nightly named in `engine/rust-toolchain.toml`.
-3. Packaging: `tools/release/` (bundle, checks, notices).
+   Rust library. `emulator/android/build.sh` builds the Android app. `emulator/windows/` builds
+   the Windows one.
+2. **The Rust library.** `engine/setup.sh` fetches the battler battle engine (MIT, our fork, pinned
+   to a commit). Then `cargo build --release` in `engine/capi` makes `libduo_engine_c.a`, which
+   carries the co-op client from `coop/` too. It needs the Rust nightly named in
+   `engine/rust-toolchain.toml`.
+3. **Packaging.** `tools/release/` has the bundle, the checks and the notices.
 
-The game patch itself (`Duotone.bps`) is data the app applies to your own Black 2; it isn't built
+The game patch itself (`Duotone.bps`) is data the app applies to your own Black 2. It isn't built
 from this repository.
 
 </details>
@@ -98,15 +103,16 @@ from this repository.
 ## Thanks
 
 - **[melonDS](https://melonds.kuribo64.net/)**, the emulator Duotone is built on (GPL-3.0).
-- **[battler](https://github.com/studio-soul-ltd/battler)**, the battle engine our battles run on
-  (MIT; our fork of its upstream).
+- **[battler](https://github.com/jackson-nestelroad/battler)** by Jackson Nestelroad, the battle
+  engine our battles run on (MIT). We use [our fork](https://github.com/studio-soul-ltd/battler).
 - **The Smogon Sprite Project contributors**, for the Gen 6+ battle sprites.
 - Everyone else in `NOTICE` and the app's Credits screen.
 
 ## Licences
 
-Our code is GPL-3.0-or-later; melonDS is GPL-3.0 (`LICENSE`). Third-party parts and their licences
-are listed in `NOTICE` (and `notices/<platform>/THIRD_PARTY_NOTICES.txt` for each app, when present).
+Our code is GPL-3.0-or-later, and melonDS is GPL-3.0 (`LICENSE`). Third-party parts and their
+licences are in `NOTICE`, and in `notices/<platform>/THIRD_PARTY_NOTICES.txt` for each app when
+present.
 
 <sub>Duotone is a free, unofficial fan project. Pokémon and all related names are trademarks of
 Nintendo, Game Freak, Creatures and The Pokémon Company. Duotone is not affiliated with or endorsed

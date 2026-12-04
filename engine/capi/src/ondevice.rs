@@ -32,6 +32,30 @@ pub struct DuoOnDevice {
     thread: Option<JoinHandle<()>>,
 }
 
+/// What a file's first bytes and its size alone say, before it is read whole or copied (the
+/// first start's file picker: on Android the picked file is a `content://` name only the app's
+/// Qt side can open, so it hands over the bytes). `header` = the first `len` bytes (16 are
+/// enough), `size` = the file's length. JSON: `{"ok":false,"message":…}` when it can't be a ROM
+/// the app takes (a zip, a save file, White 2, a trimmed copy …: one line for the player), else
+/// `{"ok":true}` (then [`duo_ondevice_check_rom`] decides). Free with [`super::duo_string_free`].
+///
+/// # Safety
+/// `header` points at `len` readable bytes (or is null with `len` 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_ondevice_check_header(header: *const u8, len: usize, size: u64) -> *mut c_char {
+    let bytes: &[u8] = if header.is_null() || len == 0 {
+        &[]
+    } else {
+        // SAFETY: the caller promises `len` readable bytes at `header`.
+        unsafe { std::slice::from_raw_parts(header, len) }
+    };
+    let json = match check::check_header(bytes, size) {
+        Some(Verdict::Refused(message)) => serde_json::json!({"ok": false, "message": message}),
+        _ => serde_json::json!({"ok": true}),
+    };
+    to_c(json.to_string())
+}
+
 /// Is the file at `path` a ROM the app takes (a clean US Black 2, IREO)? Reads the whole file
 /// (1–3 s on a phone): call it on a thread. JSON: `{"ok":true,"code":"IREO","title":…,
 /// "convert":null}` (`convert` = the conversion patch's name when one is needed first), or

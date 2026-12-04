@@ -1,7 +1,7 @@
 # What's different
 
 The short version: it's Black 2, but every fight is a proper double battle, your Pokémon can roll
-extras, and you can bring a friend. Here's the long version, grouped.
+extras, and you can bring a friend. Here's the long version, in groups.
 
 ## Battles
 
@@ -35,6 +35,7 @@ Cheren with our AI is a different fight. Fair warning.
 
 **Newer moves and abilities.** Moves and abilities from the newer games, up to Gen 9, work in
 battle. Newer moves borrow an animation from the closest Black 2 move, so they still look right.
+When an ability kicks in, its name slides in as a tab from the side of its Pokémon.
 
 **Triple battles.** There are a couple. You'll know when.
 
@@ -56,6 +57,10 @@ The Brawler means its contact moves hit harder. There are 36 of them.
 
 Rarity has nothing to do with legendary Pokémon. Any species can roll any rarity. A Pokémon you
 catch keeps its roll, in the PC, in trades and in co-op.
+
+**Bianca shows you.** On Route 19 she asks if you want a lesson. Say yes and her demo Purrloin
+turns out to be a Champion. After she leaves, a short deck of cards explains the four tiers. You
+see it once per save.
 
 **Reading them.** The tier word sits on the HP box in its colour ("Lillipup Champion"). A foe's
 affixes stay hidden until they do something, and then the game says so. Tap an HP box (or press L)
@@ -136,6 +141,8 @@ which we'll run later.
 ## Quality of life
 
 - **Fast text.** Dialogue and battle text print almost at once.
+- **New places feel new.** The first time you reach somewhere you get a postcard with its stamp.
+  After that, its name just appears.
 - **Straight into your game.** A save with a game skips the logos, the title and the menu.
 - **Skip the intro, or start as a Veteran.** On a new game you can skip the opening and start at
   home, or pick your starter and partner and start on Route 19, lesson done.
@@ -154,7 +161,6 @@ which we'll run later.
 ## Not in this release yet
 
 - **Gyms 2 to 8.** The first release ends at Cheren's badge. The rest come one by one.
-- **Windows.** Coming soon.
 - **iPhone and iPad.** After Android is in good shape.
 - **Co-op over the internet** without running your own server.
 - **What that thing in your bag does.** Coming later.

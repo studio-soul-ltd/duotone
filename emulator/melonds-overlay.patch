@@ -3406,10 +3406,10 @@ index 0000000..e31b440
 +#endif
 diff --git a/src/frontend/qt_sdl/BattlePanel.cpp b/src/frontend/qt_sdl/BattlePanel.cpp
 new file mode 100644
-index 0000000..e7ffb6b
+index 0000000..cbb12f6
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.cpp
-@@ -0,0 +1,10579 @@
+@@ -0,0 +1,10589 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +    See BattlePanel.h.
@@ -5258,6 +5258,9 @@ index 0000000..e7ffb6b
 +                for (const CoopSession::Peer& pr : cs.peers) bf.partners.push_back({pr.name, pr.zone, pr.hasState});
 +        }
 +        bf.dex = &routeDex;
++        // a choice that takes input is up: the banner never covers it (PlaceBanner::Frame::choiceUp)
++        bf.choiceUp = textUI.choiceUp() || menus.busy() || training.active() || routeDex.active()
++                   || settingsOpen || menuOpen || testOpen || coopOpen || vsPromptShown;
 +        if (placeBanner.update(nds, bf)) stateVersion++;
 +        placeBanner.hide(nds);
 +        for (const auto& se : placeBanner.takeSounds())   // the postcard's stamps landing
@@ -5780,6 +5783,12 @@ index 0000000..e7ffb6b
 +    std::lock_guard<std::mutex> lock(mutex);
 +    menuOpen = false;
 +    training.requestToggle();
++}
++
++void BattlePanel::forgetPlace(const std::string& name)
++{
++    std::lock_guard<std::mutex> lock(mutex);
++    routeDex.forget(name);
 +}
 +
 +void BattlePanel::toggleRouteDex()
@@ -7406,6 +7415,7 @@ index 0000000..e7ffb6b
 +        }
 +        o["text_boxes"] = boxes;
 +    }
++    o["game_menu"] = textUI.gameMenuState();   // the game's menu window (tests: bianca_scene.py, first frame hidden)
 +    o["popups"] = textUI.popups().state();   // the field popups (FieldPopups.h; tools/debug/field_popups.py)
 +    o["affix_screen"] = affixScreens.state();   // Engine 9: the summary / party affix screens
 +    {
@@ -13991,10 +14001,10 @@ index 0000000..e7ffb6b
 +
 diff --git a/src/frontend/qt_sdl/BattlePanel.h b/src/frontend/qt_sdl/BattlePanel.h
 new file mode 100644
-index 0000000..4f1318b
+index 0000000..d93ee06
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.h
-@@ -0,0 +1,1090 @@
+@@ -0,0 +1,1091 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +
@@ -14161,6 +14171,7 @@ index 0000000..4f1318b
 +    void watchMenuKey(melonDS::u32 mask);   // X to the game on the map: the field menu's band hidden at once
 +    void toggleTraining();      // GUI thread (T key): open / close the stat training overlay
 +    void toggleRouteDex();      // GUI thread (P key): open / close the route Pokedex
++    void forgetPlace(const std::string& name);   // tests (control route_dex forget): never visited
 +    void openTownMap(bool fly = false);   // our Town Map over the map (MenuTownMap.cpp; fly = choosing where to fly); again closes it
 +    // any thread: into the dev room (enter) or back out (feature menu "Dev room", control dev_room)
 +#ifdef IRON_RELEASE
@@ -18470,10 +18481,10 @@ index 0000000..bf763d3
 +#endif
 diff --git a/src/frontend/qt_sdl/FirstStart.cpp b/src/frontend/qt_sdl/FirstStart.cpp
 new file mode 100644
-index 0000000..d2312e3
+index 0000000..a30c4d5
 --- /dev/null
 +++ b/src/frontend/qt_sdl/FirstStart.cpp
-@@ -0,0 +1,440 @@
+@@ -0,0 +1,785 @@
 +/*
 +    Duotone: the player's first start. See FirstStart.h.
 +
@@ -18501,10 +18512,17 @@ index 0000000..d2312e3
 +#include <QMouseEvent>
 +#include <QPainter>
 +#include <QPainterPath>
++#include <QProcess>
++#include <QStandardPaths>
++#include <QStorageInfo>
++#include <QUrl>
 +
 +#include "Config.h"
 +#include "IronPatch.h"
 +#include "PanelStyle.h"
++#include "EmuInstance.h"
++#include "TouchControls.h"
++#include "Window.h"
 +#ifdef IRON_ENGINE
 +#include "duo_engine.h"
 +#endif
@@ -18601,13 +18619,26 @@ index 0000000..d2312e3
 +
 +// --- the work, on a thread ----------------------------------------------------------------------
 +
++// the player's Black 2 picked with "Choose your Black 2 file..." is copied here (the data
++// folder itself: found by the folder search on every later start, and a phone's content://
++// permission doesn't matter after)
++static QString pickedCopyPath(const QString& dir) { return dir + "/Pokemon Black 2.nds"; }
++
++static bool isBlack2(const QString& path)
++{
++    QFile f(path);
++    return f.open(QIODevice::ReadOnly) && f.seek(0x0C) && f.read(4) == "IREO";
++}
++
 +struct FirstStart::Job
 +{
 +    QString dir, bundle, chosen;
++    QString picked;          // a file the player just picked (a path, or Android's content:// name)
++    bool copyPick = true;    // copy it into the data folder (tests: read in place, never copied)
 +    std::thread thread;
 +    std::atomic<int> state{0};      // 0 working, 1 done, -1 failed
 +    std::atomic<int> progress{0};   // 0-100
-+    std::atomic<bool> noGame{false};   // the failure is "no Black 2 found" (offer Choose file)
++    std::atomic<bool> noGame{false};   // the failure is "no (good) Black 2": offer Choose your Black 2 file
 +    std::mutex mutex;
 +    QString step, error;
 +
@@ -18618,21 +18649,135 @@ index 0000000..d2312e3
 +            std::lock_guard<std::mutex> l(mutex);
 +            error = s;
 +        }
++        if (!s.isEmpty()) fprintf(stderr, "Duotone: first start: %s\n", s.toUtf8().constData());
 +        noGame = none;
 +        state = -1;
 +    }
 +
-+    // the player's Black 2: the chosen file, else any .nds with the game code IREO in the folder
++    // the player's Black 2: the copy of a file picked before, the chosen file (Duotone.BaseRom:
++    // a test's or an older build's, read in place), else any .nds with the game code IREO in the
++    // data folder (copied there by hand: the old way, still found)
 +    QString findGame()
 +    {
-+        auto isBlack2 = [](const QString& path) {
-+            QFile f(path);
-+            return f.open(QIODevice::ReadOnly) && f.seek(0x0C) && f.read(4) == "IREO";
-+        };
++        if (isBlack2(pickedCopyPath(dir))) return pickedCopyPath(dir);
 +        if (!chosen.isEmpty() && isBlack2(chosen)) return chosen;
 +        for (const QString& name : QDir(dir).entryList({"*.nds", "*.NDS"}, QDir::Files, QDir::Name))
 +            if (isBlack2(dir + "/" + name)) return dir + "/" + name;
 +        return QString();
++    }
++
++#ifdef IRON_ENGINE
++    // the whole check (SHA-1 of every byte): "" = good, else the player's words
++    static QString fullCheck(const QString& path)
++    {
++        char* json = duo_ondevice_check_rom(path.toUtf8().constData());
++        const QJsonObject o = QJsonDocument::fromJson(QByteArray(json ? json : "{}")).object();
++        duo_string_free(json);
++        return o.value("ok").toBool() ? QString() : o.value("message").toString("That file couldn't be read.");
++    }
++#endif
++
++    // The picked file: its first bytes first (a zip, a save, White 2, a trimmed copy say so at
++    // once), then the whole check and the copy into the data folder. Returns the path to make
++    // the game from, or "" after fail(). A local file is checked where it is before it's copied
++    // (a wrong 512 MB file isn't copied); Android's content:// name can only be read through Qt,
++    // so it's copied first and the copy checked (and deleted when it's wrong).
++    QString takePick(bool& checked)
++    {
++        say("Looking at the file you picked");
++        progress = 1;
++        QFile in(picked);
++        if (!in.open(QIODevice::ReadOnly))
++        {
++            fail("That file couldn't be opened. Try picking it again.", true);
++            return QString();
++        }
++        const qint64 size = in.size();
++        const QByteArray header = in.read(0x10);
++#ifdef IRON_ENGINE
++        {
++            char* json = duo_ondevice_check_header(reinterpret_cast<const uint8_t*>(header.constData()),
++                                                   size_t(header.size()), uint64_t(std::max<qint64>(0, size)));
++            const QJsonObject o = QJsonDocument::fromJson(QByteArray(json ? json : "{}")).object();
++            duo_string_free(json);
++            if (!o.value("ok").toBool(true))
++            {
++                fail(o.value("message").toString(), true);
++                return QString();
++            }
++        }
++#endif
++        const bool local = !picked.startsWith("content:", Qt::CaseInsensitive) && QFileInfo(picked).isFile();
++#ifdef IRON_ENGINE
++        if (local)
++        {
++            say("Checking your Pokémon Black 2");
++            progress = 3;
++            const QString why = fullCheck(picked);
++            if (!why.isEmpty()) { fail(why, true); return QString(); }
++            checked = true;
++        }
++#endif
++        if (!copyPick && local) return picked;   // (tests: read in place)
++        const QString to = pickedCopyPath(dir), part = to + ".part";
++        QDir().mkpath(dir);
++        const QStorageInfo disk(dir);
++        if (disk.isValid() && disk.bytesAvailable() >= 0 && disk.bytesAvailable() < size * 2 + (64 << 20))
++        {
++            fail(QString("There isn't enough free space: Duotone needs about %1 GB free to set itself up.")
++                     .arg(double(size * 2 + (64 << 20)) / (1 << 30), 0, 'f', 1),
++                 true);
++            return QString();
++        }
++        say("Copying your Pokémon Black 2");
++        in.seek(0);
++        QFile out(part);
++        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
++        {
++            fail("Duotone couldn't write into its own folder:\n" + dir);
++            return QString();
++        }
++        QByteArray buf;
++        qint64 done = 0;
++        while (true)
++        {
++            buf = in.read(4 << 20);
++            if (buf.isEmpty()) break;
++            if (out.write(buf) != buf.size())
++            {
++                out.close();
++                QFile::remove(part);
++                fail("Copying the file failed (is the disk full?). Try again.", true);
++                return QString();
++            }
++            done += buf.size();
++            progress = 4 + int(done * 14 / std::max<qint64>(1, size));
++        }
++        out.close();
++        if (done != size || done == 0)
++        {
++            QFile::remove(part);
++            fail("The file couldn't be read to the end. Try picking it again.", true);
++            return QString();
++        }
++#ifdef IRON_ENGINE
++        if (!checked)
++        {
++            say("Checking your Pokémon Black 2");
++            const QString why = fullCheck(part);
++            if (!why.isEmpty()) { QFile::remove(part); fail(why, true); return QString(); }
++            checked = true;
++        }
++#endif
++        QFile::remove(to);
++        if (!QFile::rename(part, to))
++        {
++            QFile::remove(part);
++            fail("Duotone couldn't write into its own folder:\n" + dir);
++            return QString();
++        }
++        fprintf(stderr, "Duotone: the picked Black 2 copied into %s\n", to.toUtf8().constData());
++        return to;
 +    }
 +
 +    void run()
@@ -18640,30 +18785,30 @@ index 0000000..d2312e3
 +        const QString rom = RomPath(dir), stamp = patchStamp(bundle);
 +        if (!romMade(dir, bundle))
 +        {
-+            say("Looking for your Pokémon Black 2");
-+            const QString game = findGame();
++            bool checked = false;
++            QString game;
++            if (!picked.isEmpty())
++            {
++                game = takePick(checked);
++                if (game.isEmpty()) return;   // (failed: its words are shown with the button again)
++            }
++            else
++            {
++                say("Looking for your Pokémon Black 2");
++                game = findGame();
++            }
 +            if (game.isEmpty())
 +            {
-+                fail("Duotone needs your own copy of Pokémon Black 2 (US / Europe, the English game). "
-+#ifdef __ANDROID__
-+                     "Copy the game file (.nds) from your cartridge into this app's folder:\n" + dir +
-+                     "\nthen tap Try again.",
-+#else
-+                     "Choose the game file (.nds) you made from your cartridge, or copy it into:\n" + dir,
-+#endif
-+                     true);
++                fail(QString(), true);   // none yet: the page asks for it
 +                return;
 +            }
-+            say("Checking your Pokémon Black 2");
-+            progress = 5;
 +#ifdef IRON_ENGINE
-+            char* json = duo_ondevice_check_rom(game.toUtf8().constData());
-+            const QJsonObject o = QJsonDocument::fromJson(QByteArray(json ? json : "{}")).object();
-+            duo_string_free(json);
-+            if (!o.value("ok").toBool())
++            if (!checked)
 +            {
-+                fail(o.value("message").toString("That file couldn't be read."), true);
-+                return;
++                say("Checking your Pokémon Black 2");
++                progress = 5;
++                const QString why = fullCheck(game);
++                if (!why.isEmpty()) { fail(why, true); return; }
 +            }
 +#endif
 +            progress = 20;
@@ -18717,6 +18862,22 @@ index 0000000..d2312e3
 +    show();
 +    raise();
 +    setFocus();
++    clock.start();
++#ifndef IRON_RELEASE
++    // tests (tools/release/first_start_test.py; a file dialog can't be scripted): the files to
++    // "pick", '|' between them, one each time the page asks (after IRON_FIRST_START_PICK_MS,
++    // default 3000); read in place unless IRON_FIRST_START_PICK_COPY=1. IRON_FIRST_START_SHOT =
++    // a picture of the page before each pick (<prefix>-<n>.png) and once it's working
++    // (<prefix>-working.png); IRON_FIRST_START_RECORD = an MP4 of the page (ffmpeg, 30 fps).
++    for (const QString& f : qEnvironmentVariable("IRON_FIRST_START_PICK").split('|', Qt::SkipEmptyParts))
++        testPicks << f;
++    shotPrefix = qEnvironmentVariable("IRON_FIRST_START_SHOT");
++    // IRON_FIRST_START_SIZE=WxH: the window's size for the pictures (a headless test window
++    // keeps melonDS's small one)
++    const QStringList sz = qEnvironmentVariable("IRON_FIRST_START_SIZE").split('x');
++    if (sz.size() == 2 && sz[0].toInt() > 0 && sz[1].toInt() > 0) parent->window()->resize(sz[0].toInt(), sz[1].toInt());
++    if (qEnvironmentVariableIsSet("IRON_FIRST_START_RECORD")) startRecording(qEnvironmentVariable("IRON_FIRST_START_RECORD"));
++#endif
 +    connect(&timer, &QTimer::timeout, this, &FirstStart::tick);
 +    timer.start(33);
 +    start();
@@ -18724,6 +18885,7 @@ index 0000000..d2312e3
 +
 +FirstStart::~FirstStart()
 +{
++    stopRecording();
 +    if (job)
 +    {
 +        if (job->thread.joinable()) job->thread.join();
@@ -18731,7 +18893,7 @@ index 0000000..d2312e3
 +    }
 +}
 +
-+void FirstStart::start()
++void FirstStart::start(const QString& picked, bool copy)
 +{
 +    if (job)
 +    {
@@ -18742,16 +18904,59 @@ index 0000000..d2312e3
 +    job->dir = dir;
 +    job->bundle = bundle;
 +    job->chosen = Config::GetGlobalTable().GetQString("Duotone.BaseRom");
++    job->picked = picked;
++    job->copyPick = copy;
 +    job->thread = std::thread([j = job] { j->run(); });
++    stateSince = clock.elapsed();
++    lastState = 0;
++    workingShot = false;
 +    update();
++}
++
++bool FirstStart::asking() const { return job && job->state == -1 && job->noGame; }
++
++void FirstStart::snap(const QString& name)
++{
++    if (shotPrefix.isEmpty()) return;
++    QDir().mkpath(QFileInfo(shotPrefix).path());
++    grab().save(shotPrefix + "-" + name + ".png");
 +}
 +
 +void FirstStart::tick()
 +{
 +    update();
-+    if (done || !job || job->state != 1) return;
++    if (recorder) recordFrame();
++    if (!job) return;
++    const int st = job->state;
++    if (st != lastState) { lastState = st; stateSince = clock.elapsed(); }
++    if (st == -1) gamepad();
++    // tests: a picture of the work after a pick, the next pick when the page asks again
++    if (st == 0 && !job->picked.isEmpty() && !workingShot && clock.elapsed() - stateSince > 700)
++    {
++        workingShot = true;
++        snap("working");
++    }
++    if (asking() && !testPicks.isEmpty())
++    {
++        const int wait = qEnvironmentVariableIsSet("IRON_FIRST_START_PICK_MS") ? qEnvironmentVariableIntValue("IRON_FIRST_START_PICK_MS") : 3000;
++        if (clock.elapsed() - stateSince > wait)
++        {
++            snap(QString::number(++shotCount));
++            const QString f = testPicks.takeFirst();
++            fprintf(stderr, "Duotone: first start test pick %s\n", f.toUtf8().constData());
++            start(f, qEnvironmentVariableIsSet("IRON_FIRST_START_PICK_COPY"));
++            return;
++        }
++    }
++    if (asking() && testPicks.isEmpty() && !shotPrefix.isEmpty() && !lastShot && clock.elapsed() - stateSince > 1500)
++    {
++        lastShot = true;   // (the page left asking: its last picture)
++        snap(QString::number(++shotCount));
++    }
++    if (done || st != 1) return;
 +    done = true;
 +    timer.stop();
++    stopRecording();
 +    fprintf(stderr, "Duotone: first start done (%s)\n", RomPath(dir).toUtf8().constData());
 +    if (hidden) hidden->show();
 +    hide();
@@ -18778,28 +18983,105 @@ index 0000000..d2312e3
 +    return QWidget::eventFilter(o, e);
 +}
 +
++// The system's own file picker: the Mac's / Windows' open panel (starting in Downloads), Android's
++// (Storage Access Framework: the phone's Downloads, its SD card, Google Drive ...). Android takes
++// any file (file managers often don't know .nds: the content is checked instead); its answer is a
++// content:// name, which QFile reads (Qt's Android content file engine) and the job copies.
 +void FirstStart::chooseFile()
 +{
-+    const QString f = QFileDialog::getOpenFileName(this, "Your Pokémon Black 2", QDir::homePath(), "DS games (*.nds *.NDS)");
-+    if (f.isEmpty()) return;
-+    Config::Table cfg = Config::GetGlobalTable();
-+    cfg.SetQString("Duotone.BaseRom", f);
-+    Config::Save();
-+    start();
++    if (dialogOpen) return;
++#ifdef __ANDROID__
++    const QString filter;   // (a filter becomes MIME types there: .nds has none, nothing could be picked)
++    const QString from;
++#else
++    const QString filter = "Nintendo DS ROM (*.nds *.NDS);;All files (*)";
++    QString from = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
++    if (from.isEmpty() || !QDir(from).exists()) from = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
++    if (from.isEmpty() || !QDir(from).exists()) from = QDir::homePath();
++#endif
++    auto* d = new QFileDialog(this, "Choose your Pokémon Black 2", from, filter);
++    d->setFileMode(QFileDialog::ExistingFile);
++    d->setAcceptMode(QFileDialog::AcceptOpen);
++    d->setAttribute(Qt::WA_DeleteOnClose);
++    dialogOpen = true;
++    connect(d, &QFileDialog::urlSelected, this, [this](const QUrl& u) {
++        const QString f = u.isLocalFile() ? u.toLocalFile() : u.toString();
++        if (f.isEmpty()) return;
++        fprintf(stderr, "Duotone: Black 2 picked: %s\n", u.isLocalFile() ? "a file" : "a content name");
++        start(f, true);
++    });
++    connect(d, &QObject::destroyed, this, [this]() { dialogOpen = false; setFocus(); });
++    d->open();
++}
++
++void FirstStart::activate(int which)
++{
++    if (!job || job->state != -1) return;
++    if (which == BtnChoose) chooseFile();
++    else start();   // Look again / Try again
++}
++
++int FirstStart::hit(const QPoint& p) const
++{
++    if (chooseRect.contains(p)) return BtnChoose;
++    if (retryRect.contains(p)) return BtnRetry;
++    return -1;
 +}
 +
 +void FirstStart::mousePressEvent(QMouseEvent* e)
 +{
-+    if (!job || job->state != -1) return;
-+    const QPoint p = e->position().toPoint();
-+    if (retryRect.contains(p)) start();
-+    else if (chooseRect.contains(p)) chooseFile();
++    pressedBtn = (job && job->state == -1) ? hit(e->position().toPoint()) : -1;
++    if (pressedBtn >= 0) { focusBtn = pressedBtn; update(); }
++}
++
++// a tap / click counts when it comes up on the button it went down on
++void FirstStart::mouseReleaseEvent(QMouseEvent* e)
++{
++    const int b = pressedBtn;
++    pressedBtn = -1;
++    update();
++    if (b >= 0 && hit(e->position().toPoint()) == b) activate(b);
 +}
 +
 +void FirstStart::keyPressEvent(QKeyEvent* e)
 +{
-+    if (job && job->state == -1 && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_Space))
-+        start();
++    if (!job || job->state != -1) return;
++    switch (e->key())
++    {
++    case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Space:
++        activate(job->noGame ? focusBtn : BtnRetry);
++        break;
++    case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Tab: case Qt::Key_Backtab:
++        if (job->noGame) focusBtn = focusBtn == BtnChoose ? BtnRetry : BtnChoose;
++        padUsed = true;
++        update();
++        break;
++    default:
++        QWidget::keyPressEvent(e);
++        return;
++    }
++    e->accept();
++}
++
++// a controller (the DS buttons as mapped: what the emulator thread reads every frame, also before
++// a game runs): the D-pad moves between the buttons, A / Start presses
++void FirstStart::gamepad()
++{
++    auto* mw = qobject_cast<MainWindow*>(parentWidget());
++    EmuInstance* inst = mw ? mw->getEmuInstance() : nullptr;
++    if (!inst || dialogOpen) return;
++    const unsigned mask = inst->ironInputMask() & 0xFFF;
++    if (lastMask == 0x1000) lastMask = mask;
++    const unsigned pressed = lastMask & ~mask;   // active low
++    lastMask = mask;
++    const unsigned A = 1 << 0, Start = 1 << 3, Right = 1 << 4, Left = 1 << 5, Up = 1 << 6, Down = 1 << 7;
++    if (pressed & (Up | Down | Left | Right))
++    {
++        if (job->noGame) focusBtn = focusBtn == BtnChoose ? BtnRetry : BtnChoose;
++        padUsed = true;
++        update();
++    }
++    if (pressed & (A | Start)) activate(job->noGame ? focusBtn : BtnRetry);
 +}
 +
 +void FirstStart::paintEvent(QPaintEvent*)
@@ -18810,13 +19092,20 @@ index 0000000..d2312e3
 +    p.fillRect(rect(), Duo::Bg);
 +
 +    // one layout unit: the card (52 x 30 units) and everything on it fit the window at any size
-+    // (a fixed minimum of 8 px made a small window's buttons run over each other and the text)
-+    const int u = std::max(3, std::min({std::min(w, h) / 40, w / 56, h / 34}));
-+    const int cw = std::min(w - 2 * u, u * 52), ch = std::min(h - 2 * u, u * 30);
-+    const QRect card((w - cw) / 2, (h - ch) / 2, cw, ch);
++    // (a fixed minimum of 8 px made a small window's buttons run over each other and the text);
++    // a phone: the card fills the window less its cutout (bigger letters, finger-sized buttons)
++    const bool phone = TouchControls::PhoneLayout();
++    const QRect area = phone ? TouchControls::FullArea(w, h).toRect() : rect();
++    const int aw = area.width(), ah = area.height();
++    const int u = phone ? std::max(3, std::min(aw / 46, ah / 31)) : std::max(3, std::min({std::min(w, h) / 40, w / 56, h / 34}));
++    const int cw = std::min(aw - 2 * u, u * (phone ? 44 : 52)), ch = std::min(ah - 2 * u, u * 30);
++    const QRect card(area.x() + (aw - cw) / 2, area.y() + (ah - ch) / 2, cw, ch);
 +    DuoCard(p, card, u * 1.2);
 +
-+    // the logo
++    const int state = job ? job->state.load() : 0;
++    const bool ask = state == -1 && job->noGame;
++
++    // the logo (smaller while asking: the words and the button need the room)
 +    int y = card.y() + u * 2;
 +    static QImage logo;
 +    if (logo.isNull())
@@ -18828,8 +19117,8 @@ index 0000000..d2312e3
 +    QFont font = p.font();
 +    if (!logo.isNull())
 +    {
-+        const int lw = cw * 0.55, lh = logo.height() * lw / std::max(1, logo.width());
-+        const int lhMax = ch * 0.34, lh2 = std::min(lh, lhMax), lw2 = lw * lh2 / std::max(1, lh);
++        const int lw = cw * (ask ? 0.42 : 0.55), lh = logo.height() * lw / std::max(1, logo.width());
++        const int lhMax = ch * (ask ? 0.2 : 0.34), lh2 = std::min(lh, lhMax), lw2 = lw * lh2 / std::max(1, lh);
 +        p.drawImage(QRect(card.center().x() - lw2 / 2, y, lw2, lh2), logo);
 +        y += lh2 + u;
 +    }
@@ -18841,7 +19130,6 @@ index 0000000..d2312e3
 +        y += u * 5;
 +    }
 +
-+    const int state = job ? job->state.load() : 0;
 +    QString step, error;
 +    if (job)
 +    {
@@ -18880,11 +19168,61 @@ index 0000000..d2312e3
 +        Spinner(p, QPointF(card.center().x(), std::min<qreal>(y + u * 1.5, card.bottom() - u * 2)), u * 1.2);
 +        return;
 +    }
-+    // a problem: its words and what the player can do
++
++    if (ask)
++    {
++        // "Choose your Black 2 file...": one plain sentence, what was wrong with the last file
++        // (if one was tried), the big button; at the bottom the old way (copy it into the folder)
++        SetGameFont(font, std::max(7, int(u * 1.6)));
++        p.setFont(font);
++        OutlinedText(p, QRect(inner.x(), y, inner.width(), u * 2.5), Qt::AlignCenter, "Your Pokémon Black 2 is needed");
++        y += u * 2.8;
++        SetGameFont(font, std::max(7, int(u * 1.2)));
++        p.setFont(font);
++        p.setPen(Duo::Text);
++        p.drawText(QRect(inner.x(), y, inner.width(), u * 2.6), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
++                   "Pick the Black 2 (.nds) file you dumped from your cartridge.");
++        y += u * 2.8;
++        if (!error.isEmpty())
++        {
++            SetGameFont(font, std::max(7, int(u * 1.1)));
++            p.setFont(font);
++            p.setPen(Duo::Amber);
++            p.drawText(QRect(inner.x(), y, inner.width(), u * 3.4), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, error);
++        }
++        y += u * 3.4;
++        // the big button
++        const int bw = std::min(inner.width(), u * 30), bh = u * 4.6;
++        chooseRect = QRect(card.center().x() - bw / 2, y, bw, bh);
++        GameButton(p, chooseRect, Duo::Blue, bh * 0.3);
++        if (pressedBtn == BtnChoose) p.fillRect(chooseRect.adjusted(u / 2, u / 2, -u / 2, -u / 2), QColor(255, 255, 255, 24));
++        if (padUsed && focusBtn == BtnChoose) DuoHighlight(p, QRectF(chooseRect).adjusted(-u * 0.5, -u * 0.5, u * 0.5, u * 0.5), bh * 0.36, std::max(2, u / 3));
++        SetGameFont(font, std::max(8, int(bh * 0.42)));
++        p.setFont(font);
++        OutlinedText(p, chooseRect, Qt::AlignCenter, "Choose your Black 2 file...");
++        // the old way, small: the folder it's found in, and Look again
++        const int rh = u * 2.6, rw = u * 11;
++        const int ry = card.bottom() - u * 1.5 - rh;
++        retryRect = QRect(inner.right() - rw, ry, rw, rh);
++        GameButton(p, retryRect, Duo::Pink, rh * 0.3);
++        if (pressedBtn == BtnRetry) p.fillRect(retryRect.adjusted(u / 3, u / 3, -u / 3, -u / 3), QColor(255, 255, 255, 24));
++        if (padUsed && focusBtn == BtnRetry) DuoHighlight(p, QRectF(retryRect).adjusted(-u * 0.4, -u * 0.4, u * 0.4, u * 0.4), rh * 0.36, std::max(2, u / 3));
++        SetGameFont(font, std::max(7, int(rh * 0.42)));
++        p.setFont(font);
++        OutlinedText(p, retryRect, Qt::AlignCenter, "Look again");
++        SetGameFont(font, std::max(6, int(u * 0.85)));
++        p.setFont(font);
++        p.setPen(Duo::Dim);
++        const QRect fr(inner.x(), ry - u * 0.4, inner.width() - rw - u, rh + u * 0.8);
++        const QString folder = QFontMetrics(font).elidedText(QDir::toNativeSeparators(dir), Qt::ElideMiddle, fr.width());
++        p.drawText(fr, Qt::AlignLeft | Qt::AlignVCenter, "Or copy it into this folder, then press Look again:\n" + folder);
++        return;
++    }
++
++    // another problem (making the game, its files): its words and Try again
 +    SetGameFont(font, std::max(7, int(u * 1.5)));
 +    p.setFont(font);
-+    OutlinedText(p, QRect(inner.x(), y, inner.width(), u * 2.5), Qt::AlignCenter,
-+                 job->noGame ? "Your Pokémon Black 2 is needed" : "Something went wrong");
++    OutlinedText(p, QRect(inner.x(), y, inner.width(), u * 2.5), Qt::AlignCenter, "Something went wrong");
 +    y += u * 3;
 +    SetGameFont(font, std::max(7, int(u * 1.1)));
 +    p.setFont(font);
@@ -18892,34 +19230,52 @@ index 0000000..d2312e3
 +    const int by = card.bottom() - u * 5;
 +    p.drawText(QRect(inner.x(), y, inner.width(), by - y - u), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, error);
 +    const int bw = u * 13, bh = u * 3;
-+#ifdef __ANDROID__
-+    const bool choose = false;   // (a file picker gives content:// names: the folder instead)
-+#else
-+    const bool choose = job->noGame;
-+#endif
-+    const int total = choose ? bw * 2 + u * 2 : bw;
-+    int bx = card.center().x() - total / 2;
-+    if (choose)
-+    {
-+        chooseRect = QRect(bx, by, bw, bh);
-+        GameButton(p, chooseRect, Duo::Blue, bh * 0.3);
-+        SetGameFont(font, std::max(7, int(bh * 0.45)));
-+        p.setFont(font);
-+        OutlinedText(p, chooseRect, Qt::AlignCenter, "Choose file...");
-+        bx += bw + u * 2;
-+    }
-+    retryRect = QRect(bx, by, bw, bh);
++    retryRect = QRect(card.center().x() - bw / 2, by, bw, bh);
 +    GameButton(p, retryRect, Duo::Pink, bh * 0.3);
++    if (padUsed) DuoHighlight(p, QRectF(retryRect).adjusted(-u * 0.4, -u * 0.4, u * 0.4, u * 0.4), bh * 0.36, std::max(2, u / 3));
 +    SetGameFont(font, std::max(7, int(bh * 0.45)));
 +    p.setFont(font);
 +    OutlinedText(p, retryRect, Qt::AlignCenter, "Try again");
 +}
++
++// --- a recording of the page (tests: IRON_FIRST_START_RECORD) ---------------------------------
++// The page is a Qt widget drawn before any game runs, so the emulator's recorder (record_start)
++// can't see it: each tick's picture of it (grab, 1024 x 576) goes to ffmpeg as raw pixels, H.264.
++
++void FirstStart::startRecording(const QString& path)
++{
++    QString ff = QStandardPaths::findExecutable("ffmpeg");
++    for (const char* c : {"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"})
++        if (ff.isEmpty() && QFile::exists(c)) ff = c;
++    if (ff.isEmpty()) { fprintf(stderr, "Duotone: first start recording: no ffmpeg\n"); return; }
++    QDir().mkpath(QFileInfo(path).path());
++    recorder = new QProcess(this);
++    recorder->setProcessChannelMode(QProcess::ForwardedErrorChannel);
++    recorder->start(ff, {"-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1024x576", "-r", "30", "-i", "-",
++                         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", path});
++    if (!recorder->waitForStarted(5000)) { delete recorder; recorder = nullptr; }
++}
++
++void FirstStart::recordFrame()
++{
++    QImage img = grab().toImage().scaled(1024, 576, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
++    for (int row = 0; row < img.height(); row++) recorder->write(reinterpret_cast<const char*>(img.constScanLine(row)), img.width() * 3);
++}
++
++void FirstStart::stopRecording()
++{
++    if (!recorder) return;
++    recorder->closeWriteChannel();
++    recorder->waitForFinished(15000);
++    delete recorder;
++    recorder = nullptr;
++}
 diff --git a/src/frontend/qt_sdl/FirstStart.h b/src/frontend/qt_sdl/FirstStart.h
 new file mode 100644
-index 0000000..f649bac
+index 0000000..ea1c210
 --- /dev/null
 +++ b/src/frontend/qt_sdl/FirstStart.h
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,113 @@
 +/*
 +    Duotone: the player's first start (docs/ON_DEVICE_FILES.md, docs/RELEASE.md).
 +
@@ -18939,9 +19295,17 @@ index 0000000..f649bac
 +
 +    Steps 2 and 3 run on a thread behind this page: the Duotone logo, what's happening, a progress
 +    bar (check 0-20 %, patch 20-60 %, files 60-100 %); a problem shows its message with Try again
-+    (and on the PC "Choose file..." for the Black 2 dump, kept in Duotone.BaseRom). Where the
-+    player's game is looked for: Duotone.BaseRom, else any .nds file with the game code IREO in the
-+    data folder itself. When everything is in place already (Ready), there's no page at all.
++    Where the player's game is looked for: "Pokemon Black 2.nds" in the data folder (a file picked
++    before, copied there), Duotone.BaseRom (read in place: tests, older builds), else any .nds file
++    with the game code IREO in the data folder itself (copied there by hand: the old way). None, or
++    a wrong one: the page asks with a big "Choose your Black 2 file..." button (2026-12-04, the
++    lead: "people are not tech savvy"): the system's file picker (Mac / Windows open panel,
++    Android's Storage Access Framework, any file type), then the file's first bytes are checked (a
++    zip, a save, White 2, a trimmed copy: one line saying so, and the button again), the whole
++    check, and the copy into the data folder (so later starts and updates never ask again). The
++    file never leaves the device. Touch, mouse, keys and a controller (D-pad, A / Start).
++    Tests (not in the player build): IRON_FIRST_START_PICK, _PICK_MS, _PICK_COPY, _SHOT, _RECORD
++    (FirstStart.cpp's constructor). When everything is in place already (Ready), there's no page.
 +
 +    A developer's build has no bundle (make emulator): nothing of this runs, the ROM comes from the
 +    command line as before. IRON_BUNDLE_DIR (tests, not in the player build) points a developer's
@@ -18956,6 +19320,10 @@ index 0000000..f649bac
 +#include <QTimer>
 +#include <QWidget>
 +#include <QRect>
++#include <QElapsedTimer>
++
++class QProcess;
++#include <QStringList>
 +
 +class FirstStart : public QWidget
 +{
@@ -18981,15 +19349,25 @@ index 0000000..f649bac
 +protected:
 +    void paintEvent(QPaintEvent*) override;
 +    void mousePressEvent(QMouseEvent* e) override;
++    void mouseReleaseEvent(QMouseEvent* e) override;
 +    void keyPressEvent(QKeyEvent* e) override;
 +    bool eventFilter(QObject* o, QEvent* e) override;
 +
 +private:
 +    struct Job;
-+    void start();
++    enum { BtnChoose = 0, BtnRetry = 1 };
++    void start(const QString& picked = QString(), bool copy = true);
 +    void tick();
 +    void fitParent();
 +    void chooseFile();
++    void activate(int which);
++    int hit(const QPoint& p) const;
++    bool asking() const;
++    void gamepad();
++    void snap(const QString& name);
++    void startRecording(const QString& path);
++    void recordFrame();
++    void stopRecording();
 +
 +    QString dir, bundle;
 +    Job* job = nullptr;
@@ -18997,15 +19375,26 @@ index 0000000..f649bac
 +    QWidget* hidden = nullptr;   // the screen panel, hidden while this shows
 +    QRect retryRect, chooseRect;
 +    bool done = false;
++    int focusBtn = BtnChoose, pressedBtn = -1;
++    bool padUsed = false, dialogOpen = false;
++    unsigned lastMask = 0x1000;     // the DS buttons last tick (0x1000 = not read yet)
++    QElapsedTimer clock;
++    qint64 stateSince = 0;
++    int lastState = 0;
++    QStringList testPicks;          // tests: files to "pick" (IRON_FIRST_START_PICK)
++    QString shotPrefix;
++    int shotCount = 0;
++    bool workingShot = false, lastShot = false;
++    QProcess* recorder = nullptr;   // (tests: IRON_FIRST_START_RECORD)
 +};
 +
 +#endif
 diff --git a/src/frontend/qt_sdl/IronControl.cpp b/src/frontend/qt_sdl/IronControl.cpp
 new file mode 100644
-index 0000000..28a2b11
+index 0000000..ebadaf1
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronControl.cpp
-@@ -0,0 +1,1681 @@
+@@ -0,0 +1,1691 @@
 +/*
 +    Duotone remote control for tests (see IronControl.h). GPL-3.0, like melonDS.
 +*/
@@ -20421,6 +20810,16 @@ index 0000000..28a2b11
 +            if (c["backspace"].toInt() > 0) for (int i = 0; i < c["backspace"].toInt(); i++) ok = inst->battlePanel.typeKey("", Qt::Key_Backspace) && ok;
 +            if (c["enter"].toBool()) ok = inst->battlePanel.typeKey("", Qt::Key_Return) && ok;
 +            req->reply.set_value(ok ? answer({}) : failure("no name screen"));
++        }
++        else if (cmd == "capture")   // the next n frames' top screen as the renderer drew it (F10's burst; the run's debug folder, *-frames)
++        {
++            Capture(std::max(1, std::min(600, c["frames"].toInt(120))));
++            req->reply.set_value(answer({}));
++        }
++        else if (cmd == "route_dex" && c.contains("forget"))   // tests: a place walked through counts as never visited (its first-visit postcard again)
++        {
++            inst->battlePanel.forgetPlace(c["forget"].toString().toStdString());
++            req->reply.set_value(answer({}));
 +        }
 +        else if (cmd == "route_dex") { inst->battlePanel.toggleRouteDex(); req->reply.set_value(answer({})); }   // opens / closes it
 +        else if (cmd == "town_map")   // our Town Map over the map (fly: choosing where to fly; again closes it); choice: the place chosen in fly mode, once
@@ -51459,10 +51858,10 @@ index 0000000..aea17b7
 +#endif
 diff --git a/src/frontend/qt_sdl/PlaceBanner.cpp b/src/frontend/qt_sdl/PlaceBanner.cpp
 new file mode 100644
-index 0000000..f0664e2
+index 0000000..16d1357
 --- /dev/null
 +++ b/src/frontend/qt_sdl/PlaceBanner.cpp
-@@ -0,0 +1,1762 @@
+@@ -0,0 +1,1818 @@
 +// Duotone: the place-name banners (see PlaceBanner.h).
 +
 +#include "PlaceBanner.h"
@@ -51833,6 +52232,60 @@ index 0000000..f0664e2
 +            pendingFresh = 0;
 +        }
 +    }
++    // a choice is up (Frame::choiceUp): ours never covers it. A postcard whose stamps haven't
++    // landed (and settled) waits, not drawn, its clock frozen, and starts again once the choice
++    // has gone, so the first-visit stamp isn't lost; anything else of ours just goes
++    const qreal HoldBefore = MarkLandAt + 0.3;
++    if (cur.valid && f.field && f.choiceUp)
++    {
++        if (cur.arrival && (holding || elapsed() < HoldBefore))
++        {
++            if (!holding) { holding = true; heldFor = s64(nowFrame) - clock.at; holdCount++; changed = true; }
++            clock.at = s64(nowFrame) - heldFor;
++        }
++        else { cur.valid = false; holding = false; cutForChoice++; changed = true; }
++    }
++    else if (holding && cur.valid && f.field)
++    {
++        holding = false;   // the choice is gone: the postcard from the start (in, both stamps)
++        outAt = ArriveOutAt;
++        stampSounds = 0;
++        clock.start();
++        changed = true;
++    }
++    // held when the map went (her battle after the question, a screen): kept for when the player
++    // is back on that map with no choice up
++    if (holding && cur.valid && !f.field)
++    {
++        deferred = cur;
++        deferredWait = deferredAge = 0;
++        holding = false;
++        cur.valid = false;
++        changed = true;
++    }
++    if (deferred.valid)
++    {
++        if (!on || ++deferredAge > 60 * 120) deferred.valid = false;
++        else if (f.field && ps && !f.choiceUp && !cur.valid && !gameBand)
++        {
++            if (++deferredWait > 30)   // (the map faded in)
++            {
++                if (int(Rd16(nds, ps)) == deferred.zone)
++                {
++                    cur = deferred;
++                    outAt = ArriveOutAt;
++                    stampSounds = 0;
++                    ownTrigger = true;
++                    clock.start();
++                    replayCount++;
++                    changed = true;
++                }
++                deferred.valid = false;
++            }
++        }
++        else deferredWait = 0;
++    }
++    if (!cur.valid) holding = false;
 +    if (!on && cur.valid) { cur.valid = false; changed = true; }
 +    if (!f.field && cur.valid) { cur.valid = false; changed = true; }   // a battle / a menu screen / leaving the map
 +    if (cur.valid && elapsed() > (cur.kind == KDungeon ? CardOutAt + CardOut : outAt + (cur.arrival ? ArriveOut : LetterOut)) + 0.05) { cur.valid = false; changed = true; }
@@ -51967,7 +52420,7 @@ index 0000000..f0664e2
 +    if (!on) return;
 +    p.save();
 +    p.setRenderHint(QPainter::Antialiasing);
-+    if (cur.valid)
++    if (cur.valid && !holding)   // (held back while a choice is up: Frame::choiceUp)
 +    {
 +        if (cur.kind == KDungeon) paintDungeon(p, winW, winH);
 +        else if (cur.arrival) paintPostcard(p, winW, winH);
@@ -52759,7 +53212,7 @@ index 0000000..f0664e2
 +
 +bool PlaceBanner::hitCard(int x, int y) const
 +{
-+    return cur.valid && cur.arrival && !bandRect.isEmpty() && bandRect.contains(x, y) && !(cur.fresh > 0 && hitTier(x, y));
++    return cur.valid && !holding && cur.arrival && !bandRect.isEmpty() && bandRect.contains(x, y) && !(cur.fresh > 0 && hitTier(x, y));
 +}
 +
 +void PlaceBanner::dismissCard()
@@ -53199,7 +53652,7 @@ index 0000000..f0664e2
 +
 +bool PlaceBanner::hitTier(int x, int y) const
 +{
-+    return cur.valid && cur.fresh > 0 && !tierRect.isEmpty() && tierRect.adjusted(-6, -6, 6, 6).contains(x, y);
++    return cur.valid && !holding && cur.fresh > 0 && !tierRect.isEmpty() && tierRect.adjusted(-6, -6, 6, 6).contains(x, y);
 +}
 +
 +QJsonObject PlaceBanner::state() const
@@ -53209,8 +53662,8 @@ index 0000000..f0664e2
 +                  {"hiding", hidingSet}, {"shown", cur.valid}, {"zone", cur.zone}, {"name", cur.name},
 +                  {"kind", cur.kindWord}, {"dungeon", cur.valid && cur.kind == KDungeon}, {"season", cur.season},
 +                  {"weather", cur.weather}, {"fresh", cur.fresh}, {"partner", cur.partner},
-+                  {"elapsed", cur.valid ? elapsed() : -1.0}, {"count", shownCount}, {"tier", rect(tierRect)},
-+                  {"band", rect(bandRect)}, {"season_band", rect(seasonBandRect)}, {"window", QJsonArray{lastW, lastH}},
++                  {"elapsed", cur.valid ? elapsed() : -1.0}, {"count", shownCount}, {"tier", rect(holding ? QRectF() : tierRect)},
++                  {"band", rect(holding ? QRectF() : bandRect)}, {"season_band", rect(holding ? QRectF() : seasonBandRect)}, {"window", QJsonArray{lastW, lastH}},
 +                  {"season_card", seasonShown}, {"season_card_season", seasonCardSeason},
 +                  {"season_card_elapsed", seasonShown ? seasonClock.elapsed() / 1000.0 : -1.0},
 +                  {"season_card_forced", seasonShown && seasonForced}, {"season_card_hold", seasonShown && seasonOutAt > 1e8},
@@ -53222,15 +53675,17 @@ index 0000000..f0664e2
 +                  {"pending_arrival", QString::fromStdString(pendingArrival)},
 +                  {"toast", toastClock.isValid()}, {"toast_text", toastName + " -> " + toastPlace}, {"toast_count", toastCount},
 +                  {"phone", phone}, {"rosa", rosa}, {"own", ownTrigger}, {"hidden_frames", hiddenFrames},
++                  {"held", cur.valid && holding}, {"held_count", holdCount}, {"cut_for_choice", cutForChoice},
++                  {"deferred", deferred.valid}, {"replay_count", replayCount},
 +                  {"dbg_ps", int(dbgPs)}, {"dbg_field", int(dbgField)}, {"dbg_work", int(dbgWork)}};
 +    return o;
 +}
 diff --git a/src/frontend/qt_sdl/PlaceBanner.h b/src/frontend/qt_sdl/PlaceBanner.h
 new file mode 100644
-index 0000000..4bed1b6
+index 0000000..e0979cc
 --- /dev/null
 +++ b/src/frontend/qt_sdl/PlaceBanner.h
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,247 @@
 +/*
 +    Duotone: the place-name banners (GPL-3.0, same as melonDS). docs/MENUS.md "Place banners",
 +    mock-ups build/mockups/C/banner*.html, style build/mockups/STYLE.md "C: banners".
@@ -53342,6 +53797,12 @@ index 0000000..4bed1b6
 +        std::string firstVisit;         // the route Pokedex: a place walked into for the first time (the arrival card)
 +        std::vector<Partner> partners;  // co-op (empty = not in co-op)
 +        RouteDex* dex = nullptr;        // the route Pokedex: how the player is doing in a place (the lettering's reminder)
++        // a choice that takes input is up (the game's Yes / No or a list: ours or the field popups'
++        // cards, Bianca's question; our menu screens, the tier deck, the shop, the bag, our panels).
++        // Ours never covers one: a postcard whose stamps haven't landed waits, hidden, and plays
++        // from the start once the choice is gone (a battle in between: when back on that map);
++        // one already stamped, the lettering and a dungeon's card just go (2026-12-04)
++        bool choiceUp = false;
 +    };
 +    // Emulator thread, every frame: follows the game's band. True = something changed (redraw).
 +    bool update(melonDS::NDS* nds, const Frame& f);
@@ -53417,6 +53878,13 @@ index 0000000..4bed1b6
 +    // ours
 +    Shown cur;
 +    BannerClock clock;        // started with ours
++    // a choice up (Frame::choiceUp): the postcard held back (not drawn, clock frozen), or kept
++    // through a battle / a screen for when the player is back on its map
++    bool holding = false;
++    melonDS::s64 heldFor = 0;
++    Shown deferred;
++    int deferredWait = 0, deferredAge = 0;
++    int holdCount = 0, cutForChoice = 0, replayCount = 0;   // (tests)
 +    double outAt = 2.82;        // when ours slides out (s; earlier when the game's band is cut short)
 +    bool ownTrigger = false;
 +    int hiddenFrames = 0;
@@ -54725,10 +55193,10 @@ index 0000000..c4fa213
 +}
 diff --git a/src/frontend/qt_sdl/RouteDex.h b/src/frontend/qt_sdl/RouteDex.h
 new file mode 100644
-index 0000000..29a6dd2
+index 0000000..8da1db2
 --- /dev/null
 +++ b/src/frontend/qt_sdl/RouteDex.h
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,157 @@
 +#ifndef ROUTEDEX_H
 +#define ROUTEDEX_H
 +// Duotone: the route Pokedex's data. Which map the player is on, each area's wild Pokemon
@@ -54848,6 +55316,10 @@ index 0000000..29a6dd2
 +    int saveScan = 0;
 +    void enterZone(int zone);
 +    void loadSeen();
++public:
++    // tests (control route_dex forget): the place counts as never walked through (seen / visited)
++    void forget(const std::string& name) { seen.erase(name); visited.erase(name); saveSeen(); }
++private:
 +    void saveSeen() const;
 +    std::vector<std::string> seenPlaces() const;
 +
@@ -60911,10 +61383,10 @@ index 0000000..4fab8dd
 +#endif
 diff --git a/src/frontend/qt_sdl/TextUI.cpp b/src/frontend/qt_sdl/TextUI.cpp
 new file mode 100644
-index 0000000..ce41586
+index 0000000..9877426
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TextUI.cpp
-@@ -0,0 +1,4571 @@
+@@ -0,0 +1,4620 @@
 +/*
 +    Duotone text overlay for melonDS (GPL-3.0, same as melonDS).
 +    See TextUI.h.
@@ -60928,6 +61400,7 @@ index 0000000..ce41586
 +#include <cstdlib>
 +#include <cstring>
 +#include <set>
++#include <QJsonArray>
 +
 +#include <QDir>
 +#include <QFont>
@@ -61249,6 +61722,14 @@ index 0000000..ce41586
 +            break;
 +        }
 +    }
++    // when each menu block was first found (pre-arming: frame()); blocks gone are forgotten
++    std::map<u32, u32> seenNow;
++    for (u32 ml : menuLists)
++    {
++        auto it = menuFirstSeen.find(ml);
++        seenNow[ml] = it != menuFirstSeen.end() ? it->second : frameNo;
++    }
++    menuFirstSeen.swap(seenNow);
 +}
 +
 +bool TextUI::readBox(NDS* nds, u32 win, Box& b) const
@@ -61548,6 +62029,8 @@ index 0000000..ce41586
 +{
 +    State s;
 +    shopTalkNow = shopOpenerNow = false;   // (worked out again below; the name screen / the bag return early)
++    frameNo++;
++    preArmed.clear();
 +    renderRomPictures(nds);
 +    if (enabled && (--scanTimer <= 0)) { scan(nds); scanTimer = 4; }
 +    if (enabled && readNaming(nds, s.naming))
@@ -61650,7 +62133,15 @@ index 0000000..ce41586
 +            Menu m; Shop sh;
 +            if (!readMenu(nds, ml, m, sh)) continue;
 +            any = true;
-+            if (!windowOpen(nds, m.box)) continue;
++            if (!windowOpen(nds, m.box))
++            {
++                // a menu just set up whose window isn't on the screen yet: its place is cut out
++                // already (hide(), unless a message box is there), so the game's window can't show
++                // for the frame its tiles land in before the overlay reads it as open
++                auto fs = menuFirstSeen.find(ml);
++                if (!sh.valid && fs != menuFirstSeen.end() && frameNo - fs->second < PreArmFrames) preArmed.push_back(m.box);
++                continue;
++            }
 +            if (sh.valid) { if (!s.shopList.valid) { s.shopList = m; s.shop = sh; } }
 +            else if (!s.menu.valid) s.menu = m;   // Yes / No, choices (also over the shop)
 +        }
@@ -61758,6 +62249,12 @@ index 0000000..ce41586
 +                              && items.count(id) && !items[id].desc.isEmpty();
 +        }
 +        if (!any) scanTimer = 0;   // nothing valid any more: look again next frame
++        // a message printed to its end (or waiting for A) with no menu yet: a Yes / No or a list
++        // may come with the next frame, so look every frame meanwhile (every 4th frame let the
++        // game's own window show for up to 3 frames before ours took its place, 2026-12-04)
++        if (!s.menu.valid && !s.shopList.valid)
++            for (const Message& m : s.messages)
++                if (m.more && m.style == Speech) { scanTimer = std::min(scanTimer, 1); break; }
 +        if (!s.starter.valid && !s.shopList.valid) readPartner(s);
 +    }
 +    // (no text overlay: nothing kept; this else belongs to `if (enabled)`: a block between them
@@ -61822,6 +62319,7 @@ index 0000000..ce41586
 +    QString sig = signature(s);
 +    if (sig != lastSignature) { lastSignature = sig; stateVersion++; }
 +    state = s;
++    preArmedNow = int(preArmed.size());
 +    if (!s.shopList.valid) { gridSel = -1; gridPendingA = false; }
 +    // a menu closed under a queued walk (Up / Down to a row): drop the rest. Not on the screens
 +    // with no game menu that take Left / Right / B from taps (boy / girl, the starter choice)
@@ -61865,6 +62363,16 @@ index 0000000..ce41586
 +        layersHidden = want;
 +    }
 +    if (s.menu.valid) add(s.menu.box);
++    // menus set up but not yet drawn (frame()): cut out ahead, never over a message box
++    if (!s.menu.valid && !s.bag.valid && !s.naming.valid && !s.intro.valid && !s.starter.valid)
++        for (const Box& b : preArmed)
++        {
++            bool overMessage = false;
++            for (const Message& m : s.messages)
++                overMessage |= m.box.frm == b.frm && b.x - 1 < m.box.x + m.box.w + 1 && m.box.x - 1 < b.x + b.w + 1
++                            && b.y - 1 < m.box.y + m.box.h + 1 && m.box.y - 1 < b.y + b.h + 1;
++            if (!overMessage) add(b);
++        }
 +}
 +
 +QString TextUI::signature(const State& s)
@@ -62034,6 +62542,19 @@ index 0000000..ce41586
 +        out << lines.join("\n");
 +    }
 +    return out.join("\n\n");
++}
++
++QJsonObject TextUI::gameMenuState()
++{
++    std::lock_guard<std::mutex> lock(mutex);
++    const Box& b = state.menu.box;
++    return QJsonObject{{"valid", state.menu.valid}, {"box", QJsonArray{b.frm, b.x, b.y, b.w, b.h}}, {"prearmed", preArmedNow}};
++}
++
++bool TextUI::choiceUp()
++{
++    std::lock_guard<std::mutex> lock(mutex);
++    return state.menu.valid || state.shopList.valid || state.bag.valid;
 +}
 +
 +QStringList TextUI::menuRows()
@@ -65488,10 +66009,10 @@ index 0000000..ce41586
 +
 diff --git a/src/frontend/qt_sdl/TextUI.h b/src/frontend/qt_sdl/TextUI.h
 new file mode 100644
-index 0000000..6f2a52f
+index 0000000..cdbdf7d
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TextUI.h
-@@ -0,0 +1,507 @@
+@@ -0,0 +1,522 @@
 +/*
 +    Duotone text overlay for melonDS (GPL-3.0, same as melonDS).
 +
@@ -65617,6 +66138,13 @@ index 0000000..6f2a52f
 +    // the lines are drawn in our own box, without the reach toward the tail
 +    void setShopTalk(bool on) { shopTalkExt = on; }
 +    bool shopOpener() const { return shopOpenerNow; }   // a clerk's / the dealer's opening line is up
++    // a choice is up on the map: one of the game's menus (Yes / No, a list, drawn by us or the
++    // field popups), the shop's list or the bag. The place banner holds off meanwhile (it never
++    // covers a choice: PlaceBanner::Frame::choiceUp)
++    bool choiceUp();
++    // tests (state "game_menu"): the game's menu window now (valid, BMPWIN frame / x / y / w / h in
++    // tiles) and how many menus set up but not drawn yet have their place cut out ahead
++    QJsonObject gameMenuState();
 +    // tests (the control port's state "text_boxes"; tools/debug/text_boxes.py): each message box as
 +    // last painted: the box (window px), the game's window it stands for (window px), the font's
 +    // pixel size, the line height, each line's width, the style (0 speech, 1 sign), the text
@@ -65971,6 +66499,14 @@ index 0000000..6f2a52f
 +    // emulator thread
 +    std::vector<melonDS::u32> printers, menuLists, signs;   // candidate structs, found by scan()
 +    int scanTimer = 0;
++    // a menu block found by scan() (address -> the frame it was first found): one found in the
++    // last PreArmFrames whose window isn't drawn yet has its place cut out already, so the game's
++    // own window never shows for the frame it appears in (Bianca's Yes / No, 2026-12-04)
++    std::map<melonDS::u32, melonDS::u32> menuFirstSeen;
++    std::vector<Box> preArmed;                       // frame(): the boxes cut out ahead (hide())
++    int preArmedNow = 0;                             // (gameMenuState; under the mutex)
++    melonDS::u32 frameNo = 0;
++    static constexpr melonDS::u32 PreArmFrames = 30;
 +    std::map<melonDS::u32, Message> lastText;        // last text seen per message window
 +    Message introQuestion; bool introQuestionValid = false;   // the intro's last line, kept under its Yes / No
 +    std::deque<melonDS::u32> presses;                // DS buttons to press (1 << bit)

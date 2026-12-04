@@ -267,6 +267,9 @@ int duo_records_save(const char* dir);
  *   done); free waits for the thread. Strings are freed with duo_string_free. */
 typedef struct DuoOnDevice DuoOnDevice;
 char* duo_ondevice_check_rom(const char* path);
+/* duo_ondevice_check_header: the first bytes (16) + the file's size alone: {"ok":false,"message":...}
+ * for a zip, a save file, another game, a trimmed copy; else {"ok":true} (then check_rom decides). */
+char* duo_ondevice_check_header(const uint8_t* header, size_t len, uint64_t size);
 int duo_ondevice_needed(const char* rom_path, const char* out_dir);
 DuoOnDevice* duo_ondevice_start(const char* rom_path, const char* out_dir);
 int duo_ondevice_progress(const DuoOnDevice* job);

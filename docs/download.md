@@ -1,6 +1,8 @@
 # Download and get started
 
-Three steps: dump your cartridge, install the app, point it at your dump. The app does the rest.
+Three steps: dump your cartridge, install the app, pick your dump. The app does the rest.
+
+**Downloads:** [github.com/studio-soul-ltd/duotone/releases/latest](https://github.com/studio-soul-ltd/duotone/releases/latest). Every version is there, newest at the top.
 
 ## What you need
 
@@ -8,8 +10,8 @@ Three steps: dump your cartridge, install the app, point it at your dump. The ap
   UK and Europe in English; its game code is IREO). Not White 2, not Black, not a Japanese or
   European-language copy.
 - **A dump of it**: the game as a `.nds` file, made from *your* cartridge. Below is how.
-- **An Android phone or tablet**, or **a Mac with Apple Silicon** (M1 or newer) on macOS 26 or
-  later. Windows is coming soon.
+- **An Android phone or tablet**, **a Windows 10 or 11 PC** (64-bit), or **a Mac with Apple
+  Silicon** (M1 or newer) on macOS 26 or later.
 
 We never hand out the game, and the app contains none of it. It builds Duotone from your copy, on
 your device, and nothing is sent anywhere.
@@ -34,12 +36,11 @@ Either way you get a `.nds` file of about 512 MB. Keep it somewhere safe.
 
 ### Android
 
-1. Download the APK: *link coming soon*
+1. Download `Duotone-<version>-android.apk` from [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest).
 2. Open it. Android will ask whether to **allow installing unknown apps** from your browser or file
    manager. Allow it for that app, then go back and tap **Install**.
-3. Copy your Black 2 `.nds` file into Duotone's folder on the phone:
-   `Android/data/com.duotone.melonds/files/`. The easiest way is from a computer over USB. Some
-   phones hide that folder from their own file manager.
+3. Put your Black 2 `.nds` file anywhere on the phone (Downloads is fine). The app asks you to pick
+   it on its first start.
 
 Why "unknown apps"? Duotone isn't on the Play Store, and won't be. Android asks this for any app
 that doesn't come from a store. It doesn't mean something's wrong with it.
@@ -47,7 +48,7 @@ that doesn't come from a store. It doesn't mean something's wrong with it.
 
 ### Mac
 
-1. Download `Duotone.zip`: *link coming soon*
+1. Download `Duotone-<version>-mac.zip` from [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest).
 2. Double-click it. You get **Duotone**. Drag it into your **Applications** folder.
 3. The first time, open it like this, because we don't pay Apple to sign it yet:
    - **Right-click** (or Control-click) Duotone, choose **Open**, then **Open** again.
@@ -61,13 +62,18 @@ goes away.
 
 ### Windows
 
-Coming soon. I want it to be as easy as the other two before it goes out.
+1. Download `Duotone-Setup-<version>.exe` from [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest). (Or the `windows.zip`
+   if you'd rather not install anything: unzip it and open `Duotone.exe`.)
+2. Run it. Windows may say **"Windows protected your PC"**. Click **More info**, then **Run
+   anyway**. That's only because we don't pay for a code-signing certificate yet.
+3. Click through the installer. It installs for you only, so it doesn't ask for an admin password.
+4. Open **Duotone** from the Start menu.
 
 ## 3. First start
 
 1. Open Duotone. It shows **Setting up Duotone**.
-2. On a Mac it asks for your game: click **Choose file…** and pick your `.nds`. On Android it finds
-   the one you copied in.
+2. It asks you to pick your Black 2 file: tap or click **Choose your Black 2 file…** and pick your
+   `.nds`. Duotone keeps its own copy, so it never asks again.
 3. It checks the file is a clean English Black 2, builds Duotone from it, then gets the pictures
    and names ready. That takes about ten seconds.
 4. The save screen comes up. Pick an empty slot to start a new game.
@@ -84,6 +90,7 @@ Six slots, on the save screen. A slot with a game goes straight into it.
 |---|---|
 | Android | `Android/data/com.duotone.melonds/files/build/` |
 | Mac | `~/Library/Preferences/Duotone/build/` |
+| Windows | `%LOCALAPPDATA%\Duotone\build\` (paste that into the File Explorer address bar) |
 
 The files are `Duotone.sav` (slot 1) and `Duotone.slot2.sav` to `Duotone.slot6.sav`. **Back them
 up** now and then: copy them somewhere else. That's all a backup is.
@@ -95,15 +102,17 @@ up** now and then: copy them somewhere else. That's all a backup is.
 
 ## Updates
 
-New versions go up on GitHub Releases: *link coming soon*
+New versions go up on [GitHub Releases](https://github.com/studio-soul-ltd/duotone/releases/latest).
 
 - **Android:** install the new APK over the old one. Your saves stay. If you'd rather not check by
   hand, [Obtainium](https://github.com/ImranR98/Obtainium) can watch the releases page and update
   it for you: add the releases link as a new app.
 - **Mac:** download the new zip and replace the app in Applications. Your saves are in a separate
   folder, so they stay.
+- **Windows:** run the new installer over the old one. Your saves are in a separate folder, so
+  they stay.
 
-Your Black 2 file stays where it is, and an update rebuilds Duotone from it by itself.
+Duotone keeps its own copy of your Black 2 file, and an update rebuilds Duotone from it by itself.
 
 ## When something's wrong
 
@@ -117,11 +126,14 @@ The dump is trimmed. A whole dump is 512 MB. Dump it again without trimming.
 The file has been changed: a ROM hack, a patch, or a bad dump. Dump your cartridge again, fresh.
 
 ### "Your Pokémon Black 2 is needed"
-It didn't find your file. On Android, check it's in `Android/data/com.duotone.melonds/files/`
-and tap **Try again**. On a Mac, click **Choose file…** and pick it.
+It hasn't got your file yet. Tap or click **Choose your Black 2 file…** and pick it.
+
+### "That file is zipped" / "That looks like a save file"
+Pick the `.nds` file itself: unzip it first, and not the `.sav`.
 
 ### A black screen, a freeze, or something odd in a battle
-Open the menu (the round button, or M) and pick **Debug report**. It saves what just happened:
+Open the menu and go to **More → Debug report** (or press F11 on a computer). It saves what just happened:
 the game's memory and what the app was doing, no personal details. If it crashes, the app makes
 one by itself. You'll find them in the `build/debug/` folder next to your saves. Send me the folder
-and say what you were doing: *where to send reports: coming soon*
+and say what you were doing: open an issue on [GitHub](https://github.com/studio-soul-ltd/duotone/issues)
+and attach the folder as a zip.
