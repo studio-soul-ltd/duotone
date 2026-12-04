@@ -6,8 +6,8 @@
 //!   flags, u16 checksum, four 32-byte blocks A–D in an order chosen by the PID
 //!   (((PID & 0x3E000) >> 13) % 24) and XOR-encrypted with a generator (an LCG) seeded by the
 //!   checksum, then 84 bytes of battle stats encrypted with the same generator seeded by the
-//!   PID. The checksum is the sum of the 64 decrypted u16 of the blocks. (CLAUDE.md "Stat
-//!   training", `tools/engine/party_ram.py`.) [`PartyBytes`] decrypts, reads into core's
+//!   PID. The checksum is the sum of the 64 decrypted u16 of the blocks. (See the stat
+//!   training notes and `tools/engine/party_ram.py`.) [`PartyBytes`] decrypts, reads into core's
 //!   [`PartyMon`], writes the write-back fields and encrypts again.
 //! - **The battle's `BattleMon`** (the clients' copy of a Pokémon in battle, 0x224 bytes; the
 //!   emulator copies at least [`BATTLE_MON_MIN`]): what the battle panel and play_battler.py read
