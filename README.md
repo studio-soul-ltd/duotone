@@ -64,6 +64,15 @@ The game runs up to the first Gym for now. I'd rather have the start polished th
 half done, so later Gyms come as updates.
 Step by step: [Download and get started](docs/download.md).
 
+### Found a problem?
+
+**[Open an issue](https://github.com/studio-soul-ltd/duotone/issues/new/choose)**. That's the best way to tell us. Say what you were
+doing, what you expected and what happened, and which device you're on. A screenshot or a short
+video helps a lot. In the game, **More → Debug report** (or F11 on a computer) saves a report you
+can attach. It holds the game's state and no personal details.
+
+Ideas and questions are welcome there too.
+
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
 ## What this repository is

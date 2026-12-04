@@ -1,0 +1,33 @@
+name: Something's wrong
+description: A bug, a crash, or something that looks off
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. The more you can say, the faster we can fix it.
+        Please don't attach or ask for game files (ROMs).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What were you doing, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Where are you playing?
+      options: [Android, Windows, Mac]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Duotone version
+      description: The number on the release you downloaded, for example 0.1.2.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: A screenshot or a short video helps a lot. In the game, More → Debug report (or F11 on a computer) saves a report you can attach.
