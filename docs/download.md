@@ -48,26 +48,45 @@ that doesn't come from a store. It doesn't mean something's wrong with it.
 
 ### Mac
 
-1. Download `Duotone-<version>-mac.zip` from [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest).
-2. Double-click it. You get **Duotone**. Drag it into your **Applications** folder.
-3. The first time, open it like this, because we don't pay Apple to sign it yet:
-   - **Right-click** (or Control-click) Duotone, choose **Open**, then **Open** again.
-   - If the box only offers **Done** or **Move to Bin**: choose **Done**, open **System Settings →
+New to this? Go one step at a time.
+
+1. **Download.** On [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest),
+   click `Duotone-<version>-mac.zip`. It lands in your **Downloads** folder.
+2. **Unzip.** Open **Downloads** (the Dock, or Finder → Downloads). Double-click the zip. A file
+   called **Duotone** appears next to it.
+3. **Move it.** Drag **Duotone** into your **Applications** folder (Finder, left side). That keeps it
+   with your other apps.
+4. **Open it the first time like this**, because we don't pay Apple to sign it yet:
+   - Open **Applications**, **right-click** (or hold Control and click) **Duotone**, and choose **Open**.
+   - A box says it can't check the app. Click **Open**.
+   - If the box only offers **Done** or **Move to Bin**, click **Done**. Then open **System Settings →
      Privacy & Security**, scroll down to "Duotone was blocked…", click **Open Anyway**, type your
-     password, then **Open**.
-4. After that it opens like any other app.
+     password, and click **Open**.
+5. After that, it opens like any other app. Double-click it.
+
+Your Mac needs to be an Apple Silicon one (M1 or newer) on macOS 26 or later. Not sure? Click the
+Apple menu → **About This Mac**. It says "Chip: Apple M…".
 
 macOS asks because the app isn't signed by a paid Apple developer account. Once it is, this step
 goes away.
 
 ### Windows
 
-1. Download `Duotone-Setup-<version>.exe` from [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest). (Or the `windows.zip`
-   if you'd rather not install anything: unzip it and open `Duotone.exe`.)
-2. Run it. Windows may say **"Windows protected your PC"**. Click **More info**, then **Run
-   anyway**. That's only because we don't pay for a code-signing certificate yet.
-3. Click through the installer. It installs for you only, so it doesn't ask for an admin password.
-4. Open **Duotone** from the Start menu.
+New to this? Go one step at a time.
+
+1. **Download.** On [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest),
+   click `Duotone-Setup-<version>.exe`. Your browser saves it to **Downloads**. (Prefer not to
+   install anything? Take the `windows.zip` instead: right-click it, **Extract All**, and open
+   `Duotone.exe` inside.)
+2. **Run it.** Open **Downloads** and double-click the file. Windows may say **"Windows protected
+   your PC"**. That's only because we don't pay for a code-signing certificate yet.
+   - Click **More info**.
+   - Click **Run anyway**.
+3. **Click through the installer.** Press **Next** and then **Install**. It installs for you only,
+   so it never asks for an admin password.
+4. **Open it.** Press the **Start** button, type **Duotone**, and press Enter.
+
+Your PC needs to be 64-bit Windows 10 or 11. Nearly every PC from the last ten years is.
 
 ## 3. First start
 
