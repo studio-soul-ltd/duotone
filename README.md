@@ -15,6 +15,8 @@ beat it, and you can play the whole thing with a friend.
 
 </div>
 
+<p align="center"><img src=".github/readme/media/kyurem_save.gif" alt="The save screen, with Black Kyurem moving behind the slots" width="100%"></p>
+
 ## What it is
 
 Duotone is Black 2 with the same region and the same story. Everything around the battles is new.
@@ -24,6 +26,8 @@ and the trainers on the way there drop clues on how to beat it. Wild Pokémon ca
 their own. You can play with a friend, each on your own game and save.
 
 Battles run on our own engine, written in Rust. It's in this repository.
+
+<p align="center"><img src=".github/readme/media/battle_targets.gif" alt="Choosing a target in a double battle, each foe showing how hard the move hits" width="100%"></p>
 
 <table>
   <tr><td width="50%"><img src=".github/readme/card-doubles.svg" alt="Every battle a double" width="100%"></td><td width="50%"><img src=".github/readme/card-damage.svg" alt="See the damage" width="100%"></td></tr>
@@ -39,10 +43,35 @@ the more it carries. The whole list is in [Affixes and rarity](docs/affixes.md).
 
 <p align="center"><img src=".github/readme/rarity.svg" alt="The four rarity tiers: Trained, Gifted, Champion, Legendary" width="100%"></p>
 
+<p align="center"><img src=".github/readme/media/rare_glow.gif" alt="A Legendary-tier Riolu appearing with an amber shower of light" width="100%"></p>
+
+
+### Play it together
+
+Two players, two games, one world. You each keep your own save, and you can fight wild Pokémon and
+trainers side by side. It runs on the same Wi-Fi, with no server. Playing over the internet comes
+later.
+
+<p align="center"><img src=".github/readme/media/coop_follow.gif" alt="Two players walking along Route 20 together" width="100%"></p>
+
+### Menus, redrawn
+
+The Bag, the shops, the summary cards and the X menu are all redrawn. The Route Pokédex is a map
+of Unova. Touch, a controller and a keyboard all work, on a phone or a computer.
+
+<p align="center"><img src=".github/readme/media/xmenu_map.gif" alt="Opening the X menu, then the route Pokédex as a map of Unova" width="100%"></p>
+
 ### New places
 
 Two new areas sit before the first Gym. Each has its own rules, rare Pokémon and a boss at the end.
 No spoilers here. Read [Dungeons](docs/dungeons.md) when you're ready.
+
+### Seasons
+
+It stops at the first Gym for now. After that, new content comes in seasons, about every two to
+three weeks. Each one adds something: places, Gyms, ways to play. Think Path of Exile 2, not
+World of Warcraft or Final Fantasy 14. It's a single-player game with co-op for a friend. It
+isn't an MMO and I'm not trying to make one. It's free and always will be.
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
