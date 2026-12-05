@@ -3406,10 +3406,10 @@ index 0000000..e31b440
 +#endif
 diff --git a/src/frontend/qt_sdl/BattlePanel.cpp b/src/frontend/qt_sdl/BattlePanel.cpp
 new file mode 100644
-index 0000000..e99a684
+index 0000000..62bed82
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.cpp
-@@ -0,0 +1,10670 @@
+@@ -0,0 +1,10671 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +    See BattlePanel.h.
@@ -3590,6 +3590,7 @@ index 0000000..e99a684
 +            std::string acc, pp, prio, desc;
 +            std::getline(ss, acc, '\t'); std::getline(ss, pp, '\t'); std::getline(ss, prio, '\t'); std::getline(ss, desc, '\t');
 +            mi.accuracy = std::atoi(acc.c_str()); mi.pp = std::atoi(pp.c_str()); mi.priority = std::atoi(prio.c_str()); mi.desc = desc;
++            textUI.addMove(std::stoi(id), name, mi.type);
 +            moveInfo[std::stoi(id)] = mi;
 +        }
 +        else if (kind == "S") { speciesNames[std::stoi(id)] = name; textUI.addSpecies(std::stoi(id), name); }
@@ -19696,7 +19697,7 @@ index 0000000..ea1c210
 +#endif
 diff --git a/src/frontend/qt_sdl/IronControl.cpp b/src/frontend/qt_sdl/IronControl.cpp
 new file mode 100644
-index 0000000..183a5cb
+index 0000000..4027c28
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronControl.cpp
 @@ -0,0 +1,1693 @@
@@ -20725,7 +20726,7 @@ index 0000000..183a5cb
 +                }
 +                o["naming"] = nm;
 +                if (in.choiceSet >= 0)   // the starter's (set 0) / the gift's (set 1) choice screen (tests)
-+                    o["choice"] = QJsonObject{{"set", in.choiceSet}, {"sel", in.choiceSel}, {"step", in.choiceStep}, {"chosen", in.choiceChosen}};
++                    o["choice"] = QJsonObject{{"set", in.choiceSet}, {"sel", in.choiceSel}, {"step", in.choiceStep}, {"chosen", in.choiceChosen}, {"open", in.choiceOpen}};
 +            }
 +            o["caught"] = inst->battlePanel.caughtState();   // the caught screen (CaughtScreen.h)
 +            req->reply.set_value(answer(o));
@@ -61971,10 +61972,10 @@ index 0000000..4fab8dd
 +#endif
 diff --git a/src/frontend/qt_sdl/TextUI.cpp b/src/frontend/qt_sdl/TextUI.cpp
 new file mode 100644
-index 0000000..c26e918
+index 0000000..a05cb89
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TextUI.cpp
-@@ -0,0 +1,4676 @@
+@@ -0,0 +1,4931 @@
 +/*
 +    Duotone text overlay for melonDS (GPL-3.0, same as melonDS).
 +    See TextUI.h.
@@ -62559,11 +62560,45 @@ index 0000000..c26e918
 +                monLoop[set][i] = TrainerAnim{front.frames, front.dur, front.total, 0};
 +            }
 +        }
++    // their evolutions (a/0/1/9: per species 8 slots of u16 method, parameter, target; method 0 =
++    // empty; the first slot used is followed, two stages at most) and level-up moves (a/0/1/8:
++    // u16 move, u16 level pairs, a move of 0xFFFF ends them), for the description card
++    MonMore more[2][3];
++    u32 evoLen = 0, lvLen = 0;
++    const u8* evoArc = ps.romFile("a/0/1/9", evoLen);
++    const u8* lvArc = ps.romFile("a/0/1/8", lvLen);
++    auto u16at = [](const std::vector<u8>& v, size_t k) { return int(v[k] | v[k + 1] << 8); };
++    for (int set = 0; set < 2; set++)
++        for (int i = 0; i < 3; i++)
++        {
++            MonMore& m = more[set][i];
++            m.evo.push_back({Mons[set][i], 0, 0, QImage()});
++            for (int depth = 0; depth < 2 && evoArc; depth++)
++            {
++                const std::vector<u8> e = PokeSprite::NarcMember(evoArc, evoLen, m.evo.back().species);
++                MonStage next;
++                for (size_t k = 0; k + 6 <= e.size() && !next.species; k += 6)
++                    if (int method = u16at(e, k)) next = {u16at(e, k + 4), method, u16at(e, k + 2), QImage()};
++                if (!next.species) break;
++                m.evo.push_back(next);
++            }
++            for (MonStage& stg : m.evo)
++            {
++                PokeSprite::Anim front, back;
++                if (ps.render(stg.species, 0, false, false, false, front, back) && front.ok && !front.frames.empty())
++                    stg.pic = PokeSprite::Trim(front.frames[0]);
++            }
++            if (lvArc)
++            {
++                const std::vector<u8> l = PokeSprite::NarcMember(lvArc, lvLen, Mons[set][i]);
++                for (size_t k = 0; k + 4 <= l.size() && u16at(l, k) != 0xFFFF; k += 4) m.learn.push_back({u16at(l, k + 2), u16at(l, k)});
++            }
++        }
 +    std::lock_guard<std::mutex> lock(mutex);
 +    for (int i = 0; i < 3; i++) { romPortrait[i] = portrait[i]; romTrainer[i] = trainer[i]; }
 +    for (int g = 0; g < 2; g++) romIntroArt[g] = art[g];
 +    for (int set = 0; set < 2; set++)
-+        for (int i = 0; i < 3; i++) { romMon[set][i] = mon[set][i]; romMonAnim[set][i] = monLoop[set][i]; }
++        for (int i = 0; i < 3; i++) { romMon[set][i] = mon[set][i]; romMonAnim[set][i] = monLoop[set][i]; romMore[set][i] = more[set][i]; }
 +    romPicsVer++;
 +    stateVersion++;
 +}
@@ -62574,6 +62609,7 @@ index 0000000..c26e918
 +    if (romPicsUsed == romPicsVer) return;
 +    romPicsUsed = romPicsVer;
 +    for (int i = 0; i < 3; i++) { portraits[i] = romPortrait[i]; trainerAnim[i] = romTrainer[i]; }
++    for (int set = 0; set < 2; set++) for (int k = 0; k < 3; k++) monMore[set][k] = romMore[set][k];
 +    for (int g = 0; g < 2; g++) introArt[g] = romIntroArt[g];
 +    for (int set = 0; set < 2; set++)
 +        for (int i = 0; i < 3; i++) monAnim[set][i] = romMonAnim[set][i];
@@ -63315,6 +63351,7 @@ index 0000000..c26e918
 +        for (auto it = starterRects.rbegin(); it != starterRects.rend(); ++it)
 +            if (const auto& c = *it; c.first.contains(x, y))
 +            {
++                if (c.second == 20) { descOpen = !descOpen; stateVersion++; return true; }   // the description card's button
 +                if (!presses.empty()) return true;
 +                if (st.set == 1)
 +                {
@@ -65257,7 +65294,7 @@ index 0000000..c26e918
 +    i.sel = state.intro.sel;
 +    i.who = state.intro.who;
 +    i.cmd = lastIntroCmd;
-+    if (state.starter.valid) { i.choiceSet = state.starter.set; i.choiceSel = state.starter.sel; i.choiceStep = state.starter.step; i.choiceChosen = state.starter.chosen; }
++    if (state.starter.valid) { i.choiceSet = state.starter.set; i.choiceSel = state.starter.sel; i.choiceStep = state.starter.step; i.choiceChosen = state.starter.chosen; i.choiceOpen = descOpen; }
 +    if (rivalScene()) { i.rivalRect = rivalSprite; i.rivalScale = rivalScale; }
 +    i.genderK[0] = genderK[0]; i.genderK[1] = genderK[1];
 +    i.genderLog.assign(genderLog.begin(), genderLog.end());
@@ -65935,6 +65972,16 @@ index 0000000..c26e918
 +// overlay keeps one: Up / Down move it (taken from the game), A sends A for Yes and B for No.
 +void TextUI::starterInput(u32& mask)
 +{
++    // Y opens / closes the description card (the round button's key), never seen by the game
++    const u32 BtnY = 1u << 11;
++    if (state.starter.valid)
++    {
++        const bool y = !(mask & BtnY);
++        if (y && !descYHeld && !state.starter.chosen) { descOpen = !descOpen; stateVersion++; }
++        descYHeld = y;
++        mask |= BtnY;
++    }
++    else descYHeld = false;
 +    const u32 pad = mask;
 +    if (state.starter.valid && state.starter.set == 1)
 +    {
@@ -66109,6 +66156,9 @@ index 0000000..c26e918
 +    const bool pre = st.step < (int)PselChoose && !st.chosen;
 +    const bool choosing = st.step == (int)PselChoose;
 +    const bool confirming = !pre && !choosing;   // the pick animation, the question, after Yes
++    // the description card (below): its button shows while choosing and asking, the card while open
++    const bool cardBtnOn = !pre && !st.chosen && st.msg.empty();
++    const bool cardOn = cardBtnOn && descOpen;
 +
 +    // targets: while choosing the picked one's panel widens and it grows, the others shrink to
 +    // silhouettes; once picked its panel fills the screen and the others slide off
@@ -66136,6 +66186,7 @@ index 0000000..c26e918
 +        ease(starterAlpha[i], tA[i], k, 0.004);
 +        ease(starterTint[i], tT[i], kt, 0.4);
 +    }
++    ease(descRoom, cardOn ? 1.0 : 0.0, k, 0.002);
 +    // confirmed (Yes): the picked one hops and wiggles for a moment, happy to come along
 +    if (!st.chosen) happyStartMs = 0;
 +    else if (!happyStartMs) happyStartMs = now;
@@ -66209,8 +66260,10 @@ index 0000000..c26e918
 +    // laid out in the safe area (on a phone the on-screen controls cover the window's sides, so
 +    // the outer panels would be out of reach); the outer ones still reach the window's edges
 +    const QRectF safeArea = safeRect.isEmpty() ? QRectF(0, 0, W, H) : safeRect;
-+    const qreal span = safeArea.width() + lean;   // the slant needs a little more than the width
-+    qreal x = safeArea.left() - lean * 0.5;
++    // (the open description card takes the left of the safe area, the panels the rest)
++    const qreal cardW = safeArea.width() * 0.42 * descRoom;
++    const qreal span = safeArea.width() - cardW + lean;   // the slant needs a little more than the width
++    qreal x = safeArea.left() + cardW - lean * 0.5;
 +    const QPen borderPen(QColor(248, 248, 248), std::max(2.0, 2.4 * sy), Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin);
 +    for (int i = 0; i < 3; i++)
 +    {
@@ -66239,7 +66292,10 @@ index 0000000..c26e918
 +            // (the ROM's battle sprite, cropped tight: 60% of the panel; the official art it replaced
 +            // had a margin and took 74%)
 +            qreal h = panelH * 0.60 * starterScale[i], iw = h * img.width() / img.height();
-+            qreal cx = (l + r) / 2 + lean * 0.45, cy = topY + panelH * 0.46;
++            // (with the card open the left panel reaches behind the card to the window's edge, so it's
++            // centred on the part beside the card, eased with the card)
++            const qreal cl = (i == 0 && cardW > 0) ? l + (tapL - l) * descRoom : l;
++            qreal cx = (cl + r) / 2 + lean * 0.45, cy = topY + panelH * 0.46;
 +            p.save();
 +            p.setClipPath(panel);
 +            p.setRenderHint(QPainter::SmoothPixmapTransform, false);   // pixel art: sharp pixels
@@ -66316,136 +66372,336 @@ index 0000000..c26e918
 +            p.fillPath(tri, info.band);
 +        }
 +    }
-+    // what the highlighted one is good for and its moves: a compact box on the side away from the
-+    // highlighted Pokemon so its picture shows whole (left one: box on the right; middle and right
-+    // ones: on the left, where Yes / No aren't), sliding over when the choice changes; not once
-+    // it's been received
-+    // the description box: left side, middle (2026-12-05, the lead; the right for the left panel); when the pick changes the old
-+    // one fades out (FadeOut ms), then the new one fades in (FadeIn ms), by the clock, so it looks the
-+    // same whatever the paint rate (a headless test window paints only for its pictures)
-+    const bool descOn = !pre && !st.chosen && st.msg.empty();
-+    const int want = descOn ? (st.set ? 4 : 0) + st.sel : -1;
++    // The description card (2026-12-05: the lead picked "B" of three in-game mock-ups, then asked
++    // for it folded behind a round button). A round button top left with a little monster on it
++    // (tap it, or Y) opens it: the card grows out of the button as an opening circle, a dark sheet
++    // from off the left edge to a slant parallel to the panels', and the panels move right to make
++    // room (cardW above), so nothing ever covers the Pokemon. The button stays where it is (it
++    // closes the card again). The card: what it's good for, its evolutions (pictures from the ROM,
++    // how each is reached), the moves it knows at Lv. 5 and the next ones it learns (the ROM's
++    // learnset; renderRomPictures). When the pick changes the old contents fade out (FadeOut ms),
++    // then the new in (FadeIn ms), by the clock, so it looks the same whatever the paint rate (a
++    // headless test window paints only for its pictures). Not once it's been received.
++    const int want = cardBtnOn ? (st.set ? 4 : 0) + st.sel : -1;
 +    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 +    if (want != descShown)
 +    {
-+        // (the first box of a screen, or back from Yes / No: no fade out, it just fades in)
++        // (the first card of a screen, or back from Yes / No: no fade out, it just fades in)
 +        descPrev = (descShown >= 0 && want >= 0) ? descShown : -1;
 +        descShown = want;
 +        descChangeMs = nowMs;
 +    }
 +    const qreal FadeOut = 110, FadeIn = 170;
-+    auto drawDesc = [&](int which, qreal alpha)
-+    {
-+        if (which < 0 || alpha <= 0.01) return;
-+        p.save();
-+        p.setOpacity(alpha);
-+        const MonDesc& d = (which / 4 ? PartnerDesc : StarterDesc)[which % 4];
-+        const StarterInfo& info = (which / 4 ? Partners : Starters)[which % 4];
 +#if defined(__ANDROID__) || defined(IRON_PHONE_LAYOUT)
-+        const bool moveGrid = false;   // phone: the moves are named in the text instead (small screen)
++    const bool phoneUi = true;
 +#else
-+        const bool moveGrid = true;
++    static const bool phoneUi = qEnvironmentVariableIsSet("IRON_PHONE_LAYOUT");
 +#endif
-+        const qreal pad = 6 * s, chipH = 12 * s;
-+        // the pixel font at its smallest whole scale (one font pixel per window pixel up to a
-+        // 1.5x panel scale): the box stays small on a PC window and a phone alike
-+        const QFont descF = pixelFont(std::max(1, int(s * 0.66)));
-+        QFont tagF = descF, textF = descF;
-+        const qreal boxW = std::min<qreal>(260 * s, bar.width() - 170 * s);
-+        const qreal innerW = boxW - 2 * pad;
-+        // the text, with every move it names in that move's type colour; without the grid it
-+        // ends by naming the moves it knows ("Knows Tackle, Leer and Mud Shot.")
-+        QString plain = QString::fromUtf8(d.text);
-+        std::vector<std::pair<QString, int>> named;
-+        for (const DescMove& m : d.moves) if (m.name) named.push_back({QString::fromUtf8(m.name), m.type});
-+        if (!moveGrid && !named.empty())
++    const qreal br = 15 * s;   // the button's radius
++    const QPointF btnC(safeArea.left() + 14 * s + br, topY + 12 * s + br);
++    const qreal cardLeftX = safeArea.left() + safeArea.width() * 0.42 - lean * 0.5 - gap / 2;   // the sheet's slanted edge, bottom
++    const QRectF cardBox(safeArea.left() + 14 * s, topY + 12 * s, cardLeftX - safeArea.left() - 26 * s, bar.top() - 8 * s - (topY + 12 * s));
++    // the circle the card opens in: from the button to the sheet's farthest corner
++    QPainterPath reveal;
++    {
++        qreal farthest = 0;   // (not "far": a macro in Windows' headers)
++        for (const QPointF& c : {QPointF(cardLeftX + lean, topY), QPointF(cardLeftX, bottomY), QPointF(-lean * 2, bottomY), QPointF(-lean * 2, topY)})
++            farthest = std::max(farthest, std::hypot(c.x() - btnC.x(), c.y() - btnC.y()));
++        const qreal rr = std::max<qreal>(br, farthest * descRoom);
++        reveal.addEllipse(btnC, rr, rr);
++    }
++    const int shownNow = descShown >= 0 ? descShown : descPrev;
++    const QColor cardBand = shownNow >= 0 ? (shownNow / 4 ? Partners : Starters)[shownNow % 4].band : info.band;
++    auto drawCardBack = [&]()
++    {
++        if (descRoom <= 0.01) return;
++        p.save();
++        p.setClipPath(reveal);
++        QPainterPath sheet;
++        sheet.moveTo(-lean * 2, topY);
++        sheet.lineTo(cardLeftX + lean, topY);
++        sheet.lineTo(cardLeftX, bottomY);
++        sheet.lineTo(-lean * 2, bottomY);
++        sheet.closeSubpath();
++        QLinearGradient g(0, topY, 0, bottomY);
++        g.setColorAt(0, QColor(18, 20, 28, 246));
++        g.setColorAt(1, QColor(10, 11, 16, 246));
++        p.fillPath(sheet, g);
++        // a stripe in the type's colour inside the slanted edge, then the panels' white border
++        const qreal sw = 4 * s;
++        QPainterPath stripe;
++        stripe.moveTo(cardLeftX + lean - sw * 2.2, topY);
++        stripe.lineTo(cardLeftX + lean - sw * 1.2, topY);
++        stripe.lineTo(cardLeftX - sw * 1.2, bottomY);
++        stripe.lineTo(cardLeftX - sw * 2.2, bottomY);
++        stripe.closeSubpath();
++        p.fillPath(stripe, cardBand);
++        p.setPen(borderPen);
++        p.setBrush(Qt::NoBrush);
++        p.drawPath(sheet);
++        p.restore();
++    };
++    // how a stage is reached (the game's evolution methods; tools/species/evolutions.py)
++    auto howText = [&](int method, int param) -> QString {
++        if (method == 4) return QString("Lv. %1").arg(param);
++        if (method >= 1 && method <= 3) return "Friendship";
++        if (method == 8 || method == 19 || method == 20)
 +        {
-+            QString list;
-+            for (size_t i = 0; i < named.size(); i++)
-+                list += (i == 0 ? "" : i + 1 == named.size() ? " and " : ", ") + named[i].first;
-+            plain += " Knows " + list + ".";
++            auto it = items.find(param);
++            return it != items.end() ? it->second.name : QString("An item");
 +        }
-+        static const std::pair<const char*, int> laterMoves[] = {{"Tailwind", 2}, {"Rage Powder", 6}, {"Spore", 11}, {"Leech Seed", 11}};
-+        for (const auto& lm : laterMoves) named.push_back({QString(lm.first), lm.second});
++        if (method == 5 || method == 6) return "Trade";
++        return "Special";
++    };
++    auto moveOf = [&](int id) -> std::pair<QString, int> {
++        auto it = moveNames.find(id);
++        return it != moveNames.end() ? it->second : std::pair<QString, int>{QString("Move %1").arg(id), 0};
++    };
++    auto drawCard = [&](int which, qreal alpha)
++    {
++        if (which < 0 || alpha <= 0.01 || descRoom <= 0.01) return;
++        const MonDesc& d = (which / 4 ? PartnerDesc : StarterDesc)[which % 4];
++        const StarterInfo& in = (which / 4 ? Partners : Starters)[which % 4];
++        const MonMore& more = monMore[which / 4][which % 4];
++        p.save();
++        p.setClipPath(reveal);
++        p.setOpacity(alpha * std::min<qreal>(1, descRoom * 1.6));
++        const qreal pad = 6 * s;
++        const QRectF R = cardBox.adjusted(pad, 0, -pad, -pad);
++        const QFont titleF = pixelFont(unit), textF = pixelFont(std::max(1, int(s * 0.66)));
++        QFontMetricsF tfm(titleF), sfm(textF);
++        const QString tag = QString::fromUtf8(d.tag);
++        const QString title = tag.section(QString::fromUtf8(" · "), 0, 0), sub = tag.section(QString::fromUtf8(" · "), 1);
++        // the title and its line beside the button
++        const qreal hx = btnC.x() + br + 8 * s;
++        const QRectF head(hx, btnC.y() - br, R.right() - hx, 2 * br);
++        const qreal headH = tfm.height() + (sub.isEmpty() ? 0 : sfm.height());
++        qreal y = head.center().y() - headH / 2;
++        p.setFont(titleF);
++        shadowText(QRectF(head.left(), y, head.width(), tfm.height()), Qt::AlignLeft | Qt::AlignVCenter, title, in.band.lighter(165));
++        y += tfm.height();
++        if (!sub.isEmpty())
++        {
++            p.setFont(textF);
++            shadowText(QRectF(head.left(), y, head.width(), sfm.height()), Qt::AlignLeft | Qt::AlignVCenter, sub, QColor(170, 176, 196));
++        }
++        y = std::max(head.bottom(), y + sfm.height()) + 6 * s;
++        p.setPen(QPen(QColor(255, 255, 255, 40), std::max(1.0, s * 0.7)));
++        p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y));
++        y += 6 * s;
++        // the moves: the 4 known at Lv. 5 (the last 4 learned by then; the hand-written list
++        // without a ROM) and the next ones it learns
++        std::vector<std::pair<QString, int>> nowMoves;
++        std::vector<std::tuple<int, QString, int>> later;
++        if (!more.learn.empty())
++        {
++            std::vector<int> ids;
++            for (const auto& [lv, mv] : more.learn)
++                if (lv <= 5) { ids.erase(std::remove(ids.begin(), ids.end(), mv), ids.end()); ids.push_back(mv); }
++                else if (std::find(ids.begin(), ids.end(), mv) == ids.end()) { auto [n, t] = moveOf(mv); later.push_back({lv, n, t}); }
++            if (ids.size() > 4) ids.erase(ids.begin(), ids.end() - 4);
++            for (int mv : ids) nowMoves.push_back(moveOf(mv));
++        }
++        else
++            for (const DescMove& m : d.moves) if (m.name) nowMoves.push_back({QString::fromUtf8(m.name), m.type});
++        // the text (the evolution sentence goes: the row below shows it), every move it names
++        // in that move's type colour
++        QString plain = QString::fromUtf8(d.text);
++        plain.remove(QRegularExpression("\\s*At Lv\\. \\d+ it becomes [^.]+\\."));
++        std::vector<std::pair<QString, int>> named = nowMoves;
++        for (const DescMove& m : d.moves) if (m.name) named.push_back({QString::fromUtf8(m.name), m.type});
 +        QString html = plain.toHtmlEscaped();
 +        for (const auto& nm : named)
 +            html.replace(QRegularExpression("\\b" + QRegularExpression::escape(nm.first) + "\\b(?![^<]*</span>)"),
 +                         QString("<span style=\"color:%1\">%2</span>").arg((nm.second == 0 ? QColor(214, 204, 140) : MonTypeColors[nm.second % 18].lighter(135)).name()).arg(nm.first));   // Normal: khaki (its grey reads as white)
 +        QTextDocument doc, shade;
-+        for (QTextDocument* dd : {&doc, &shade})
-+        {
-+            dd->setDefaultFont(textF);
-+            dd->setDocumentMargin(0);
-+            dd->setTextWidth(innerW);
-+        }
++        for (QTextDocument* dd : {&doc, &shade}) { dd->setDefaultFont(textF); dd->setDocumentMargin(0); dd->setTextWidth(R.width()); }
 +        doc.setHtml(html);
 +        shade.setPlainText(plain);
-+        const qreal textH = doc.size().height();
-+        const qreal tagH = QFontMetricsF(tagF).height() + 2 * s;
-+        const qreal gridH = moveGrid ? 4 * s + 2 * chipH + 3 * s : 0;
-+        const qreal boxH = pad + tagH + textH + gridH + pad;
-+        // left side, in the middle of the space above the caption bar (kept inside the safe area);
-+        // for the left panel (Snivy, Scraggy) the right side, or it would cover the Pokemon
-+        const qreal tx = which % 4 == 0 ? bar.right() - boxW : bar.left();
-+        const qreal ty = std::max<qreal>(sr.top() + 6 * s, (sr.top() + bar.top()) / 2 - boxH / 2);
-+        QRectF box(tx, ty, boxW, boxH);
-+        QPainterPath dp;
-+        dp.addRoundedRect(box, 7 * s, 7 * s);
-+        p.fillPath(dp, QColor(10, 10, 14, 200));
-+        p.setPen(QPen(info.band.lighter(120), std::max(1.5, 1.4 * s)));
-+        p.drawPath(dp);
-+        qreal y = box.top() + pad;
-+        p.setFont(tagF);
-+        shadowText(QRectF(box.left() + pad, y, innerW, tagH), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(d.tag), info.band.lighter(160));
-+        y += tagH;
++        auto drawDoc = [&](QTextDocument& dd, const QColor& c, qreal off) {
++            p.save();
++            p.translate(R.left() + off, y + off);
++            QAbstractTextDocumentLayout::PaintContext ctx;
++            ctx.palette.setColor(QPalette::Text, c);
++            dd.documentLayout()->draw(&p, ctx);
++            p.restore();
++        };
++        drawDoc(shade, QColor(0, 0, 0, 160), std::max(1.0, s * 0.8));
++        drawDoc(doc, QColor(232, 234, 240), 0);
++        y += doc.size().height() + 8 * s;
++        // what's left: the evolution row's pictures get what the move lists don't need
++        const qreal labelH = sfm.height() + 3 * s, rowGap = 2.5 * s, rowH = sfm.height() + 2.5 * s;
++        const int moveRows = 4;
++        const qreal movesNeed = labelH + moveRows * rowH + (moveRows - 1) * rowGap;
++        const bool evoRow = more.evo.size() > 1;
++        qreal picH = 0;
++        if (evoRow) picH = std::clamp<qreal>(R.bottom() - y - movesNeed - labelH - sfm.height() - 10 * s, 0, 44 * s);
++        if (evoRow && picH >= 12 * s)
 +        {
-+            // the soft shadow (plain, dark), then the text in colour
-+            auto draw = [&](QTextDocument& dd, const QColor& c, qreal off) {
-+                p.save();
-+                p.translate(box.left() + pad + off, y + off);
-+                QAbstractTextDocumentLayout::PaintContext ctx;
-+                ctx.palette.setColor(QPalette::Text, c);
-+                dd.documentLayout()->draw(&p, ctx);
-+                p.restore();
-+            };
-+            draw(shade, QColor(0, 0, 0, 160), std::max(1.0, s * 0.8));
-+            draw(doc, QColor(236, 236, 240), 0);
-+        }
-+        y += textH;
-+        if (moveGrid)
-+        {
-+            y += 4 * s;
-+            // the moves it knows: a 2x2 grid of type-coloured cells
-+            const qreal cellGap = 3 * s, cellW = (innerW - cellGap) / 2;
-+            QFontMetricsF cfm(descF);
-+            for (int i = 0; i < 4; i++)
++            p.setFont(textF);
++            shadowText(QRectF(R.left(), y, R.width(), sfm.height()), Qt::AlignLeft | Qt::AlignVCenter, "Evolves", QColor(150, 156, 176));
++            y += labelH;
++            const int n = int(more.evo.size());
++            const qreal cw = R.width() / n;
++            for (int k = 0; k < n; k++)
 +            {
-+                const DescMove& m = d.moves[i];
-+                QRectF c(box.left() + pad + (i % 2) * (cellW + cellGap), y + (i / 2) * (chipH + cellGap), cellW, chipH);
-+                QPainterPath cp;
-+                cp.addRoundedRect(c, 3 * s, 3 * s);
-+                QColor col = m.name ? MonTypeColors[m.type % 18] : QColor(60, 60, 68);
-+                QLinearGradient g(c.topLeft(), c.bottomLeft());
-+                g.setColorAt(0, col.lighter(108));
-+                g.setColorAt(1, col.darker(122));
-+                p.fillPath(cp, g);
-+                p.setPen(QPen(m.name ? col.lighter(150) : QColor(96, 96, 104), std::max(1.0, 1.0 * s)));
-+                p.drawPath(cp);
-+                p.setFont(descF);
-+                QString label = m.name ? cfm.elidedText(QString::fromUtf8(m.name), Qt::ElideRight, cellW - 10 * s) : QString::fromUtf8("—");
-+                shadowText(c, Qt::AlignCenter, label, m.name ? QColor(255, 255, 255) : QColor(150, 150, 156));
++                const MonStage& stg = more.evo[k];
++                const QRectF cell(R.left() + k * cw, y, cw, picH);
++                if (!stg.pic.isNull())
++                {
++                    // whole pixels when it fits, else scaled down to the row
++                    const qreal f = std::min<qreal>({picH / stg.pic.height(), (cw - 28 * s) / stg.pic.width(), qreal(std::max(1, int(picH / stg.pic.height())))});
++                    const QSizeF sz(stg.pic.width() * f, stg.pic.height() * f);
++                    p.save();
++                    p.setRenderHint(QPainter::SmoothPixmapTransform, false);
++                    if (k > 0) p.setOpacity(p.opacity() * 0.85);
++                    p.drawImage(QRectF(cell.center().x() - sz.width() / 2, cell.bottom() - sz.height(), sz.width(), sz.height()), stg.pic);
++                    p.restore();
++                }
++                const QString nm = speciesNames.count(stg.species) ? speciesNames.at(stg.species) : QString("#%1").arg(stg.species);
++                shadowText(QRectF(cell.left(), cell.bottom() + 2 * s, cw, sfm.height()), Qt::AlignHCenter | Qt::AlignVCenter,
++                           sfm.elidedText(nm, Qt::ElideRight, cw - 4 * s), k == 0 ? QColor(248, 248, 250) : QColor(200, 204, 216));
++                if (k > 0)
++                {
++                    // the arrow between two stages, how it's reached above it
++                    const QPointF a(cell.left(), cell.center().y() + 4 * s);
++                    const qreal aw = 4 * s;
++                    QPainterPath tri;
++                    tri.moveTo(a + QPointF(-aw * 0.6, -aw)); tri.lineTo(a + QPointF(aw * 0.8, 0)); tri.lineTo(a + QPointF(-aw * 0.6, aw)); tri.closeSubpath();
++                    p.fillPath(tri, in.band.lighter(140));
++                    shadowText(QRectF(a.x() - cw * 0.5, a.y() - aw - 2 * s - sfm.height(), cw, sfm.height()), Qt::AlignHCenter | Qt::AlignVCenter,
++                               howText(stg.method, stg.param), in.band.lighter(165));
++                }
 +            }
++            y += picH + sfm.height() + 8 * s;
++        }
++        // two columns: what it knows now, what it learns next (the level on the right)
++        const qreal colGap = 6 * s, colW = (R.width() - colGap) / 2;
++        p.setFont(textF);
++        shadowText(QRectF(R.left(), y, colW, sfm.height()), Qt::AlignLeft | Qt::AlignVCenter, "Knows at Lv. 5", QColor(150, 156, 176));
++        if (!later.empty())
++            shadowText(QRectF(R.left() + colW + colGap, y, colW, sfm.height()), Qt::AlignLeft | Qt::AlignVCenter, "Learns next", QColor(150, 156, 176));
++        y += labelH;
++        const int fit = std::clamp(int((R.bottom() - y + rowGap) / (rowH + rowGap)), 0, moveRows);
++        auto pill = [&](const QRectF& row, const QString& name, int type, const QString& right)
++        {
++            QPainterPath rp;
++            rp.addRoundedRect(row, 4 * s, 4 * s);
++            const QColor col = name.isEmpty() ? QColor(70, 70, 78) : MonTypeColors[type % 18];
++            p.fillPath(rp, QColor(255, 255, 255, 14));
++            p.save();
++            p.setClipPath(rp);
++            QLinearGradient g(row.left(), 0, row.left() + row.width() * 0.7, 0);
++            g.setColorAt(0, QColor(col.red(), col.green(), col.blue(), 120));
++            g.setColorAt(1, QColor(col.red(), col.green(), col.blue(), 0));
++            p.fillRect(row, g);
++            p.fillRect(QRectF(row.left(), row.top(), 3 * s, row.height()), col.lighter(115));
++            p.restore();
++            p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 150), std::max(1.0, s * 0.8)));
++            p.setBrush(Qt::NoBrush);
++            p.drawPath(rp);
++            const QRectF tr = row.adjusted(8 * s, 0, -5 * s, 0);
++            const qreal rw = right.isEmpty() ? 0 : sfm.horizontalAdvance(right) + 4 * s;
++            shadowText(tr.adjusted(0, 0, -rw, 0), Qt::AlignLeft | Qt::AlignVCenter,
++                       name.isEmpty() ? QString::fromUtf8("—") : sfm.elidedText(name, Qt::ElideRight, tr.width() - rw), QColor(248, 248, 250));
++            if (!right.isEmpty()) shadowText(tr, Qt::AlignRight | Qt::AlignVCenter, right, QColor(170, 176, 196));
++        };
++        for (int r = 0; r < fit; r++)
++        {
++            const qreal ry = y + r * (rowH + rowGap);
++            if (r < int(nowMoves.size())) pill(QRectF(R.left(), ry, colW, rowH), nowMoves[r].first, nowMoves[r].second, QString());
++            else pill(QRectF(R.left(), ry, colW, rowH), QString(), 0, QString());
++            if (r < int(later.size()))
++                pill(QRectF(R.left() + colW + colGap, ry, colW, rowH), std::get<1>(later[r]), std::get<2>(later[r]), QString("Lv. %1").arg(std::get<0>(later[r])));
 +        }
 +        p.restore();
 +    };
++    // the button: dark, a ring in the type's colour, a little monster (drawn here: a round body,
++    // two pointed ears, big eyes, cheeks, a smile, feet) in that colour; closed, a soft ring
++    // pulses out of it now and then so it's found; Y beside it on a computer
++    auto drawButton = [&]()
++    {
++        if (!cardBtnOn) return;
++        p.save();
++        p.setRenderHint(QPainter::Antialiasing, true);
++        const QColor band = info.band;
++        if (!descOpen)
++        {
++            const qreal ph = (nowMs % 2400) / 2400.0;
++            if (ph < 0.6)
++            {
++                const qreal q = ph / 0.6;
++                p.setPen(QPen(QColor(band.red(), band.green(), band.blue(), int(150 * (1 - q))), std::max(1.5, 1.6 * s)));
++                p.setBrush(Qt::NoBrush);
++                p.drawEllipse(btnC, br * (1 + 0.45 * q), br * (1 + 0.45 * q));
++            }
++        }
++        QRadialGradient bg(btnC - QPointF(br * 0.3, br * 0.4), br * 1.4);
++        bg.setColorAt(0, QColor(40, 44, 58, 245));
++        bg.setColorAt(1, QColor(14, 15, 21, 245));
++        p.setBrush(bg);
++        p.setPen(QPen(descOpen ? QColor(248, 248, 248) : band.lighter(130), std::max(1.5, 1.8 * s)));
++        p.drawEllipse(btnC, br, br);
++        const qreal u = br / 10.0;
++        const QPointF c = btnC + QPointF(0, 0.6 * u);
++        const QColor body = band.lighter(150), edge = band.darker(170);
++        QPainterPath ears;
++        ears.moveTo(c + QPointF(-5.6 * u, -1.5 * u)); ears.lineTo(c + QPointF(-5.2 * u, -7.6 * u)); ears.lineTo(c + QPointF(-1.2 * u, -4.2 * u)); ears.closeSubpath();
++        ears.moveTo(c + QPointF(5.6 * u, -1.5 * u)); ears.lineTo(c + QPointF(5.2 * u, -7.6 * u)); ears.lineTo(c + QPointF(1.2 * u, -4.2 * u)); ears.closeSubpath();
++        QPainterPath mon;
++        mon.addRoundedRect(QRectF(c.x() - 6.2 * u, c.y() - 5 * u, 12.4 * u, 10.4 * u), 5.2 * u, 5.2 * u);
++        mon.addEllipse(c + QPointF(-3.2 * u, 5.4 * u), 2 * u, 1.3 * u);   // feet
++        mon.addEllipse(c + QPointF(3.2 * u, 5.4 * u), 2 * u, 1.3 * u);
++        mon = mon.united(ears);
++        p.setPen(QPen(edge, std::max(1.0, 0.9 * u)));
++        p.setBrush(body);
++        p.drawPath(mon);
++        p.setPen(Qt::NoPen);
++        for (int side : {-1, 1})
++        {
++            const QPointF e = c + QPointF(side * 2.4 * u, -0.8 * u);
++            p.setBrush(QColor(255, 255, 255));
++            p.drawEllipse(e, 1.7 * u, 2.0 * u);
++            p.setBrush(QColor(28, 30, 40));
++            p.drawEllipse(e + QPointF(side * 0.2 * u, 0.4 * u), 1.0 * u, 1.25 * u);
++            p.setBrush(QColor(255, 255, 255));
++            p.drawEllipse(e + QPointF(side * 0.2 * u - 0.4 * u, -0.2 * u), 0.4 * u, 0.4 * u);
++            p.setBrush(QColor(255, 140, 170, 170));
++            p.drawEllipse(c + QPointF(side * 4.2 * u, 1.8 * u), 1.1 * u, 0.7 * u);   // cheeks
++        }
++        QPainterPath smile;
++        smile.moveTo(c + QPointF(-1.4 * u, 2.0 * u));
++        smile.quadTo(c + QPointF(0, 3.4 * u), c + QPointF(1.4 * u, 2.0 * u));
++        p.setPen(QPen(QColor(28, 30, 40), std::max(1.0, 0.7 * u), Qt::SolidLine, Qt::RoundCap));
++        p.setBrush(Qt::NoBrush);
++        p.drawPath(smile);
++        if (!phoneUi && !descOpen)
++        {
++            // the key, as a small badge on its lower right
++            const QPointF kc = btnC + QPointF(br * 0.78, br * 0.78);
++            const qreal kr = 6 * s;
++            p.setBrush(QColor(248, 248, 248));
++            p.setPen(Qt::NoPen);
++            p.drawEllipse(kc, kr, kr);
++            p.setFont(pixelFont(std::max(1, int(s * 0.66))));
++            p.setPen(QColor(20, 22, 30));
++            p.drawText(QRectF(kc.x() - kr, kc.y() - kr, 2 * kr, 2 * kr), Qt::AlignCenter, "Y");
++        }
++        p.restore();
++        const qreal hit = br + 6 * s;
++        starterRects.push_back({QRectF(btnC.x() - hit, btnC.y() - hit, 2 * hit, 2 * hit), 20});
++    };
++    drawCardBack();
 +    {
 +        const qreal t = qreal(nowMs - descChangeMs);
 +        const qreal inStart = descPrev >= 0 ? FadeOut : 0;
-+        if (descPrev >= 0 && t < FadeOut) drawDesc(descPrev, 1 - t / FadeOut);
-+        const qreal k = std::clamp((t - inStart) / FadeIn, qreal(0), qreal(1));
-+        drawDesc(descShown, k * k * (3 - 2 * k));   // smoothstep
-+        if (descShown >= 0 && t < inStart + FadeIn) starterAnimating = true;   // keep redrawing while it fades
++        if (descPrev >= 0 && t < FadeOut) drawCard(descPrev, 1 - t / FadeOut);
++        const qreal kk = std::clamp((t - inStart) / FadeIn, qreal(0), qreal(1));
++        drawCard(descShown, kk * kk * (3 - 2 * kk));   // smoothstep
++        if ((descShown >= 0 && t < inStart + FadeIn) || (descRoom > 0 && descRoom < 1) || (cardBtnOn && !descOpen))
++            starterAnimating = true;   // keep redrawing while it fades, opens or pulses
 +    }
++    drawButton();
 +    if (st.step == (int)PselAsk)
 +    {
 +        p.setFont(big);
@@ -66507,7 +66763,7 @@ index 0000000..c26e918
 +        if (choosing)
 +        {
 +            p.setFont(small);
-+            shadowText(in, Qt::AlignRight | Qt::AlignVCenter, "A: choose");
++            shadowText(in, Qt::AlignRight | Qt::AlignVCenter, "A: choose");   // (Y: the card, on its button)
 +        }
 +    }
 +}
@@ -66653,10 +66909,10 @@ index 0000000..c26e918
 +
 diff --git a/src/frontend/qt_sdl/TextUI.h b/src/frontend/qt_sdl/TextUI.h
 new file mode 100644
-index 0000000..456dad0
+index 0000000..f451497
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TextUI.h
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,562 @@
 +/*
 +    Duotone text overlay for melonDS (GPL-3.0, same as melonDS).
 +
@@ -66699,6 +66955,8 @@ index 0000000..456dad0
 +public:
 +    void addItem(int id, const std::string& name, const std::string& desc, int price = 0);
 +    void addSpecies(int id, const std::string& name) { speciesNames[id] = QString::fromStdString(name); }
++    // battle_data.tsv M lines: a move's name and type (the choice screens' move lists)
++    void addMove(int id, const std::string& name, int type) { moveNames[id] = {QString::fromStdString(name), type}; }
 +    // Folder with the pixel font (any .otf / .ttf; Duotone assets/). Loaded on first paint.
 +    void setFontDir(const std::string& dir);
 +    void setItemIconDir(const std::string& dir) { itemIconDir = dir; }   // <item>.png (make build)
@@ -66763,7 +67021,7 @@ index 0000000..456dad0
 +                       std::vector<std::pair<QRectF, int>> buttons;   // the intro's big buttons as last painted (window coordinates; 0 Boy, 1 Girl, 2 OK, 3 Yes, 4 No; tests)
 +                       bool naming = false, rival = false; int species = 0; QString name;
 +                       // the starter's / the gift's choice screen (tests): set 0 starter / 1 gift, -1 none; sel = its cursor; step = the starter's psel step / the gift's phase
-+                       int choiceSet = -1, choiceSel = 0, choiceStep = 0; bool choiceChosen = false; };
++                       int choiceSet = -1, choiceSel = 0, choiceStep = 0; bool choiceChosen = false, choiceOpen = false; };
 +    IntroInfo introInfo();
 +    // the phone keyboard's top edge in window pixels (0 = no keyboard): the name card moves above it
 +    void setKeyboardTop(int y) { keyboardTop = y; }
@@ -66967,7 +67225,11 @@ index 0000000..456dad0
 +    // painting thread: the description box (left side, middle; 2026-12-05, the lead): the one shown
 +    // (set * 4 + sel, -1 none), the one before it and when it changed: it fades out, then the new one in
 +    int descShown = -1, descPrev = -1;
++    double descRoom = 0;                         // painting thread: 0..1, how far the description card is in (eased; the panels make room for it)
 +    long long descChangeMs = 0;
++    // the description card is folded behind a round button (2026-12-05, the lead): open or not
++    // (a tap on the button or Y; kept for both screens), and Y held (one toggle per press)
++    bool descOpen = false, descYHeld = false;
 +    QImage starterImg[3];                         // the first frame, 8x (the nickname card)
 +    // The three Pokemon's idle loops (2026-12-03, the lead: "animate the starter Pokemon"): their
 +    // battle fronts' whole idle loop at 1x (every frame the size of the loop's box, so the feet stay
@@ -67045,6 +67307,14 @@ index 0000000..456dad0
 +    // the starters' / gifts' front idle loops at 1x ([set][i], as romMon; originX unused):
 +    // romMonAnim = emulator thread, monAnim = painting thread (syncRomPictures)
 +    TrainerAnim romMonAnim[2][3], monAnim[2][3];
++    // The starters' / gifts' evolutions and level-up moves from the running ROM (the description
++    // card, 2026-12-05): each stage (the Pokemon itself first) with how it's reached (the game's
++    // method + parameter: 4 = level, 8 = use an item, ...) and its battle front's first frame at
++    // 1x, trimmed; the learnset as (level, move) pairs in the ROM's order. romMore = emulator
++    // thread, monMore = painting thread (syncRomPictures), as the pictures.
++    struct MonStage { int species = 0, method = 0, param = 0; QImage pic; };
++    struct MonMore { std::vector<MonStage> evo; std::vector<std::pair<int, int>> learn; };
++    MonMore romMore[2][3], monMore[2][3];
 +    // Nate's / Rosa's picture from the game's own intro (PokeSprite::introArt: the texture the
 +    // game shows when Juniper asks "Are you a boy or a girl?", 128 x 256, trimmed to the figure;
 +    // 2026-12-02, the lead): the boy / girl screen and the player-alone screen show it in place of
@@ -67136,6 +67406,7 @@ index 0000000..456dad0
 +    struct GridPress { bool on = false, bag = false, dragged = false, held = false; int cell = -1; QPointF start; qreal startPos = 0;
 +                       std::chrono::steady_clock::time_point at; } press;
 +    std::map<int, QString> speciesNames;
++    std::map<int, std::pair<QString, int>> moveNames;   // id -> name, type
 +    int lastBagPocket = -1;
 +    int holdItem = 0;                     // item shown by a held card (0 none)
 +    void tapCell(bool bag, int cell);
