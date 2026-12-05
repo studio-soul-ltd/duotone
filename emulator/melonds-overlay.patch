@@ -27204,10 +27204,10 @@ index 0000000..663e6b0
 +#endif
 diff --git a/src/frontend/qt_sdl/IronStick.cpp b/src/frontend/qt_sdl/IronStick.cpp
 new file mode 100644
-index 0000000..5c6a458
+index 0000000..c583a16
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronStick.cpp
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,290 @@
 +// Duotone: the analog stick and grid movement, the emulator's side (IronStickGame.h; the logic is
 +// IronStick.h, docs/CONTROLLER.md).
 +#include "IronStickGame.h"
@@ -27292,6 +27292,15 @@ index 0000000..5c6a458
 +
 +void Load(Config::Table& cfg)
 +{
++    // The on-screen stick is the phone's default (the lead, 2026-12-03 and again 2026-12-05).
++    // melonDS writes every default it reads into melonDS.toml, so a config from before then holds
++    // "TouchStick = 0" (the D-pad) without anyone having chosen it: set to the stick once, marked
++    // by Duotone.TouchStickDefaultOn (after that, the player's own choice is kept).
++    if (!cfg.GetBool("Duotone.TouchStickDefaultOn"))
++    {
++        cfg.SetInt("Duotone.TouchStick", 1);
++        cfg.SetBool("Duotone.TouchStickDefaultOn", true);
++    }
 +    Settings s;
 +    s.stick = cfg.GetBool("Duotone.Stick");
 +    s.side = std::clamp(cfg.GetInt("Duotone.StickSide"), 0, 1);
@@ -27491,10 +27500,10 @@ index 0000000..5c6a458
 +#endif
 diff --git a/src/frontend/qt_sdl/IronStick.h b/src/frontend/qt_sdl/IronStick.h
 new file mode 100644
-index 0000000..8329d25
+index 0000000..0897145
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronStick.h
-@@ -0,0 +1,426 @@
+@@ -0,0 +1,440 @@
 +// Duotone: the analog stick and grid movement (2026-12-02, docs/CONTROLLER.md).
 +//
 +// Black 2 is played on a grid: one press = one tile. This file turns
@@ -27639,6 +27648,7 @@ index 0000000..8329d25
 +{
 +    static constexpr int TurnWalkFrames = 9;        // held this many frames, a turn becomes a step
 +    static constexpr double HoldMs = 170;           // a press longer than this (real time) is a hold
++    static constexpr double RejoinMs = 120;         // pressed again this soon after a hold let go = still that walk
 +    static constexpr int ReleaseGrace = 24;         // frames a released tap still waits for its step
 +    static constexpr int TurnFrames = 4;            // a light push presses at most this long (1 frame turns)
 +    static constexpr double RepeatFirstMs = 300, RepeatMs = 90;   // menus
@@ -27654,6 +27664,7 @@ index 0000000..8329d25
 +    int startFacing = None, startX = 0, startZ = 0;
 +    bool startKnown = false, stepSeen = false, turnSeen = false;
 +    double releasedMs = -1;     // the tap's real length, once released
++    double holdEndMs = -1e9;    // when the last hold let go (real time)
 +    int grace = 0;
 +    int turnPressed = 0, turnDir = None;
 +    // menus
@@ -27662,7 +27673,7 @@ index 0000000..8329d25
 +
 +    void reset()
 +    {
-+        phase = Idle; cur = None; curRun = false; stepSeen = turnSeen = false; releasedMs = -1; grace = 0;
++        phase = Idle; cur = None; curRun = false; holdEndMs = -1e9; stepSeen = turnSeen = false; releasedMs = -1; grace = 0;
 +        turnPressed = 0; turnDir = None;
 +        pulseDir = None; pulseCount = 0; pulseDown = pulseUp = 0;
 +    }
@@ -27689,6 +27700,7 @@ index 0000000..8329d25
 +        if (strength && in.dir != None && in.band == Light)
 +        {
 +            // a light push: turn to face that way, never step
++            if (phase == Hold) holdEndMs = in.nowMs;   // (a stick swept round through the middle)
 +            phase = Idle;
 +            if (in.dir != turnDir) { turnDir = in.dir; turnPressed = 0; }
 +            if (in.facing != None && in.facing != in.dir && turnPressed < TurnFrames)
@@ -27726,11 +27738,22 @@ index 0000000..8329d25
 +                    return out;
 +                }
 +            }
++            if (phase == Hold) holdEndMs = in.nowMs;
 +            phase = Idle;
 +            cur = None;
 +            return out;
 +        }
-+        if (phase == Idle || in.dir != cur)
++        // already walking: a new direction, or a press straight after letting go (a thumb rolling
++        // across the D-pad, the stick passing the dead zone), walks on at fast forward's speed. As
++        // a fresh tap it ran at the game's speed for HoldMs on every turn: a stutter each time the
++        // player changed direction (the lead's phone, 2026-12-05)
++        if (phase == Hold && in.dir != cur) cur = in.dir;
++        else if (phase == Idle && in.nowMs - holdEndMs < RejoinMs)
++        {
++            phase = Hold;
++            cur = in.dir;
++        }
++        else if (phase == Idle || in.dir != cur)
 +        {
 +            phase = Tap;
 +            cur = in.dir;
@@ -36354,10 +36377,10 @@ index 0000000..8dbd893
 +DUO_MENU_SCREEN(93, "medals", MenuMedals);
 diff --git a/src/frontend/qt_sdl/MenuOptions.cpp b/src/frontend/qt_sdl/MenuOptions.cpp
 new file mode 100644
-index 0000000..1d21e22
+index 0000000..a4167c1
 --- /dev/null
 +++ b/src/frontend/qt_sdl/MenuOptions.cpp
-@@ -0,0 +1,803 @@
+@@ -0,0 +1,817 @@
 +/*
 +    Duotone: Options in the Duotone look (GPL-3.0, same as melonDS). A screen on the menu framework
 +    (MenuScreens.h, docs/MENUS.md "Options"), from mock-up B (build/mockups/B/options.html): one
@@ -36650,7 +36673,21 @@ index 0000000..1d21e22
 +            out.back().toggle = true;
 +            onOff("pad_hides_touch", "Hide on-screen buttons with a controller", "Duotone", "A controller in use hides the on-screen buttons.",
 +                  OldControls, 6, st.padHidesTouch);
++            constexpr int touchRow = 7;   // (BattlePanel.cpp ControlsTouchRow: after the 5 stick rows + Android's 2)
++#else
++            constexpr int touchRow = 5;
 +#endif
++            if (phoneLayout)
++            {
++                // the phone's left side: the D-pad or the on-screen stick (TouchControls, docs/CONTROLLER.md
++                // "The on-screen stick"; the old Settings page had these, the fold had lost them)
++                step("touch_stick", "On-screen left", "Duotone · the phone's controls",
++                     "On-screen left: the D-pad, a stick where your thumb lands, or a stick that stays put.", OldControls, touchRow,
++                     {"D-pad", "Stick", "Fixed stick"}, std::clamp(st.touchStick, 0, 2));
++                step("touch_look", "Stick look", "Duotone", "Stick look: see-through glass, or Duotone's dark card with a blue-to-pink rim.",
++                     OldControls, touchRow + 1, {"Glass", "Duo"}, st.touchLook ? 1 : 0, st.touchStick != 0);
++                out.back().toggle = true;
++            }
 +        }
 +        else
 +        {

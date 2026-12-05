@@ -116,6 +116,7 @@ struct Sim
     double fps;
     bool fast;
     bool slow = false;   // the shaper asked for the game's speed: the next frame comes 1/60 s later
+    int slowFrames = 0;
     explicit Sim(double fps_) : fps(fps_), fast(fps_ > 75) {}
     // holds `dir` (real) for ms, as a stick (band) or the D-pad; frames as fast as fps
     void hold(int dir, double ms, bool stick = false, int band = Walk, int context = Field)
@@ -137,6 +138,7 @@ struct Sim
             const Output out = sh.step(in, s);
             g.frame(out.dir, dir);
             slow = out.slow;
+            if (slow) slowFrames++;
             t += 1000.0 / (slow ? 60.0 : fps);
         }
     }
@@ -191,6 +193,26 @@ static void tile_exact()
             CHECK(w.g.idle == 0);
             CHECK(w.g.steps > 3);
         }
+    // changing direction while walking in fast forward keeps fast forward's speed (each turn ran
+    // at the game's speed for HoldMs: a stutter, the lead's phone 2026-12-05), also with a quick
+    // let-go between (a thumb rolling across the D-pad); a fresh tap later is still tile-exact
+    for (double fps : {240.0, 1000.0})
+    {
+        Sim c(fps);
+        c.g.facing = Right;
+        c.hold(Right, 400);
+        const int before = c.slowFrames, stepsBefore = c.g.steps;
+        c.hold(Down, 400);
+        c.hold(None, 40);
+        c.hold(Left, 400);
+        CHECK(c.slowFrames == before);
+        CHECK(c.g.steps > stepsBefore + 4);
+        c.hold(None, 500);
+        const int s0 = c.g.steps;
+        c.hold(Left, 70);
+        c.hold(None, 300);
+        CHECK(c.g.steps == s0 + 1);
+    }
     // at the game's speed nothing changes: the D-pad goes straight through
     Sim n(60);
     n.g.facing = Right;
