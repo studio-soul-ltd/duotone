@@ -2,32 +2,20 @@
 
 <img src=".github/readme/duotone.png" alt="Duotone" width="640">
 
-### Black 2, played like VGC. With a friend.
+### Dreaming in Unova · VGC-Style Battles · Co-Op · Something for Everyone
 
 A free, fan-made remix of Pokémon Black 2. Every battle is a double, every Gym teaches you how to
 beat it, and you can play the whole thing with a friend.
 
-<a href="https://github.com/studio-soul-ltd/duotone/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/studio-soul-ltd/duotone?style=for-the-badge&labelColor=181b25&color=6ea8ff&label=release"></a> <img alt="Android, Windows, Mac" src="https://img.shields.io/badge/Android%20%C2%B7%20Windows%20%C2%B7%20Mac-ff7aa8?style=for-the-badge&labelColor=181b25"> <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-7fd99a?style=for-the-badge&labelColor=181b25"></a>
+<a href="https://github.com/studio-soul-ltd/duotone/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/studio-soul-ltd/duotone?style=for-the-badge&labelColor=181b25&color=6ea8ff&label=release"></a> <img alt="Android, Windows, Mac" src="https://img.shields.io/badge/Android%20%C2%B7%20Windows%20%C2%B7%20Mac-ff7aa8?style=for-the-badge&labelColor=181b25"> <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-7fd99a?style=for-the-badge&labelColor=181b25"></a> <a href="https://discord.gg/HnuRVJq9V"><img alt="Discord" src="https://img.shields.io/badge/discord-join%20us-5865F2?style=for-the-badge&labelColor=181b25&logo=discord&logoColor=white"></a>
 
-**[Download](https://github.com/studio-soul-ltd/duotone/releases/latest)** · **[What's different](docs/whats-different.md)** · **[Get started](docs/download.md)** · **[Report a bug](https://github.com/studio-soul-ltd/duotone/issues)**
+**[Download](https://github.com/studio-soul-ltd/duotone/releases/latest)** · **[What's different](docs/whats-different.md)** · **[Get started](docs/download.md)** · **[Report a bug](https://github.com/studio-soul-ltd/duotone/issues)** · **[Discord](https://discord.gg/HnuRVJq9V)**
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
 </div>
 
-<p align="center"><img src=".github/readme/media/kyurem_save.gif" alt="The save screen, with Black Kyurem moving behind the slots" width="100%"></p>
-
-## What it is
-
-Duotone is Black 2 with the same region and the same story. Everything around the battles is new.
-
-Every trainer battle is a double, the way competitive players (VGC) play it. Every Gym has a style,
-and the trainers on the way there drop clues on how to beat it. Wild Pokémon can roll extras of
-their own. You can play with a friend, each on your own game and save.
-
-Battles run on our own engine, written in Rust. It's in this repository.
-
-<p align="center"><img src=".github/readme/media/battle_targets.gif" alt="Choosing a target in a double battle, each foe showing how hard the move hits" width="100%"></p>
+<p align="center"><img src=".github/readme/media/kyurem_roar.gif" alt="Black Kyurem roaring with lightning and a blizzard as a save is picked" width="100%"></p>
 
 <table>
   <tr><td width="50%"><img src=".github/readme/card-doubles.svg" alt="Every battle a double" width="100%"></td><td width="50%"><img src=".github/readme/card-damage.svg" alt="See the damage" width="100%"></td></tr>
@@ -35,49 +23,99 @@ Battles run on our own engine, written in Rust. It's in this repository.
   <tr><td width="50%"><img src=".github/readme/card-coop.svg" alt="Play it together" width="100%"></td><td width="50%"><img src=".github/readme/card-devices.svg" alt="Phone and computer" width="100%"></td></tr>
 </table>
 
-### Rarer than shiny
+## What it is
 
-Wild Pokémon, and some trainers' teams, can roll a **rarity tier** with **affixes**. These are
-extra effects in battle, from a small edge to something that changes the fight. The rarer the tier,
-the more it carries. The whole list is in [Affixes and rarity](docs/affixes.md).
+This is Duotone! A free remix / retelling of Black 2.
+
+It's small on purpose as I'm trying to focus on adding new content every gym or so. So far we got
+basic co-op going, got the trainer-ai engine in and obviously the affixes! All just for up to
+Cheren, not to mention the two Dungeons!
+
+I aim to get new content in every few weeks, similar to the Path of Exile model.
+
+Not monetising this at all.
+
+<p align="center"><img src=".github/readme/how-it-works.svg" alt="How it works: your Black 2, the Duotone app, play" width="100%"></p>
+
+### Every battle is a Double
+
+Trainers bring real competitive teams. Protect, Fake Out, Tailwind. Gym Leaders see your six and
+pick four. You'll want a plan.
+
+<p align="center"><img src=".github/readme/media/battle_targets.gif" alt="Choosing a target in a double battle, each foe showing how hard the move hits" width="100%"></p>
+
+<p align="center"><img src=".github/readme/media/panel_slide.gif" alt="The Pokémon panel sliding in over a battle" width="100%"></p>
+
+### A new battle engine
+
+Smarter foes, newer moves and abilities. The battle screen shows the real damage range before you
+pick a target, so you're never guessing.
+
+### Gyms that teach you
+
+Gyms in my remix will each have a VGC-archetype. Trainers on your way to them will drop clues on
+what they are and how to beat them, in character of course.
+
+A Youngster half-remembers what his dad said to him. A Lass talks about Cheren having a "cute purple kitty". Work it out and the Gym gets a lot easier.
+
+<p align="center"><img src=".github/readme/media/pick_four.gif" alt="Choosing four of six Pokémon before a Gym battle" width="100%"></p>
+
+### Rare Pokémon
+
+Wild Pokémon can roll a tier and carry affixes.
+
+Some are Trained, some Gifted, a few Champion, and one in a thousand is Legendary.
+
+A foe's affixes stay hidden until it shows them in battle to you.
+
+<p align="center"><img src=".github/readme/affixes.svg" alt="Example affixes: everyday ones like the Swift, rare ones like Touched by Dialga" width="100%"></p>
 
 <p align="center"><img src=".github/readme/rarity.svg" alt="The four rarity tiers: Trained, Gifted, Champion, Legendary" width="100%"></p>
 
 <p align="center"><img src=".github/readme/media/rare_glow.gif" alt="A Legendary-tier Riolu appearing with an amber shower of light" width="100%"></p>
 
+<p align="center"><img src=".github/readme/media/catch_legendary.gif" alt="Opening the Bag, throwing a Master Ball and catching a Legendary-tier Riolu" width="100%"></p>
+
+<p align="center"><img src=".github/readme/media/affix_popup.gif" alt="Tapping a foe's HP box to see its extras" width="100%"></p>
+
+<p align="center"><img src=".github/readme/media/summary_tabs.gif" alt="The summary card of a rare Pokémon, switching tabs and flipping" width="100%"></p>
+
 
 ### Play it together
 
-Two players, two games, one world. You each keep your own save, and you can fight wild Pokémon and
-trainers side by side. It runs on the same Wi-Fi, with no server. Playing over the internet comes
-later.
+Two players, two games, one world. You each get to keep your own saves. Fight wild Pokémon and trainers together. Play on the same Wi-Fi as each other, no server needed (a phone and a Mac can play together). I'll be trying to get servers up!
+
+I want this to be a big part of the game, dungeons will need to be done together with coordination
+and problem solving! But I won't spoil any more.
 
 <p align="center"><img src=".github/readme/media/coop_follow.gif" alt="Two players walking along Route 20 together" width="100%"></p>
 
-### Menus, redrawn
+### Two dungeons before the first Gym
 
-The Bag, the shops, the summary cards and the X menu are all redrawn. The Route Pokédex is a map
-of Unova. Touch, a controller and a keyboard all work, on a phone or a computer.
+Floccesy Woods and the Rift Grotto. No spoilers.
+
+<p align="center"><img src=".github/readme/media/trainer_leaves.gif" alt="A trainer leaving through a ring of light after losing" width="100%"></p>
+
+
+### Every menu redrawn
+
+Bag, PC, summary cards, and a map of every route. Use touch, a controller or a keyboard. It works on
+phone and on a computer.
 
 <p align="center"><img src=".github/readme/media/xmenu_map.gif" alt="Opening the X menu, then the route Pokédex as a map of Unova" width="100%"></p>
 
-### New places
+<p align="center"><img src=".github/readme/media/bag_shop.gif" alt="The Poké Mart shop grid with tabs and a quantity step" width="100%"></p>
 
-Two new areas sit before the first Gym. Each has its own rules, rare Pokémon and a boss at the end.
-No spoilers here. Read [Dungeons](docs/dungeons.md) when you're ready.
+### And a few kind things for the early game
 
-### Seasons
+Max IVs for everything, a level cap, and a support Pokémon from Bianca to make the start fair.
 
-It stops at the first Gym for now. After that, new content comes in seasons, about every two to
-three weeks. Each one adds something: places, Gyms, ways to play. Think Path of Exile 2, not
-World of Warcraft or Final Fantasy 14. It's a single-player game with co-op for a friend. It
-isn't an MMO and I'm not trying to make one. It's free and always will be.
+<p align="center"><img src=".github/readme/media/presets.gif" alt="The new-game page: Duotone, Closer to Black 2, or Custom" width="100%"></p>
+
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
 ## Get it
-
-<p align="center"><img src=".github/readme/how-it-works.svg" alt="How it works: your Black 2, the Duotone app, play" width="100%"></p>
 
 **You need your own Pokémon Black 2**, the English version (game code IREO). We never hand out the
 game, and neither this repository nor the app contains any of it. The app builds Duotone from a dump
@@ -89,9 +127,14 @@ of your own cartridge, on your device. Nothing is sent anywhere.
 | **Windows** | [Installer (`.exe`) or `.zip`](https://github.com/studio-soul-ltd/duotone/releases/latest) | Windows 10 or 11, 64-bit |
 | **Mac** | [Duotone for Mac (`.zip`)](https://github.com/studio-soul-ltd/duotone/releases/latest) | Apple Silicon, macOS 26 or newer |
 
-The game runs up to the first Gym for now. I'd rather have the start polished than the whole game
-half done, so later Gyms come as updates.
 Step by step: [Download and get started](docs/download.md).
+
+### Join the Discord
+
+Come and say hi. Show off your rare finds, find someone to play co-op with, and hear about
+updates first.
+
+<p align="center"><a href="https://discord.gg/HnuRVJq9V"><img alt="Join the Duotone Discord" src="https://img.shields.io/badge/Join%20the%20Duotone%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a></p>
 
 ### Found a problem?
 
@@ -100,7 +143,7 @@ doing, what you expected and what happened, and which device you're on. A screen
 video helps a lot. In the game, **More → Debug report** (or F11 on a computer) saves a report you
 can attach. It holds the game's state and no personal details.
 
-Ideas and questions are welcome there too.
+Ideas and questions are welcome there too, or on the [Discord](https://discord.gg/HnuRVJq9V).
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
