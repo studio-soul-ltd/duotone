@@ -255,6 +255,8 @@ CoopHost* coop_host_start(uint16_t port, int max_players, char* error, size_t er
 int coop_host_port(const CoopHost* host);
 void coop_host_stop(CoopHost* host);
 int coop_lan_address(char* out, size_t cap);
+/* this device's Tailscale address (100.x.y.z; 1 if Tailscale is up, else 0) */
+int coop_tailscale_address(char* out, size_t cap);
 
 /* Games nearby: coop_finder_start asks the network once a second on a background thread;
    coop_finder_count / coop_finder_game list the games heard from in the last 4 s (by host name;

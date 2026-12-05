@@ -74,7 +74,7 @@ battle sprite (tap it and it flips round and cries), its stats, moves, and a tab
 **Max IVs.** Every Pokémon you catch, hatch or get has perfect IVs. No soft-resetting.
 
 **Your starter gets a friend.** After your starter, Bianca offers a second partner: Scraggy,
-Cottonee or Foongus. Each one knows a proper support set at level 5. You can nickname it.
+Mienfoo or Cleffa. Each one knows a proper set for Double Battles at level 5. You can nickname it.
 
 **Pokémon up to Gen 6** are in the game, with Fairy type, and the newer ones animated in battle.
 

@@ -88,17 +88,22 @@ static void bands()
 struct Game
 {
     int facing = Down, gx = 10, gz = 10, stepLeft = 0, turnHeld = 0, steps = 0, turns = 0;
-    void frame(int dir)
+    int stepFrames = 16;        // a walk; a run = 8
+    int idle = 0;               // frames stood still with a direction held, after the first step
+    // dir = what the game gets, held = what the player holds (for `idle`)
+    void frame(int dir, int held = None)
     {
         if (stepLeft > 0) { stepLeft--; return; }
+        if (steps > 0 && held != None && held == facing) idle++;   // (taken back below if a step starts now)
         if (dir == None) { turnHeld = 0; return; }
         if (dir != facing) { facing = dir; turnHeld = 1; turns++; return; }
         if (turnHeld > 0 && turnHeld < Shaper::TurnWalkFrames) { turnHeld++; return; }
         turnHeld = 0;
         gx += dir == Right ? 1 : dir == Left ? -1 : 0;
         gz += dir == Down ? 1 : dir == Up ? -1 : 0;
+        if (steps > 0) idle--;
         steps++;
-        stepLeft = 15;
+        stepLeft = stepFrames - 1;
     }
 };
 
@@ -110,6 +115,7 @@ struct Sim
     double t = 0;
     double fps;
     bool fast;
+    bool slow = false;   // the shaper asked for the game's speed: the next frame comes 1/60 s later
     explicit Sim(double fps_) : fps(fps_), fast(fps_ > 75) {}
     // holds `dir` (real) for ms, as a stick (band) or the D-pad; frames as fast as fps
     void hold(int dir, double ms, bool stick = false, int band = Walk, int context = Field)
@@ -128,8 +134,10 @@ struct Sim
             in.posKnown = true;
             in.gx = g.gx;
             in.gz = g.gz;
-            g.frame(sh.step(in, s).dir);
-            t += 1000.0 / fps;
+            const Output out = sh.step(in, s);
+            g.frame(out.dir, dir);
+            slow = out.slow;
+            t += 1000.0 / (slow ? 60.0 : fps);
         }
     }
 };
@@ -171,6 +179,18 @@ static void tile_exact()
         two.hold(Right, 70); two.hold(None, 150); two.hold(Right, 70); two.hold(None, 300);
         CHECK(two.g.steps == 2);
     }
+    // a held walk / run in fast forward never stands still after its first step (it did for a
+    // run: released during its 8 frames until the press counted as a hold; card 86cqny7k)
+    for (double fps : {240.0, 1000.0})
+        for (int frames : {16, 8})
+        {
+            Sim w(fps);
+            w.g.facing = Right;
+            w.g.stepFrames = frames;
+            w.hold(Right, 800);
+            CHECK(w.g.idle == 0);
+            CHECK(w.g.steps > 3);
+        }
     // at the game's speed nothing changes: the D-pad goes straight through
     Sim n(60);
     n.g.facing = Right;

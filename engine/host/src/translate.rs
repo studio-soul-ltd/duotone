@@ -1558,11 +1558,13 @@ impl Translator {
 
     /// A Pokémon is called back (the engine says so only by the next one's `switch`).
     fn leave(&mut self, pi: usize, k: usize, epos: Option<u32>) {
-        let place = self.players[pi].place(epos.unwrap_or(1));
         let client = self.players[pi].client;
         let pos = self.players[pi].pos(epos);
         let id = self.players[pi].mons[k].ident;
-        self.put(SWITCH_OUT_MESSAGE, &[client, place]);
+        // "X, come back!" / "Y withdrew X!": the game names the Pokémon with this ID (not the
+        // one at a place: card azngzijr, a double's recall after a switch named the Pokémon
+        // whose ID was the place's number)
+        self.put(SWITCH_OUT_MESSAGE, &[client, id]);
         self.put(SWITCH_OUT, &[pos, SWITCH_OUT_EFFECT]);
         for (p, m) in self.on_field() {
             let other = self.players[p].mons[m].ident;

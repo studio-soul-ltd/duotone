@@ -828,6 +828,62 @@ fn doubles() -> Translator {
     t
 }
 
+/// Card azngzijr (2026-12-05, seen in game): `3B SwitchOutMessage` names the Pokémon by its ID.
+/// Sending the place made a double's recall after a switch say "Serperior, come back!" for the
+/// Samurott that had replaced it (Serperior = ID 1 = the right place's number), and a foe's
+/// place 0 would name our ID 0.
+#[test]
+fn a_recall_message_names_the_leaving_pokemon_by_its_id() {
+    let me = Player::new(
+        "me",
+        0,
+        0,
+        vec![Mon::new("Tepig", 0, &[33]), Mon::new("Cottonee", 1, &[33]), Mon::new("Charizard", 2, &[33])],
+        vec![0, 2],
+        false,
+    );
+    let foe = Player::new(
+        "foe",
+        1,
+        1,
+        vec![Mon::new("Croagunk", 12, &[33]), Mon::new("Yamask", 13, &[33]), Mon::new("Patrat", 14, &[33])],
+        vec![1, 3],
+        false,
+    );
+    let mut t = Translator::new(Arc::new(names()), vec![me, foe]);
+    t.translate(
+        &lines(&[
+            "switch|player:me|position:1|name:Tepig|health:26/26|species:Tepig|level:7|gender:M",
+            "switch|player:me|position:2|name:Cottonee|health:19/19|species:Cottonee|level:5|gender:M",
+            "switch|player:foe|position:1|name:Croagunk|health:19/19|species:Croagunk|level:4|gender:M",
+            "switch|player:foe|position:2|name:Yamask|health:18/18|species:Yamask|level:4|gender:M",
+            "turn|turn:1",
+        ]),
+        false,
+    );
+    let out_msgs = |out: &Output| -> Vec<Command> {
+        out.commands.iter().filter(|c| c.0 == SWITCH_OUT_MESSAGE).cloned().collect()
+    };
+    // Cottonee (ID 1, our right place) out, Charizard (ID 2) in
+    let out = t.translate(
+        &lines(&["switch|player:me|position:2|name:Charizard|health:40/40|species:Charizard|level:9|gender:M"]),
+        true,
+    );
+    assert_eq!(out_msgs(&out), vec![c(SWITCH_OUT_MESSAGE, &[0, 1])]);
+    // Charizard dragged out from the same place: its own ID, not the place's (1 = Cottonee)
+    let out = t.translate(
+        &lines(&["drag|player:me|position:2|name:Cottonee|health:19/19|species:Cottonee|level:5|gender:M"]),
+        true,
+    );
+    assert_eq!(out_msgs(&out), vec![c(SWITCH_OUT_MESSAGE, &[0, 2])]);
+    // the foe's left Croagunk (ID 12) out: "withdrew Croagunk", never our ID 0
+    let out = t.translate(
+        &lines(&["switch|player:foe|position:1|name:Patrat|health:21/21|species:Patrat|level:5|gender:M"]),
+        true,
+    );
+    assert_eq!(out_msgs(&out), vec![c(SWITCH_OUT_MESSAGE, &[1, 12])]);
+}
+
 #[test]
 fn doubles_a_spread_move_is_one_bar_command() {
     // captured: Cottonee's Razor Leaf on both foes (1 and 4 HP; the Croagunk resists)

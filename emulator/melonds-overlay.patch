@@ -3406,10 +3406,10 @@ index 0000000..e31b440
 +#endif
 diff --git a/src/frontend/qt_sdl/BattlePanel.cpp b/src/frontend/qt_sdl/BattlePanel.cpp
 new file mode 100644
-index 0000000..cbb12f6
+index 0000000..e99a684
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.cpp
-@@ -0,0 +1,10589 @@
+@@ -0,0 +1,10670 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +    See BattlePanel.h.
@@ -3444,6 +3444,7 @@ index 0000000..cbb12f6
 +// our Pokedex screen (MenuPokedex.cpp): the cry it asks for, played here on the emulator thread
 +int MenuPokedexTakeCry();
 +void MenuPokedexCryResult(bool ok);
++#include <QClipboard>
 +#include <QGuiApplication>
 +#include <QScreen>
 +#include "IronStickGame.h"
@@ -7381,7 +7382,7 @@ index 0000000..cbb12f6
 +    {
 +        // local co-op: what we host, the games heard nearby, and the page's items with where they
 +        // were painted (window pixels: a test taps them with panel_click)
-+        co["lan_host"] = cs.lanHost; co["host_port"] = cs.hostPort; co["lan_address"] = QString::fromStdString(cs.lanAddress);
++        co["lan_host"] = cs.lanHost; co["host_port"] = cs.hostPort; co["lan_address"] = QString::fromStdString(cs.lanAddress); co["tail_address"] = QString::fromStdString(cs.tailAddress); co["port_moved"] = cs.portMoved;
 +        QJsonArray lanGames;
 +        for (const CoopSession::LanGame& g : coop.nearby())
 +            lanGames.append(QJsonObject{{"address", QString::fromStdString(g.address)}, {"name", QString::fromStdString(g.name)},
@@ -7416,7 +7417,8 @@ index 0000000..cbb12f6
 +        o["text_boxes"] = boxes;
 +    }
 +    o["game_menu"] = textUI.gameMenuState();   // the game's menu window (tests: bianca_scene.py, first frame hidden)
-+    o["popups"] = textUI.popups().state();   // the field popups (FieldPopups.h; tools/debug/field_popups.py)
++    o["overlay_ms"] = overlayTiming();   // the OpenGL view's panel rebuilds (sums, n; noteOverlay)
++    o["popups"] = textUI.popupsState();   // the field popups (FieldPopups.h; tools/debug/field_popups.py)
 +    o["affix_screen"] = affixScreens.state();   // Engine 9: the summary / party affix screens
 +    {
 +        // sprite credits (SpriteCredits.h; tools/debug/sprite_credits_test.py): the battle sprites a
@@ -7605,6 +7607,14 @@ index 0000000..cbb12f6
 +            items.push_back({CoopVs, QString("VS battle with %1").arg(QString::fromStdString(cs.peers[0].name)),
 +                             coop.vsAsked() ? "Asked\u2026" : coop.engineTogether() ? "Lv. 50" : coop.togetherRoute() == 2 ? "Waiting\u2026" : "Needs a game update",
 +                             coop.engineTogether() && !coop.vsAsked()});
++        if (cs.lanHost && cs.hostPort > 0)
++        {
++            // copy what a friend types into Join by address (docs/COOP.md "Play over the internet")
++            if (!cs.lanAddress.empty())
++                items.push_back({CoopCopyWifi, "Copy Wi-Fi address", QString::fromStdString(cs.lanAddress) + ":" + QString::number(cs.hostPort)});
++            if (!cs.tailAddress.empty())
++                items.push_back({CoopCopyTail, "Copy Tailscale address", QString::fromStdString(cs.tailAddress) + ":" + QString::number(cs.hostPort)});
++        }
 +        items.push_back({CoopLeave, cs.lanHost ? "Stop hosting" : "Leave room", ""});
 +    }
 +    else if (cs.phase == CoopSession::Connecting) items.push_back({CoopCancel, "Cancel", ""});
@@ -7643,6 +7653,12 @@ index 0000000..cbb12f6
 +    {
 +    case CoopCreate: coopConfig(address, name); coop.join(address, name, ""); coopCursor = 0; break;
 +    case CoopJoin: coopView = 1; coopCode.clear(); coopManualAddr.clear(); coopCursor = 0; break;
++    case CoopCopyWifi: case CoopCopyTail:
++        // the host's address and port, as typed into Join by address
++        QGuiApplication::clipboard()->setText(it.value);
++        coopCopied = it.action == CoopCopyTail ? 2 : 1;
++        coopCopiedAt = QDateTime::currentMSecsSinceEpoch();
++        break;
 +    case CoopCancel: case CoopLeave: coop.leave(); coopCursor = 0; break;
 +    case CoopClose: coopOpen = false; break;
 +    case CoopVs: coop.askVs(true); break;
@@ -7834,11 +7850,11 @@ index 0000000..cbb12f6
 +        p.setBrush(Qt::NoBrush);
 +        p.drawPath(hl);
 +    };
-+    // the line under the title: the room, or what happened
-+    QString info;
++    // the line under the title: the room, or what happened (a host: two more lines, the addresses to type and the port note)
++    QString info, infoLine2, infoLine3;
 +    if (coopView == 1)
 +        info = coopManualAddr.empty() ? QString("Type the code your friend sees on their Co-op page")
-+                                      : QString("The room code at %1 (fills in by itself if the game answers)").arg(QString::fromStdString(coopManualAddr));
++                                      : QString("The room code at %1 (port %2; fills in by itself if the game answers)").arg(QString::fromStdString(coopManualAddr)).arg(QString::fromStdString(coopManualAddr).section(':', 1, 1));
 +    else if (coopView == 2)
 +        info = coopGames.empty() ? QString("Looking for games on this Wi-Fi%1").arg(QString(".").repeated(int(1 + (QDateTime::currentMSecsSinceEpoch() / 500) % 3)))
 +                                 : QString("Tap a game to join it");
@@ -7847,8 +7863,14 @@ index 0000000..cbb12f6
 +    {
 +        QString who = cs.peers.empty() ? QString("waiting for players%1").arg(QString(".").repeated(int(1 + (QDateTime::currentMSecsSinceEpoch() / 500) % 3)))
 +                                       : QString::fromStdString(cs.peers[0].name) + " is here";
-+        QString where = cs.lanAddress.empty() ? QString("no Wi-Fi address") : QString("your address %1").arg(QString::fromStdString(cs.lanAddress));
-+        info = QString("Room %1  ·  %2  ·  %3").arg(QString::fromStdString(cs.room)).arg(where).arg(who);
++        info = QString("Room %1  ·  %2").arg(QString::fromStdString(cs.room)).arg(who);
++        // the addresses a friend types, with the port (not always 7777: a relay may hold it)
++        const QString port = QString::number(cs.hostPort);
++        QStringList where;
++        where << (cs.lanAddress.empty() ? QString("no Wi-Fi address") : QString("Wi-Fi %1:%2").arg(QString::fromStdString(cs.lanAddress)).arg(port));
++        if (!cs.tailAddress.empty()) where << QString("over the internet (Tailscale) %1:%2").arg(QString::fromStdString(cs.tailAddress)).arg(port);
++        infoLine2 = where.join("  ·  ");
++        if (cs.portMoved) infoLine3 = QString("Port 7777 is in use, so this game hosts on port %1").arg(port);
 +    }
 +    else if (cs.phase == CoopSession::Connected)
 +    {
@@ -7862,8 +7884,18 @@ index 0000000..cbb12f6
 +    p.setFont(font);
 +    QRect infoRect(card.x() + unit, card.y() + unit * 1.8, card.width() - 2 * unit, unit * 1.1);
 +    PanelStyle::OutlinedText(p, infoRect, Qt::AlignCenter, info, QColor(200, 240, 220));
++    if (!infoLine2.isEmpty())
++    {
++        PanelStyle::SetGameFont(font, std::max(PanelStyle::MinTextPx(9), int(unit * 0.55)));
++        p.setFont(font);
++        PanelStyle::OutlinedText(p, QRect(infoRect.x(), infoRect.bottom() - unit * 0.1, infoRect.width(), unit * 0.8), Qt::AlignCenter, infoLine2, QColor(255, 224, 120));
++        if (!infoLine3.isEmpty())
++            PanelStyle::OutlinedText(p, QRect(infoRect.x(), infoRect.bottom() + unit * 0.65, infoRect.width(), unit * 0.8), Qt::AlignCenter, infoLine3, QColor(255, 190, 160));
++        PanelStyle::SetGameFont(font, unit);
++        p.setFont(font);
++    }
 +
-+    QRect body = card.adjusted(unit, unit * 3.2, -unit, -unit * 1.8);
++    QRect body = card.adjusted(unit, unit * (infoLine2.isEmpty() ? 3.2 : infoLine3.isEmpty() ? 3.7 : 4.4), -unit, -unit * 1.8);
 +    if ((coopView == 1 || coopView == 3) && PhoneLayout())
 +    {
 +        // a phone: the keys get the right of the card at full height (they were ~30 units tall
@@ -8000,7 +8032,8 @@ index 0000000..cbb12f6
 +    if (PhoneLayout())
 +    {
 +        auto wide = [&](const CoopItem& it) {
-+            return it.action == CoopWild || it.action == CoopRoller || it.action == CoopTrainers || it.action == CoopFF || it.action == CoopLanJoin;
++            return it.action == CoopWild || it.action == CoopRoller || it.action == CoopTrainers || it.action == CoopFF || it.action == CoopLanJoin
++                || it.action == CoopCopyWifi || it.action == CoopCopyTail;
 +        };
 +        std::vector<std::pair<int, int>> place;   // item -> (row, column: -1 whole row, 0 / 1 half)
 +        int row = 0;
@@ -8028,7 +8061,7 @@ index 0000000..cbb12f6
 +        const CoopItem& it = items[i];
 +        QRect r(body.x(), body.y() + i * (rh + unit / 3), body.width(), rh);
 +        bool isSetting = it.action == CoopWild || it.action == CoopRoller || it.action == CoopTrainers || it.action == CoopFF;
-+        const bool isGame = it.action == CoopLanJoin;   // a game nearby: its host's name, then room, players, address
++        const bool isGame = it.action == CoopLanJoin || it.action == CoopCopyWifi || it.action == CoopCopyTail;   // a game nearby: its host's name, then room, players, address
 +        if (!isSetting && !isGame) r = QRect(body.center().x() - unit * 7, r.y(), unit * 14, rh);
 +        if (!phoneRects.empty()) r = phoneRects[i];
 +        coopRects[i] = r;
@@ -8049,7 +8082,9 @@ index 0000000..cbb12f6
 +        else if (isGame)
 +        {
 +            PanelStyle::OutlinedText(p, in, Qt::AlignLeft | Qt::AlignVCenter, it.label, text);
-+            PanelStyle::OutlinedText(p, in, Qt::AlignRight | Qt::AlignVCenter, it.value, it.enabled ? QColor(210, 240, 225) : QColor(255, 180, 160));
++            const bool copied = (it.action == CoopCopyWifi && coopCopied == 1) || (it.action == CoopCopyTail && coopCopied == 2);
++            PanelStyle::OutlinedText(p, in, Qt::AlignRight | Qt::AlignVCenter, copied ? QString("Copied") : it.value,
++                                     copied ? QColor(255, 224, 120) : it.enabled ? QColor(210, 240, 225) : QColor(255, 180, 160));
 +        }
 +        else PanelStyle::OutlinedText(p, r, Qt::AlignCenter, it.label, text);
 +        if (i == coopCursor) highlight(r, rh * 0.3);
@@ -8227,6 +8262,7 @@ index 0000000..cbb12f6
 +    {
 +        u32 pressedNow = lastPad & ~mask;
 +        lastPad = mask;
++        if (coopCopied && QDateTime::currentMSecsSinceEpoch() - coopCopiedAt > 2000) { coopCopied = 0; stateVersion++; }
 +        // games nearby: the list as heard now (a few times a second, so rows don't jump about)
 +        if (coopView == 2 && --coopGamesAge <= 0)
 +        {
@@ -8592,6 +8628,45 @@ index 0000000..cbb12f6
 +        stateVersion++;
 +    }
 +    if (movePress >= 0 && !(state.inBattle && state.mode == Moves)) { movePress = -1; moveInfoShown = false; }
++}
++
++namespace
++{
++// the OpenGL view's panel rebuilds (noteOverlay; card fqe2x193)
++struct OverlayTimes { std::mutex m; double sum[3] = {}, max = 0, partSum = 0, partMax = 0; int n = 0, w = 0, h = 0, partN = 0, partW = 0, partH = 0; };
++OverlayTimes& Overlay() { static OverlayTimes o; return o; }
++}
++
++void BattlePanel::noteOverlay(double clearMs, double paintMs, double uploadMs, int w, int h)
++{
++    OverlayTimes& o = Overlay();
++    std::lock_guard<std::mutex> g(o.m);
++    o.sum[0] += clearMs; o.sum[1] += paintMs; o.sum[2] += uploadMs; o.n++;
++    o.max = std::max(o.max, clearMs + paintMs + uploadMs);
++    o.w = w; o.h = h;
++    static const bool timing = getenv("IRON_PANEL_TIMING") != nullptr;
++    if (timing && o.n % 60 == 0)
++        fprintf(stderr, "panel rebuild %dx%d: clear %.2f paint %.2f upload %.2f ms (avg of %d, max %.2f)\n", w, h,
++                o.sum[0] / o.n, o.sum[1] / o.n, o.sum[2] / o.n, o.n, o.max);
++}
++
++void BattlePanel::noteOverlayPart(double ms, int w, int h)
++{
++    OverlayTimes& o = Overlay();
++    std::lock_guard<std::mutex> g(o.m);
++    o.partSum += ms; o.partN++; o.partMax = std::max(o.partMax, ms); o.partW = w; o.partH = h;
++    static const bool timing = getenv("IRON_PANEL_TIMING") != nullptr;
++    if (timing && o.partN % 60 == 0)
++        fprintf(stderr, "panel partial %dx%d: %.2f ms (avg of %d, max %.2f)\n", w, h, o.partSum / o.partN, o.partN, o.partMax);
++}
++
++QJsonObject BattlePanel::overlayTiming()
++{
++    OverlayTimes& o = Overlay();
++    std::lock_guard<std::mutex> g(o.m);
++    // sums + count: a test takes two readings and divides the differences
++    return QJsonObject{{"clear", o.sum[0]}, {"paint", o.sum[1]}, {"upload", o.sum[2]}, {"n", o.n}, {"max", o.max}, {"w", o.w}, {"h", o.h},
++                       {"part", o.partSum}, {"part_n", o.partN}, {"part_max", o.partMax}, {"part_w", o.partW}, {"part_h", o.partH}};
 +}
 +
 +u32 BattlePanel::version()
@@ -9541,6 +9616,11 @@ index 0000000..cbb12f6
 +    bool isSendOut = false;
 +    for (const char* k : sendOut) isSendOut |= flat.contains(QString::fromUtf8(k));
 +    if (!isSendOut) return;
++    // Whose Pokemon it names: the player's own words ("Go! X!", "Go for it, X!") only ours
++    // (client 0: battle IDs 0-5), a trainer's "sent out" / "withdrew" and a wild "appeared" only
++    // the others' (card azngzijr: a foe's Gifted Stoutland made our plain one "Go! Gifted Stoutland!")
++    const bool playerWords = !flat.contains(QLatin1String("sent out")) && !flat.contains(QLatin1String("withdrew"))
++                             && !flat.contains(QLatin1String("appeared"));
 +    bool changed = false;
 +    // (two of one name, "Patrat and Patrat": each takes its own place in turn, by battle ID; names
 +    // come after "sent out" / "Go!": the trainer's own name before them may hold one, "Old Statue Dialga")
@@ -9548,6 +9628,7 @@ index 0000000..cbb12f6
 +    const int namesFrom = SendOutNamesFrom(flat);
 +    for (const auto& [id, a] : affixInfo)
 +    {
++        if ((id / 6 == 0) != playerWords) continue;
 +        QString name = a.nickname.isEmpty() ? displayName(a.species, nullptr) : a.nickname;
 +        QString tier = TierName(a.rarity);
 +        if (name.isEmpty() || tier.isEmpty()) continue;
@@ -14001,10 +14082,10 @@ index 0000000..cbb12f6
 +
 diff --git a/src/frontend/qt_sdl/BattlePanel.h b/src/frontend/qt_sdl/BattlePanel.h
 new file mode 100644
-index 0000000..d93ee06
+index 0000000..a3375ea
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.h
-@@ -0,0 +1,1091 @@
+@@ -0,0 +1,1104 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +
@@ -14126,6 +14207,17 @@ index 0000000..d93ee06
 +    bool trainingOpen();        // stat training is open: it takes every touch (its own targets)
 +    void trainingTouch(const std::vector<std::pair<int, QPointF>>& points);   // fingers down
 +    melonDS::u32 version();     // changes whenever what the panel shows changes
++    // The OpenGL view's cost of rebuilding the panel's picture (Screen.cpp drawScreenGL: a new
++    // window-sized image cleared, painted, uploaded as a texture) on the emulator thread: summed
++    // per part for state `overlay_ms` (card fqe2x193; IRON_PANEL_TIMING=1 also prints averages)
++    void noteOverlay(double clearMs, double paintMs, double uploadMs, int w, int h);
++    QJsonObject overlayTiming();
++    // the field popups' animation ticks (part of version()) and where they paint (device pixels
++    // of a w x h picture; empty = unknown): Screen.cpp repaints only that rect while nothing else
++    // changed (TextUI::popupTicks)
++    melonDS::u32 popupTicks() { return textUI.popupTicks(); }
++    QRect popupRect(int w, int h) { return textUI.popupRect(w, h); }
++    void noteOverlayPart(double ms, int w, int h);   // a partial rebuild's cost (state overlay_ms.part)
 +
 +    // GUI thread (or the OpenGL render thread, into a QImage).
 +    void paint(QPainter& p, int winW, int winH);
@@ -15030,13 +15122,15 @@ index 0000000..d93ee06
 +    // code), or, in a room, its settings (the host changes them) and Leave room
 +    enum CoopAction { CoopCreate, CoopJoin, CoopCancel, CoopLeave, CoopClose, CoopWild, CoopRoller, CoopTrainers, CoopFF,
 +                      CoopKey, CoopDelete, CoopDoJoin, CoopBack,
-+                      CoopHostLan, CoopNearby, CoopAddress, CoopLanJoin, CoopAddrKey, CoopAddrDelete, CoopAddrNext,
++                      CoopHostLan, CoopNearby, CoopAddress, CoopLanJoin, CoopAddrKey, CoopAddrDelete, CoopAddrNext, CoopCopyWifi, CoopCopyTail,
 +                      CoopVs, CoopVsAccept, CoopVsDecline };
 +    struct CoopItem { CoopAction action; QString label, value; bool enabled = true; QChar key; int index = -1; };
 +    bool coopOpen = false;
 +    int coopView = 0, coopCursor = 0;
 +    QString coopCode;                    // the code being typed
 +    QString coopAddr;                    // view 3: the address being typed ("192.168.1.20", ":port" optional)
++    int coopCopied = 0;                  // 1 / 2 = the Wi-Fi / Tailscale address was just copied (the row says so for 2 s)
++    qint64 coopCopiedAt = 0;
 +    std::string coopManualAddr;          // view 1 after view 3: the room code is for this address (not coop.txt's relay)
 +    std::vector<CoopSession::LanGame> coopGames;   // games nearby, as last listed (refreshed ~4 times a second)
 +    int coopGamesAge = 0;
@@ -17238,7 +17332,7 @@ index 866eb29..76763a7 100644
      joyHotkeyMask = 0;
      if (joystick)
 diff --git a/src/frontend/qt_sdl/EmuThread.cpp b/src/frontend/qt_sdl/EmuThread.cpp
-index e754d98..3fe7d80 100755
+index e754d98..5980fab 100755
 --- a/src/frontend/qt_sdl/EmuThread.cpp
 +++ b/src/frontend/qt_sdl/EmuThread.cpp
 @@ -53,6 +53,10 @@
@@ -17419,7 +17513,7 @@ index e754d98..3fe7d80 100755
  
              if (slowmo) emuInstance->curFPS = emuInstance->slowmoFPS;
 -            else if (fastforward) emuInstance->curFPS = emuInstance->fastForwardFPS;
-+            else if (fastforward) emuInstance->curFPS = emuInstance->ironTurbo ? 1000.0 : emuInstance->fastForwardFPS;
++            else if (fastforward) emuInstance->curFPS = emuInstance->ironTurbo ? 1000.0 : (IronStick::WantsGameSpeed(emuInstance->instanceID) ? emuInstance->targetFPS : emuInstance->fastForwardFPS);
 +            else if (ironTestFastNow) emuInstance->curFPS = 1000.0;   // Duotone: a fast test window (below)
              else if (!emuInstance->doLimitFPS && !emuInstance->doAudioSync) emuInstance->curFPS = 1000.0;
              else emuInstance->curFPS = emuInstance->targetFPS;
@@ -17482,10 +17576,10 @@ index 7a7f060..cadc6e8 100755
      void syncVolumeLevel();
 diff --git a/src/frontend/qt_sdl/FieldPopups.cpp b/src/frontend/qt_sdl/FieldPopups.cpp
 new file mode 100644
-index 0000000..4560c2d
+index 0000000..ba49f7b
 --- /dev/null
 +++ b/src/frontend/qt_sdl/FieldPopups.cpp
-@@ -0,0 +1,850 @@
+@@ -0,0 +1,1025 @@
 +/*
 +    Duotone: the field popups (GPL-3.0, same as melonDS). See FieldPopups.h.
 +*/
@@ -17496,6 +17590,7 @@ index 0000000..4560c2d
 +#include <cstdlib>
 +#include <cstring>
 +
++#include <QElapsedTimer>
 +#include <QFontMetricsF>
 +#include <QJsonArray>
 +#include <QPainterPath>
@@ -17698,7 +17793,7 @@ index 0000000..4560c2d
 +    }
 +}
 +
-+void FieldPopups::frame(NDS* nds, u32 playerState, const FrameIn& in)
++std::vector<bool> FieldPopups::frame(NDS* nds, u32 playerState, const FrameIn& in)
 +{
 +    loadRom(nds);
 +    const u32 frameNo = nds->NumFrames;
@@ -17734,6 +17829,7 @@ index 0000000..4560c2d
 +    if (in.shop || in.bag) shopCool = 0;
 +    else if (shopCool < 1000) shopCool++;
 +    const bool anyMessage = !in.messages.isEmpty();
++    std::vector<bool> hides(in.messages.size(), false);
 +
 +    // an item got: a count that rose (the biggest rise; a TM / key item rises by one)
 +    if (haveNow && enabled)
@@ -17775,6 +17871,35 @@ index 0000000..4560c2d
 +                }
 +        }
 +        else card.quiet++;
++        // the card stands in for the game's "You found / received X!" (no speech box for it): the
++        // message with those words; one still printing before them is held back too (no box for a
++        // frame). Another line after it ("put the X in the ... Case", the giver's next words)
++        // is shown in its box and the card goes (a fade). (Black 2 says "Nate put the Rare Candies in
++        // the MEDICINE Case.")
++        if (enabled && !in.shop && !in.bag && anyMessage)
++        {
++            auto standsFor = [](const QString& m) {
++                const QString t = Simple(m);
++                return (t.contains("found", Qt::CaseInsensitive) || t.contains("received", Qt::CaseInsensitive)
++                        || t.contains("obtained", Qt::CaseInsensitive))
++                       && !t.contains("pocket", Qt::CaseInsensitive) && !t.contains(" Case.", Qt::CaseInsensitive);
++            };
++            bool its = false, other = false;
++            for (int i = 0; i < in.messages.size(); i++)
++            {
++                const bool waits = i < int(in.waiting.size()) && in.waiting[i];
++                if (standsFor(in.messages[i])) { hides[i] = true; its = true; card.waiting = waits; }
++                else if (!card.standsIn && !waits) hides[i] = true;
++                else other = true;
++            }
++            if (its) card.standsIn = true;
++            else if (card.standsIn && other)
++            {
++                card.on = false;
++                card.endMs = now;
++                std::fill(hides.begin(), hides.end(), false);
++            }
++        }
 +        // out when the message closes; never one with no message at all (~1.5 s)
 +        if ((card.messageSeen && card.quiet > 8) || (!card.messageSeen && card.age > 90) || in.shop || in.bag || !enabled)
 +        {
@@ -17819,9 +17944,21 @@ index 0000000..4560c2d
 +        heal.on = false;
 +        heal.endMs = now;
 +    }
++    if (!card.on) std::fill(hides.begin(), hides.end(), false);
++    return hides;
 +}
 +
 +// ---- drawing (GUI thread) -------------------------------------------------------------------
++
++void FieldPopups::notePaint(int part, double ms)
++{
++    std::lock_guard<std::mutex> g(lock);
++    paintSum[part] += ms; paintN[part]++; paintMax[part] = std::max(paintMax[part], ms);
++    static const bool timing = getenv("IRON_POPUP_TIMING") != nullptr;
++    static const char* const names[TimeParts] = {"rays", "card", "card text", "heal", "yes/no", "list"};
++    if (timing && paintN[part] % 60 == 0)
++        fprintf(stderr, "popup paint %s: avg %.2f ms max %.2f ms (%d paints)\n", names[part], paintSum[part] / paintN[part], paintMax[part], paintN[part]);
++}
 +
 +bool FieldPopups::showsCards() const
 +{
@@ -17832,10 +17969,42 @@ index 0000000..4560c2d
 +           || (heal.on && now - heal.startMs < 1200);
 +}
 +
++namespace { thread_local bool PartialPaint = false; }
++void FieldPopups::SetPartialPaint(bool on) { PartialPaint = on; }
++
++// which card and note are up (0 = none): their start times
++qint64 FieldPopups::cardsKey(qint64 now) const
++{
++    const bool cardUp = card.item && (card.on ? card.messageSeen : (card.endMs > card.startMs && now - card.endMs < FadeOutMs));
++    const bool healUp = heal.on || (heal.endMs && now - heal.endMs < FadeOutMs);
++    return (cardUp ? card.startMs : 0) * 3 + (healUp ? heal.startMs : 0);
++}
++
++bool FieldPopups::animating() const
++{
++    std::lock_guard<std::mutex> g(lock);
++    const qint64 now = NowMs();
++    const bool cardShown = card.on && card.messageSeen;
++    const bool cardFading = !card.on && card.endMs > card.startMs && now - card.endMs < FadeOutMs;
++    // (the heal note stands still once its balls are lit (~1.1 s) until its line closes)
++    const bool healMoving = (heal.on && now - heal.startMs < 1300) || (!heal.on && heal.endMs && now - heal.endMs < FadeOutMs);
++    const bool visible = cardShown || cardFading || heal.on || healMoving;
++    return cardShown || cardFading || healMoving || (paintedVisible && !visible);
++}
++
++QRect FieldPopups::animRect(int w, int h) const
++{
++    std::lock_guard<std::mutex> g(lock);
++    // only for the card / note painted last (a new one, or one gone: painted whole)
++    return paintedDev == QSize(w, h) && paintedVisible && cardsKey(NowMs()) == paintedKey ? paintedRect : QRect();
++}
++
 +std::vector<QRectF> FieldPopups::paintMenu(QPainter& p, const QRectF& area, QSizeF full, const MenuView& m,
 +                                           const std::vector<QRectF>& msgs)
 +{
 +    std::vector<QRectF> rects;
++    QElapsedTimer tm;
++    tm.start();
 +    bool isRosa;
 +    { std::lock_guard<std::mutex> g(lock); isRosa = rosa; }
 +    const MenuStyle::Theme t = MenuStyle::ForPlayer(isRosa);
@@ -17997,6 +18166,7 @@ index 0000000..4560c2d
 +        }
 +    }
 +    p.restore();
++    notePaint(IsYesNo(m.items) ? 4 : 5, tm.nsecsElapsed() / 1e6);
 +    std::lock_guard<std::mutex> g(lock);
 +    lastRects = rects;
 +    lastCursor = m.cursor - m.top;
@@ -18006,9 +18176,10 @@ index 0000000..4560c2d
 +    return rects;
 +}
 +
-+void FieldPopups::paintCards(QPainter& p, const QRectF& area, QSizeF full, const std::vector<QRectF>& msgs,
-+                             const std::function<const QImage&(int)>& icon, const std::function<QString(int)>& name)
++QRectF FieldPopups::paintCards(QPainter& p, const QRectF& area, QSizeF full, const std::vector<QRectF>& msgs,
++                               const std::function<const QImage&(int)>& icon, const std::function<QString(int)>& name)
 +{
++    QRectF cardRect;
 +    Card cd;
 +    Heal hl;
 +    bool isRosa;
@@ -18032,6 +18203,7 @@ index 0000000..4560c2d
 +    p.save();
 +    p.setRenderHint(QPainter::Antialiasing);
 +    p.setRenderHint(QPainter::TextAntialiasing, PanelStyle::GameFontFamily().isEmpty());
++    QRectF drawn;   // what this paint covers (logical): animRect()
 +
 +    // ---- the item card: shown once its message is up, out when the message closes
 +    const bool cardUp = cd.item && (cd.on ? cd.messageSeen : (cd.endMs > cd.startMs && now - cd.endMs < FadeOutMs));
@@ -18042,28 +18214,73 @@ index 0000000..4560c2d
 +        qreal y = msgTop ? bandTop + 40 * u : area.top() + 140 * u;
 +        if (msgBottom && y + h > bandBottom - 24 * u) y = std::max(area.top() + 12 * u, bandBottom - 24 * u - h);
 +        const QRectF r(area.center().x() - w / 2, y, w, h);
++        cardRect = r;
 +        p.save();
 +        p.setOpacity(a);
-+        // the glow's rays, turning slowly
++        QElapsedTimer tm;
++        tm.start();
++        // the glow's rays, turning slowly. They fade out at 0.62 of the old 280-unit radius, so
++        // they're drawn only that far (the same picture). Filling the 20 wedges with the radial
++        // gradient took ~64 ms a paint in a 3456 x 2234 window (card fqe2x193), so they're drawn
++        // once into a half-resolution picture (soft and faint: no visible loss) that is turned
++        // and drawn scaled each frame. IRON_NO_RAYS_CACHE=1 = the wedges filled every paint.
 +        {
 +            const QPointF ctr(r.center().x(), r.center().y() + 66 * u);
-+            const qreal R = 280 * u;
-+            QRadialGradient rg(ctr, R);
-+            rg.setColorAt(0, QColor(255, 198, 110, 46));
-+            rg.setColorAt(0.35, QColor(255, 198, 110, 30));
-+            rg.setColorAt(0.62, QColor(255, 198, 110, 0));
++            const qreal R = 280 * u * 0.62;
++            drawn |= QRectF(ctr.x() - R, ctr.y() - R, 2 * R, 2 * R);
 +            const qreal turn = std::fmod((now - cd.startMs) / 1000.0 * 8.0, 18.0);
-+            QPainterPath rays;
-+            for (int k = 0; k < 20; k++)
++            auto wedges = [](QPainter& q, QPointF c, qreal rad, qreal deg) {
++                QRadialGradient rg(c, rad);
++                rg.setColorAt(0, QColor(255, 198, 110, 46));
++                rg.setColorAt(0.35 / 0.62, QColor(255, 198, 110, 30));
++                rg.setColorAt(1, QColor(255, 198, 110, 0));
++                QPainterPath rays;
++                for (int k = 0; k < 20; k++)
++                {
++                    const qreal a0 = (k * 18 + deg) * M_PI / 180, a1 = a0 + 6 * M_PI / 180;
++                    rays.moveTo(c);
++                    rays.lineTo(c + QPointF(std::cos(a0), std::sin(a0)) * rad);
++                    rays.lineTo(c + QPointF(std::cos(a1), std::sin(a1)) * rad);
++                    rays.closeSubpath();
++                }
++                q.fillPath(rays, rg);
++            };
++            static const bool noCache = getenv("IRON_NO_RAYS_CACHE") != nullptr;
++            if (noCache) wedges(p, ctr, R, turn);
++            else
 +            {
-+                const qreal a0 = (k * 18 + turn) * M_PI / 180, a1 = a0 + 6 * M_PI / 180;
-+                rays.moveTo(ctr);
-+                rays.lineTo(ctr + QPointF(std::cos(a0), std::sin(a0)) * R);
-+                rays.lineTo(ctr + QPointF(std::cos(a1), std::sin(a1)) * R);
-+                rays.closeSubpath();
++                const qreal dv = PanelStyle::DeviceScale(p);
++                const qreal down = 2;                      // the picture's pixel = 2 device pixels
++                const qreal k = dv / down;                 // picture pixels per painter unit
++                QImage pic;
++                {
++                    std::lock_guard<std::mutex> g(raysLock);
++                    if (raysPic.isNull() || std::abs(raysKey - R * k) > 0.01)
++                    {
++                        const int side = int(std::ceil(2 * R * k)) + 2;
++                        QImage img(side, side, QImage::Format_ARGB32_Premultiplied);
++                        img.fill(Qt::transparent);
++                        QPainter q(&img);
++                        q.setRenderHint(QPainter::Antialiasing);
++                        wedges(q, QPointF(side / 2.0, side / 2.0), R * k, 0);
++                        q.end();
++                        raysPic = img;
++                        raysKey = R * k;
++                    }
++                    pic = raysPic;
++                }
++                p.save();
++                p.setRenderHint(QPainter::SmoothPixmapTransform);
++                p.translate(ctr);
++                p.rotate(turn);
++                p.scale(1 / k, 1 / k);
++                p.drawImage(QPointF(-pic.width() / 2.0, -pic.height() / 2.0), pic);
++                p.restore();
 +            }
-+            p.fillPath(rays, rg);
 +        }
++        notePaint(0, tm.nsecsElapsed() / 1e6);
++        tm.start();
++        drawn |= r.adjusted(-40 * u, -30 * u, 40 * u, 50 * u);   // (+ the panel's shadow)
 +        MenuStyle::Panel(p, c, r, t);
 +        // the item's picture in a soft amber ring
 +        const QRectF ring(r.left() + 22 * u, r.center().y() - 42 * u, 84 * u, 84 * u);
@@ -18083,6 +18300,8 @@ index 0000000..4560c2d
 +            const int sc = std::max(1, int(std::floor(52 * u * dv / std::max(1, std::max(vis.width(), vis.height())))));
 +            MenuIcons::DrawCentred(p, ring.center(), sc, img);
 +        }
++        notePaint(1, tm.nsecsElapsed() / 1e6);
++        tm.start();
 +        const qreal tx = r.left() + 124 * u, tw = r.right() - 20 * u - tx;
 +        Font(p, 12 * u);
 +        p.setPen(PanelStyle::Duo::Amber);
@@ -18123,6 +18342,22 @@ index 0000000..4560c2d
 +            p.drawText(QRectF(cx, r.top() + 88 * u, 120 * u, 22 * u), Qt::AlignLeft | Qt::AlignVCenter,
 +                       QString::fromUtf8("now ×%1").arg(cd.total));
 +        }
++        if (cd.on && cd.standsIn && cd.waiting)
++        {
++            // it stands in for the game's message, which waits for A: say so (the game's red
++            // arrow's job): "A  OK" on a desk, "TAP" on a phone
++            Font(p, 12 * u);
++            QFontMetricsF km(p.font());
++            const QString label = phone ? "TAP" : "OK";
++            const qreal lw = km.horizontalAdvance(label);
++            const qreal chipW = phone ? 0 : 22 * u, gap = phone ? 0 : 8 * u;
++            const qreal x1 = r.right() - 18 * u, y0 = r.bottom() - 32 * u;
++            if (!phone) KeyChip(p, QRectF(x1 - lw - gap - chipW, y0, chipW, 20 * u), "A", u, t);
++            Font(p, 12 * u);
++            p.setPen(t.text);
++            p.drawText(QRectF(x1 - lw - 2, y0, lw + 4, 20 * u), Qt::AlignRight | Qt::AlignVCenter, label);
++        }
++        notePaint(2, tm.nsecsElapsed() / 1e6);
 +        p.restore();
 +    }
 +
@@ -18135,6 +18370,9 @@ index 0000000..4560c2d
 +        qreal y = msgTop ? bandTop + 34 * u : area.top() + 150 * u;
 +        if (msgBottom && y + h > bandBottom - 24 * u) y = std::max(area.top() + 12 * u, bandBottom - 24 * u - h);
 +        const QRectF r(area.center().x() - w / 2, y, w, h);
++        QElapsedTimer tm;
++        tm.start();
++        drawn |= r.adjusted(-40 * u, -30 * u, 40 * u, 50 * u);
 +        p.save();
 +        p.setOpacity(a);
 +        MenuStyle::Panel(p, c, r, t);
@@ -18181,8 +18419,31 @@ index 0000000..4560c2d
 +            }
 +        }
 +        p.restore();
++        notePaint(3, tm.nsecsElapsed() / 1e6);
 +    }
 +    p.restore();
++    {
++        std::lock_guard<std::mutex> g(lock);
++        if (PartialPaint) return cardRect;   // (a part of the picture: nothing to record)
++        const bool vis = !drawn.isEmpty();
++        paintedKey = (cardUp ? cd.startMs : 0) * 3 + (healUp ? hl.startMs : 0);
++        const QSize sz0 = p.device() ? QSize(p.device()->width(), p.device()->height()) : QSize();
++        // the last rect stays the one to clear once the cards have gone (one more paint, then
++        // animating() stops); a picture of another size with nothing on it (a screenshot) leaves
++        // the window's record alone
++        if (!vis && sz0 != paintedDev) return cardRect;
++        if (vis || paintedVisible)
++        {
++            QRect dev = vis ? p.worldTransform().mapRect(drawn).toAlignedRect().adjusted(-2, -2, 2, 2) : QRect();
++            if (p.device()) dev &= QRect(0, 0, p.device()->width(), p.device()->height());
++            const QSize sz = p.device() ? QSize(p.device()->width(), p.device()->height()) : QSize();
++            paintedRect = sz == paintedDev ? (vis ? paintedRect.united(dev) : paintedRect) : dev;
++            if (vis && !paintedVisible) paintedRect = dev;   // (a new card: its own rect)
++            paintedDev = sz;
++        }
++        paintedVisible = vis;
++    }
++    return cardRect;
 +}
 +
 +// Bianca's question before her lesson (mock-up build/mockups/bianca/png/B-ask-pc.png, the lead's
@@ -18329,19 +18590,27 @@ index 0000000..4560c2d
 +    o["cursor"] = lastCursor;
 +    o["menu_ms"] = lastPaintMs ? qint64(NowMs() - lastPaintMs) : qint64(-1);   // since the last popup menu was drawn
 +    o["card"] = QJsonObject{{"on", card.on}, {"shown", card.on && card.messageSeen}, {"item", card.item}, {"count", card.count},
-+                            {"total", card.total}, {"pocket", card.pocket}, {"kind", card.kind}, {"count_shown", cardsShown}};
++                            {"total", card.total}, {"pocket", card.pocket}, {"kind", card.kind}, {"count_shown", cardsShown},
++                            {"stands_in", card.on && card.standsIn}, {"waiting", card.waiting}};
 +    o["heal"] = QJsonObject{{"on", heal.on}, {"party", heal.party}, {"count_shown", healsShown}, {"line", healPage}};
 +    o["ask"] = QJsonObject{{"up", askBianca}, {"count_shown", asksShown}, {"bianca_sprite", !biancaPic.isNull()}};   // Bianca's lesson question
 +    o["rosa"] = rosa;
 +    o["player_state"] = qint64(playerState);
++    {
++        // paint time per part: sums (ms) + counts (a test divides two readings' differences)
++        static const char* const names[TimeParts] = {"rays", "card", "card_text", "heal", "yesno", "list"};
++        QJsonObject pm, pn, px;
++        for (int i = 0; i < TimeParts; i++) { pm[names[i]] = paintSum[i]; pn[names[i]] = paintN[i]; px[names[i]] = paintMax[i]; }
++        o["paint_ms"] = QJsonObject{{"sum", pm}, {"n", pn}, {"max", px}};
++    }
 +    return o;
 +}
 diff --git a/src/frontend/qt_sdl/FieldPopups.h b/src/frontend/qt_sdl/FieldPopups.h
 new file mode 100644
-index 0000000..bf763d3
+index 0000000..c8f5d3a
 --- /dev/null
 +++ b/src/frontend/qt_sdl/FieldPopups.h
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,173 @@
 +/*
 +    Duotone: the field popups (GPL-3.0, same as melonDS). Mock-ups build/mockups/C/field.html,
 +    README "Field popups"; notes docs/MENUS.md "Field popups".
@@ -18407,8 +18676,13 @@ index 0000000..bf763d3
 +    // Emulator thread, every frame TextUI reads the map's text (not on the name / intro screens).
 +    // messages = each message on the screen as plain text; shop / bag = the Poke Mart's list or
 +    // the bag is up (their items don't count as found)
-+    struct FrameIn { QStringList messages; bool shop = false, bag = false; };
-+    void frame(melonDS::NDS* nds, melonDS::u32 playerState, const FrameIn& in);
++    // waiting = per message: printed to its end, waiting for A (TextUI's Message::more)
++    struct FrameIn { QStringList messages; std::vector<bool> waiting; bool shop = false, bag = false; };
++    // Returns, per message, whether the item card stands in for it (the game's "You found / You
++    // received X!": TextUI then draws no speech box for it, the card is all there is; Playwright's
++    // request, 2026-12-05). The next line ("Nate put the X in the ... Case.", the giver's next words)
++    // shows in its box again and the card goes.
++    std::vector<bool> frame(melonDS::NDS* nds, melonDS::u32 playerState, const FrameIn& in);
 +
 +    // GUI thread. `area` = where TextUI paints (the safe area on a phone, its own coordinates),
 +    // full = the whole window's size (the canvas unit comes from it), msgs = the speech boxes as
@@ -18417,9 +18691,20 @@ index 0000000..bf763d3
 +    std::vector<QRectF> paintMenu(QPainter& p, const QRectF& area, QSizeF full, const MenuView& m,
 +                                  const std::vector<QRectF>& msgs);
 +    // the item card and the heal note (drawn under the menus, over the map)
-+    void paintCards(QPainter& p, const QRectF& area, QSizeF full, const std::vector<QRectF>& msgs,
-+                    const std::function<const QImage&(int)>& icon, const std::function<QString(int)>& name);
-+    bool showsCards() const;            // a card or note is up (or fading): keep redrawing
++    // returns the item card's rect (empty: none), for TextUI's taps
++    QRectF paintCards(QPainter& p, const QRectF& area, QSizeF full, const std::vector<QRectF>& msgs,
++                      const std::function<const QImage&(int)>& icon, const std::function<QString(int)>& name);
++    bool showsCards() const;            // a card or note is up (or fading): the panel is drawn
++    // the picture changes by itself (the card's turning rays, a fade, the heal note's balls
++    // lighting up), or once more after it went (a clean last picture): TextUI's animation tick
++    bool animating() const;
++    // where the cards were painted last (device pixels of a w x h picture; empty when the last
++    // paint was another size, e.g. a screenshot): the OpenGL view repaints only this rect while
++    // nothing but the cards moves (Screen.cpp, card fqe2x193)
++    QRect animRect(int w, int h) const;
++    // Screen.cpp: the paint on this thread is such a part (a picture of only that rect): it
++    // records nothing (the rect, what was shown)
++    static void SetPartialPaint(bool on);
 +    bool horizontalYesNo() const { return yesNoSideways.load(); }   // phone: Left / Right walk it
 +    static bool IsYesNo(const QStringList& items);
 +    void shiftRects(QPointF d) { std::lock_guard<std::mutex> g(lock); if (rectsFresh) for (QRectF& r : lastRects) r.translate(d); rectsFresh = false; }   // TextUI: safe area -> window
@@ -18457,6 +18742,8 @@ index 0000000..bf763d3
 +        int item = 0, count = 0, total = 0, pocket = -1;
 +        int kind = -1;                  // 0 found, 1 received, -1 not known yet (from the message)
 +        bool messageSeen = false;
++        bool standsIn = false;          // it stood in for a message (frame(): the speech box hidden)
++        bool waiting = false;           // that message waits for A (the card shows "A" / a tap)
 +        int quiet = 0, age = 0;         // frames with no message / since it began
 +        qint64 startMs = 0, endMs = 0;  // when it came / went (wall clock: fades)
 +    } card;
@@ -18476,6 +18763,24 @@ index 0000000..bf763d3
 +    int lastCursor = -1;
 +    bool rectsFresh = false;            // drawn this paint, not yet moved to window coordinates
 +    qint64 lastPaintMs = 0;             // when paintMenu last drew (state: menu_ms)
++
++    // what paintCards drew last (animating(), animRect())
++    bool paintedVisible = false;
++    QRect paintedRect;                  // device pixels
++    QSize paintedDev;                   // the picture's size
++    qint64 paintedKey = 0;              // which card / note it was (cardsKey: another one = paint it all)
++    qint64 cardsKey(qint64 now) const;  // (under lock)
++    // the card's rays drawn once (half resolution; turned and scaled when drawn): any paint thread
++    std::mutex raysLock;
++    QImage raysPic;
++    qreal raysKey = -1;                 // its radius in picture pixels
++    // paint time per part (GUI / render thread; state paint_ms = sums + counts; IRON_POPUP_TIMING=1
++    // also prints averages): 0 the card's rays, 1 the card (panel, ring, icon), 2 its text,
++    // 3 the heal note, 4 a Yes / No, 5 a list (card fqe2x193)
++    static constexpr int TimeParts = 6;
++    double paintSum[TimeParts] = {}, paintMax[TimeParts] = {};
++    int paintN[TimeParts] = {};
++    void notePaint(int part, double ms);
 +};
 +
 +#endif
@@ -19391,10 +19696,10 @@ index 0000000..ea1c210
 +#endif
 diff --git a/src/frontend/qt_sdl/IronControl.cpp b/src/frontend/qt_sdl/IronControl.cpp
 new file mode 100644
-index 0000000..ebadaf1
+index 0000000..183a5cb
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronControl.cpp
-@@ -0,0 +1,1691 @@
+@@ -0,0 +1,1693 @@
 +/*
 +    Duotone remote control for tests (see IronControl.h). GPL-3.0, like melonDS.
 +*/
@@ -20419,6 +20724,8 @@ index 0000000..ebadaf1
 +                    nm["kb"] = QJsonObject{{"page", kb.page}, {"sel", kb.sel}, {"pad", kb.pad}, {"phone", kb.phone}, {"keys", keys}};
 +                }
 +                o["naming"] = nm;
++                if (in.choiceSet >= 0)   // the starter's (set 0) / the gift's (set 1) choice screen (tests)
++                    o["choice"] = QJsonObject{{"set", in.choiceSet}, {"sel", in.choiceSel}, {"step", in.choiceStep}, {"chosen", in.choiceChosen}};
 +            }
 +            o["caught"] = inst->battlePanel.caughtState();   // the caught screen (CaughtScreen.h)
 +            req->reply.set_value(answer(o));
@@ -21174,10 +21481,10 @@ index 0000000..22d1828
 +#endif
 diff --git a/src/frontend/qt_sdl/IronCoop.cpp b/src/frontend/qt_sdl/IronCoop.cpp
 new file mode 100644
-index 0000000..1d0cbc7
+index 0000000..f0f1b78
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronCoop.cpp
-@@ -0,0 +1,1509 @@
+@@ -0,0 +1,1517 @@
 +/*
 +    Duotone co-op session: see IronCoop.h and docs/COOP.md.
 +*/
@@ -21460,13 +21767,14 @@ index 0000000..1d0cbc7
 +            std::string self = "127.0.0.1:" + std::to_string(port);
 +            c = coop_connect(self.c_str(), name.c_str(), "", error, sizeof error);   // creates the room: the announcements start
 +        }
-+        char ip[64] = "";
++        char ip[64] = "", tip[64] = "";
 +        coop_lan_address(ip, sizeof ip);
++        coop_tailscale_address(tip, sizeof tip);
 +        std::lock_guard<std::mutex> lock(mutex);
 +        if (phase != Connecting) { coop_disconnect(c); coop_host_stop(h); return; }   // left meanwhile
 +        if (c)
 +        {
-+            client = c; lanHost = h; hostPort = port; lanAddr = ip; lanAddrAge = 0;
++            client = c; lanHost = h; hostPort = port; lanAddr = ip; tailAddr = tip; lanAddrAge = 0;
 +            phase = Connected;
 +            message = std::string("Hosting on ") + (ip[0] ? ip : "this device") + ":" + std::to_string(port);
 +            char code[16] = "";
@@ -22679,8 +22987,15 @@ index 0000000..1d0cbc7
 +        if (lanHost)
 +        {
 +            // the address shown to the host: looked up again every ~10 s (Wi-Fi changed)
-+            if (++lanAddrAge > 600) { char ip[64] = ""; coop_lan_address(ip, sizeof ip); lanAddr = ip; lanAddrAge = 0; }
++            if (++lanAddrAge > 600)
++            {
++                char ip[64] = "", tip[64] = "";
++                coop_lan_address(ip, sizeof ip);
++                coop_tailscale_address(tip, sizeof tip);
++                lanAddr = ip; tailAddr = tip; lanAddrAge = 0;
++            }
 +            s.lanHost = true; s.hostPort = hostPort; s.lanAddress = lanAddr;
++            s.tailAddress = tailAddr; s.portMoved = hostPort != 7777;
 +        }
 +    }
 +#endif
@@ -22689,10 +23004,10 @@ index 0000000..1d0cbc7
 +
 diff --git a/src/frontend/qt_sdl/IronCoop.h b/src/frontend/qt_sdl/IronCoop.h
 new file mode 100644
-index 0000000..3b32657
+index 0000000..49b8431
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronCoop.h
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,283 @@
 +/*
 +    Duotone co-op session (phase 1, docs/COOP.md): joins a co-op game through the Rust client
 +    library (coop/, linked in as libcoop_client.a when IRON_COOP is defined), sends this player's
@@ -22745,7 +23060,10 @@ index 0000000..3b32657
 +                    bool battleTogether = false;   // our game's battle is a battle together (its link mailbox, 2 machines)
 +                    // local co-op (host()): this game runs the relay; its port and this device's
 +                    // address on the Wi-Fi (what the others connect to; "" no network)
-+                    bool lanHost = false; int hostPort = 0; std::string lanAddress; };
++                    bool lanHost = false; int hostPort = 0; std::string lanAddress;
++                    // Tailscale's address (100.x.y.z) when it's up ("" if not), and whether 7777 was taken so
++                    // the game hosts on another port (the host page says so)
++                    std::string tailAddress; bool portMoved = false; };
 +
 +    // Local co-op, no server (docs/COOP.md "Local co-op"): one game hosts the relay itself
 +    // (coop/client/src/lan.rs Host) and the others find it on the same Wi-Fi (Finder: UDP
@@ -22858,6 +23176,7 @@ index 0000000..3b32657
 +    CoopFinder* finder = nullptr;   // owned while looking for games nearby (coop_finder_stop)
 +    int hostPort = 0;
 +    std::string lanAddr;            // this device's Wi-Fi address, looked up when hosting starts
++    std::string tailAddr;           // its Tailscale address ("" = Tailscale is off), looked up with it
 +    int lanAddrAge = 0;             // status() calls since (looked up again now and then: the network may change)
 +    std::thread connector;
 +    Phase phase = Off;
@@ -26884,16 +27203,17 @@ index 0000000..663e6b0
 +#endif
 diff --git a/src/frontend/qt_sdl/IronStick.cpp b/src/frontend/qt_sdl/IronStick.cpp
 new file mode 100644
-index 0000000..8c0e500
+index 0000000..5c6a458
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronStick.cpp
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,281 @@
 +// Duotone: the analog stick and grid movement, the emulator's side (IronStickGame.h; the logic is
 +// IronStick.h, docs/CONTROLLER.md).
 +#include "IronStickGame.h"
 +
 +#include <chrono>
 +#include <cmath>
++#include <cstdlib>
 +#include <cstring>
 +#include <mutex>
 +#include <QJsonArray>
@@ -26933,6 +27253,7 @@ index 0000000..8c0e500
 +    Output out;
 +    int acmd = -1;
 +    bool managed = false;
++    bool slow = false;   // the shaper asked for the game's speed last frame
 +};
 +Inst g_inst[8];
 +
@@ -26976,6 +27297,7 @@ index 0000000..8c0e500
 +    s.deadzone = std::clamp(cfg.GetInt("Duotone.StickDeadzone"), 5, 60) / 100.f;
 +    s.strength = cfg.GetBool("Duotone.StickStrength");
 +    s.exactFF = cfg.GetBool("Duotone.ExactFastForward");
++    s.slowStart = !getenv("IRON_NO_TAP_SLOW");
 +    s.padByLabel = cfg.GetBool("Duotone.PadByLabel");
 +    s.padHidesTouch = cfg.GetBool("Duotone.PadHidesTouch");
 +    s.touchStick = std::clamp(cfg.GetInt("Duotone.TouchStick"), 0, 2);
@@ -26997,6 +27319,8 @@ index 0000000..8c0e500
 +    Set(s);
 +}
 +
++bool WantsGameSpeed(int instance) { return g_inst[instance & 7].slow; }
++
 +void Frame(int instance, NDS* nds, uint32_t& mask, const FrameIn& f)
 +{
 +    Inst& st = g_inst[instance & 7];
@@ -27009,7 +27333,7 @@ index 0000000..8c0e500
 +    in.dir = pad != None ? pad : stickDir;
 +    in.stick = pad == None && stickDir != None;
 +    in.band = in.stick ? st.mapper.band : Walk;
-+    in.fast = f.fast;
++    in.fast = f.fast || (st.slow && s.exactFF);   // (while slowed the emulator's own speed reads as 1x: keep the mode)
 +    in.context = f.context;
 +    st.acmd = -1;
 +    if (f.context == Field && f.playerState)
@@ -27030,6 +27354,7 @@ index 0000000..8c0e500
 +        mask = (mask | DpadBits) & ~DirBit(out.dir);
 +        if (out.run) mask &= ~BitB;
 +    }
++    st.slow = out.slow;
 +    st.in = in;
 +    st.out = out;
 +    st.managed = manage;
@@ -27120,7 +27445,7 @@ index 0000000..8c0e500
 +        {"mapper", QJsonObject{{"dir", st.mapper.dir}, {"band", st.mapper.band}, {"push", st.mapper.push}}},
 +        {"in", QJsonObject{{"dir", st.in.dir}, {"stick", st.in.stick}, {"fast", st.in.fast}, {"context", st.in.context},
 +                           {"facing", st.in.facing}, {"pos", st.in.posKnown ? QJsonValue(QJsonArray{st.in.gx, st.in.gz}) : QJsonValue()}}},
-+        {"out", QJsonObject{{"dir", st.out.dir}, {"run", st.out.run}, {"managed", st.managed}}},
++        {"out", QJsonObject{{"dir", st.out.dir}, {"run", st.out.run}, {"managed", st.managed}, {"slow", st.out.slow}}},
 +        {"phase", phases[st.shaper.phase]},
 +        {"acmd", st.acmd},
 +        {"actor", QString::number(st.actor, 16)},
@@ -27165,10 +27490,10 @@ index 0000000..8c0e500
 +#endif
 diff --git a/src/frontend/qt_sdl/IronStick.h b/src/frontend/qt_sdl/IronStick.h
 new file mode 100644
-index 0000000..d42a2ce
+index 0000000..8329d25
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronStick.h
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,426 @@
 +// Duotone: the analog stick and grid movement (2026-12-02, docs/CONTROLLER.md).
 +//
 +// Black 2 is played on a grid: one press = one tile. This file turns
@@ -27218,6 +27543,7 @@ index 0000000..d42a2ce
 +    float deadzone = 0.25f;     // radial: below this the stick is at rest
 +    bool strength = true;       // light push = turn, medium = walk, full = run
 +    bool exactFF = true;        // fast forward: tile-exact steps, menus repeat in real time
++    bool slowStart = true;      // ... and an undecided press runs at the game's speed (Output::slow); IRON_NO_TAP_SLOW=1 = off
 +    // a controller on Android (AndroidPad below; the PC's buttons are SDL's bindings)
 +    bool padByLabel = false;    // face buttons by their printed letter (else by place, like the DS)
 +    bool padHidesTouch = true;  // a controller in use hides the on-screen buttons
@@ -27295,6 +27621,12 @@ index 0000000..d42a2ce
 +{
 +    int dir = None;             // the direction the game gets this frame
 +    bool run = false;           // B held for the game (full push)
++    // fast forward only: the press is still undecided (a tap or a hold? the first HoldMs), so the
++    // emulator runs at the game's own speed meanwhile (EmuThread). Held at fast forward's speed the
++    // game's first step is over in a few real milliseconds and the walk then stood still until the
++    // press counted as a hold (a stutter at the start of every move); at the game's speed the first
++    // tile just walks on, and a hold then goes on at fast forward's speed from where it is.
++    bool slow = false;
 +};
 +
 +// What the game needs, measured in a test window (2026-12-02, tools/debug/analog_stick.py
@@ -27417,7 +27749,12 @@ index 0000000..d42a2ce
 +            else
 +            {
 +                observe();
-+                if (tapDone(held)) return out;   // the step runs by itself; wait to see if it's a hold
++                out.slow = s.slowStart;
++                // at fast forward's speed the step runs by itself; wait to see if it's a hold. At
++                // the game's speed (slow) the press goes straight through, as at 1x: released
++                // during the first step (a run's 8 frames are shorter than HoldMs) the walk stood
++                // still until the press counted as a hold (2026-12-05, card 86cqny7k)
++                if (tapDone(held) && !out.slow) return out;
 +                out.dir = cur;
 +                out.run = run;
 +                return out;
@@ -27585,10 +27922,10 @@ index 0000000..d42a2ce
 +}  // namespace IronStick
 diff --git a/src/frontend/qt_sdl/IronStickGame.h b/src/frontend/qt_sdl/IronStickGame.h
 new file mode 100644
-index 0000000..3889425
+index 0000000..d9d4f26
 --- /dev/null
 +++ b/src/frontend/qt_sdl/IronStickGame.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,62 @@
 +// Duotone: the analog stick and grid movement, the emulator's side (IronStick.h has the logic;
 +// docs/CONTROLLER.md). Called on the emulator thread once per emulated frame, after the battle
 +// panel has read the game and before the panel / the game get the buttons.
@@ -27622,6 +27959,8 @@ index 0000000..3889425
 +};
 +
 +// the DS key mask (active low) for this frame: the stick's direction in, the D-pad shaped
++// the shaper wants the game's own speed this frame (an undecided press in fast forward): EmuThread
++bool WantsGameSpeed(int instance);
 +void Frame(int instance, melonDS::NDS* nds, uint32_t& mask, const FrameIn& in);
 +
 +// tests (IronControl `stick_state`): what the mapper and the shaper see
@@ -31630,10 +31969,10 @@ index 0000000..b754aba
 +DUO_MENU_SCREEN(95, "beaten", MenuBeaten);
 diff --git a/src/frontend/qt_sdl/MenuCGear.cpp b/src/frontend/qt_sdl/MenuCGear.cpp
 new file mode 100644
-index 0000000..b481412
+index 0000000..696c8a1
 --- /dev/null
 +++ b/src/frontend/qt_sdl/MenuCGear.cpp
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,329 @@
 +/*
 +    Duotone: the C-Gear in the Duotone look (GPL-3.0, same as melonDS). Screen 90 on the menu
 +    framework (MenuScreens.h, docs/MENUS.md "The gadgets"), from mock-up B (build/mockups/B/
@@ -31849,7 +32188,10 @@ index 0000000..b481412
 +        y += rh;
 +        Row(p, c, QRectF(sx, y, sw, rh), t, "Games nearby", coop.nearby < 0 ? QString("—") : QString::number(coop.nearby));
 +        y += rh;
-+        if (coop.lanHost && !coop.lanAddress.isEmpty()) { Row(p, c, QRectF(sx, y, sw, rh), t, "Your address", coop.lanAddress); y += rh; }
++        // a host: the addresses a friend types, with the port (the co-op page's Host lines)
++        const QString port = coop.hostPort > 0 ? ":" + QString::number(coop.hostPort) : QString();
++        if (coop.lanHost && !coop.lanAddress.isEmpty()) { Row(p, c, QRectF(sx, y, sw, rh), t, "Your address", coop.lanAddress + port); y += rh; }
++        if (coop.lanHost && !coop.tailAddress.isEmpty()) { Row(p, c, QRectF(sx, y, sw, rh), t, "Tailscale", coop.tailAddress + port); y += rh; }
 +        Row(p, c, QRectF(sx, y, sw, rh), t, "Clock", QTime::currentTime().toString("HH:mm"));
 +        y += rh + c.u(6);
 +        const QRectF note(sx, y, sw, R[Game].top() - c.u(10) - y);
@@ -34483,10 +34825,10 @@ index 0000000..db7f4d9
 +DUO_MENU_SCREEN(51, "credits", MenuCredits);
 diff --git a/src/frontend/qt_sdl/MenuGadgets.cpp b/src/frontend/qt_sdl/MenuGadgets.cpp
 new file mode 100644
-index 0000000..4e88447
+index 0000000..7dde665
 --- /dev/null
 +++ b/src/frontend/qt_sdl/MenuGadgets.cpp
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,301 @@
 +/*
 +    Duotone: what the gadget screens share (GPL-3.0, same as melonDS). MenuGadgets.h.
 +*/
@@ -34751,6 +35093,8 @@ index 0000000..4e88447
 +    g_coop.room = QString::fromStdString(s.room);
 +    g_coop.message = QString::fromStdString(s.message);
 +    g_coop.lanAddress = QString::fromStdString(s.lanAddress);
++    g_coop.tailAddress = QString::fromStdString(s.tailAddress);
++    g_coop.hostPort = s.hostPort;
 +    g_coop.nearby = nearby;
 +    QStringList peers;
 +    if (s.phase == CoopSession::Connected)
@@ -34788,10 +35132,10 @@ index 0000000..4e88447
 +}  // namespace MenuGadgets
 diff --git a/src/frontend/qt_sdl/MenuGadgets.h b/src/frontend/qt_sdl/MenuGadgets.h
 new file mode 100644
-index 0000000..d7b72a6
+index 0000000..baf849e
 --- /dev/null
 +++ b/src/frontend/qt_sdl/MenuGadgets.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,79 @@
 +/*
 +    Duotone: what the gadget screens share (GPL-3.0, same as melonDS). docs/MENUS.md "The gadgets".
 +
@@ -34854,7 +35198,8 @@ index 0000000..d7b72a6
 +    bool available = false;      // built with the co-op library
 +    int phase = 0;               // CoopSession::Phase (0 off, 1 connecting, 2 connected, 3 failed)
 +    bool host = false, lanHost = false, reconnecting = false;
-+    QString room, message, lanAddress;
++    QString room, message, lanAddress, tailAddress;   // a host's Wi-Fi / Tailscale address
++    int hostPort = 0;            // ...and the port it hosts on (not always 7777)
 +    QStringList peers;
 +    int nearby = -1;             // games heard on this Wi-Fi (-1 = not looking)
 +    std::vector<Partner> partners;   // newest first
@@ -50514,7 +50859,7 @@ index 0000000..ba6799a
 +DUO_MENU_SCREEN(92, "xtransceiver", MenuXtransceiver);
 diff --git a/src/frontend/qt_sdl/NewGameSetup.cpp b/src/frontend/qt_sdl/NewGameSetup.cpp
 new file mode 100644
-index 0000000..ffbb10f
+index 0000000..a148903
 --- /dev/null
 +++ b/src/frontend/qt_sdl/NewGameSetup.cpp
 @@ -0,0 +1,742 @@
@@ -50589,8 +50934,8 @@ index 0000000..ffbb10f
 +struct Pick { const char* key; const char* name; QColor colour; };
 +const Pick Starters[3] = {{"snivy", "Snivy", QColor(120, 200, 80)}, {"tepig", "Tepig", QColor(240, 128, 48)},
 +                          {"oshawott", "Oshawott", QColor(104, 144, 240)}};
-+const Pick Partners[3] = {{"scraggy", "Scraggy", QColor(192, 48, 40)}, {"cottonee", "Cottonee", QColor(238, 153, 172)},
-+                          {"foongus", "Foongus", QColor(160, 64, 160)}};
++const Pick Partners[3] = {{"scraggy", "Scraggy", QColor(192, 48, 40)}, {"mienfoo", "Mienfoo", QColor(220, 170, 70)},
++                          {"cleffa", "Cleffa", QColor(238, 153, 172)}};
 +
 +const PresetWords PresetText[3] = {
 +    {"duotone", "Duotone", "Everything on. The way the game is meant to be played."},
@@ -51262,7 +51607,7 @@ index 0000000..ffbb10f
 +}
 diff --git a/src/frontend/qt_sdl/NewGameSetup.h b/src/frontend/qt_sdl/NewGameSetup.h
 new file mode 100644
-index 0000000..0217288
+index 0000000..0c20d76
 --- /dev/null
 +++ b/src/frontend/qt_sdl/NewGameSetup.h
 @@ -0,0 +1,123 @@
@@ -51334,7 +51679,7 @@ index 0000000..0217288
 +    // PC keyboard: arrows as the D-pad, Space / A-like = A, 1-3 presets, Enter = Start. true = taken.
 +    bool typeKey(const QString& text, int qtKey);
 +    // control port: state.new_game, and new_game_pick {"preset": "duotone|black2|custom", "off": [...],
-+    // "mode": "story|house|veteran", "starter": "snivy|tepig|oshawott", "partner": "scraggy|cottonee|foongus", "start": true}
++    // "mode": "story|house|veteran", "starter": "snivy|tepig|oshawott", "partner": "scraggy|mienfoo|cleffa", "start": true}
 +    QJsonObject state() const;
 +    QString testPick(const QJsonObject& args);
 +    melonDS::u32 version() const { return ver; }
@@ -51379,7 +51724,7 @@ index 0000000..0217288
 +    int repeatDir = 0, repeatFrames = 0;
 +    int pressTarget = HitNone;
 +    melonDS::u32 ver = 1;
-+    int mode = ModeStory, starter = 1, partner = 1;   // (Tepig, Cottonee)
++    int mode = ModeStory, starter = 1, partner = 1;   // (Tepig, Mienfoo)
 +    int modeRow = 0;                // AreaMode: which of its rows the controller is on
 +
 +    // the layout, window pixels (set by paint)
@@ -51858,19 +52203,21 @@ index 0000000..aea17b7
 +#endif
 diff --git a/src/frontend/qt_sdl/PlaceBanner.cpp b/src/frontend/qt_sdl/PlaceBanner.cpp
 new file mode 100644
-index 0000000..16d1357
+index 0000000..5e39063
 --- /dev/null
 +++ b/src/frontend/qt_sdl/PlaceBanner.cpp
-@@ -0,0 +1,1818 @@
+@@ -0,0 +1,2005 @@
 +// Duotone: the place-name banners (see PlaceBanner.h).
 +
 +#include "PlaceBanner.h"
 +
 +#include <algorithm>
 +#include <cmath>
++#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
 +#include <fstream>
++#include <QElapsedTimer>
 +
 +#include <QFontMetricsF>
 +#include <QJsonArray>
@@ -52420,15 +52767,25 @@ index 0000000..16d1357
 +    if (!on) return;
 +    p.save();
 +    p.setRenderHint(QPainter::Antialiasing);
++    QElapsedTimer tm;
 +    if (cur.valid && !holding)   // (held back while a choice is up: Frame::choiceUp)
 +    {
-+        if (cur.kind == KDungeon) paintDungeon(p, winW, winH);
-+        else if (cur.arrival) paintPostcard(p, winW, winH);
-+        else paintLettering(p, winW, winH);
++        tm.start();
++        if (cur.kind == KDungeon) { paintDungeon(p, winW, winH); notePaint(3, tm.nsecsElapsed() / 1e6); }
++        else if (cur.arrival) { paintPostcard(p, winW, winH); notePaint(0, tm.nsecsElapsed() / 1e6); }
++        else { paintLettering(p, winW, winH); notePaint(1, tm.nsecsElapsed() / 1e6); }
 +    }
 +    if (toastClock.isValid()) paintToast(p, winW, winH);
-+    if (seasonShown) paintSeason(p, winW, winH);
++    if (seasonShown) { tm.start(); paintSeason(p, winW, winH); notePaint(2, tm.nsecsElapsed() / 1e6); }
 +    p.restore();
++}
++
++void PlaceBanner::notePaint(int kind, double ms) const
++{
++    paintSum[kind] += ms; paintN[kind]++; paintMax[kind] = std::max(paintMax[kind], ms);
++    static const bool timing = getenv("IRON_BANNER_TIMING") != nullptr;
++    if (timing && paintN[kind] % 60 == 0)
++        fprintf(stderr, "banner paint kind %d: avg %.2f ms max %.2f ms (%d paints)\n", kind, paintSum[kind] / paintN[kind], paintMax[kind], paintN[kind]);
 +}
 +
 +void PlaceBanner::paintDungeon(QPainter& p, int winW, int winH)
@@ -52665,6 +53022,33 @@ index 0000000..16d1357
 +const qreal StampLand = StampLandAt, MarkLand = MarkLandAt;   // the postcard: when the place stamp / the postmark hit the card
 +const qreal NewAt = 1.3;                          // ... then the NEW line
 +} // namespace
++
++const PlaceBanner::Lettered& PlaceBanner::lettered(const QPainter& p, const QString& text, const QFont& font, qreal k,
++                                                   const QColor& outline, const QColor& fill, qreal shadow) const
++{
++    const qreal s = std::max<qreal>(1, p.transform().m11());   // (the panel paints at the window's physical resolution)
++    const QString key = text + "|" + font.family() + "|" + QString::number(font.pixelSize()) + "|" + QString::number(font.pointSizeF()) + "|" +
++                        QString::number(font.letterSpacing()) + "|" + QString::number(k, 'f', 3) + "|" + QString::number(s, 'f', 3) + "|" +
++                        outline.name() + "|" + fill.name() + "|" + QString::number(shadow, 'f', 2);
++    auto it = letterCache.find(key);
++    if (it != letterCache.end()) return it.value();
++    if (letterCache.size() > 12) letterCache.clear();
++    QPainterPath path;
++    path.addText(QPointF(0, 0), font, text);
++    const qreal m = 14 * k + 2;
++    const QRectF b = path.boundingRect().adjusted(-m, -m, m + 6 * k, m + 6 * k);
++    Lettered L;
++    L.origin = b.topLeft();
++    L.img = QImage(std::max(1, int(std::ceil(b.width() * s))), std::max(1, int(std::ceil(b.height() * s))), QImage::Format_ARGB32_Premultiplied);
++    L.img.fill(Qt::transparent);
++    L.img.setDevicePixelRatio(s);
++    QPainter q(&L.img);
++    q.setRenderHint(QPainter::Antialiasing);
++    q.translate(-b.topLeft());
++    PaintLettering(q, path, k, outline, fill, shadow);
++    q.end();
++    return letterCache.insert(key, L).value();
++}
 +
 +// The place stamp (a rubber stamp in the kind's colour: the kind's icon, the kind word over the
 +// name, a double border; inked a touch unevenly). Cached per name / size / colour.
@@ -53081,12 +53465,21 @@ index 0000000..16d1357
 +    const qreal nameTop = tl.y() + overH + gap1;
 +    {
 +        const qreal wipe = at(0.12, 0.38), rise = c.u(10) * (1 - at(0.12, 0.45));
-+        QPainterPath path;
-+        path.addText(QPointF(tl.x(), nameTop + nfm.ascent() * (nameH / nfm.height()) + rise), nameFont, name);
++        const QPointF base(tl.x(), nameTop + nfm.ascent() * (nameH / nfm.height()) + rise);
 +        p.save();
 +        const qreal wx = tl.x() - c.u(10) + (nameW + c.u(40)) * wipe;
 +        p.setClipRect(QRectF(tl.x() - c.u(14), nameTop - c.u(24), wx - (tl.x() - c.u(14)), nameH + c.u(48)), Qt::IntersectClip);
-+        PaintLettering(p, path, c.k, accent, Duo::Pastel, 1);
++        if (getenv("IRON_NO_LETTER_CACHE"))
++        {
++            QPainterPath path;
++            path.addText(base, nameFont, name);
++            PaintLettering(p, path, c.k, accent, Duo::Pastel, 1);
++        }
++        else
++        {
++            const Lettered& L = lettered(p, name, nameFont, c.k, accent, Duo::Pastel, 1);
++            p.drawImage(base + L.origin, L.img);
++        }
 +        p.restore();
 +    }
 +    // the line under it: blue to pink, drawn in, with a spark riding its tip (then twinkling at the end)
@@ -53201,9 +53594,17 @@ index 0000000..16d1357
 +        p.setBrush((cur.season & 3) == 1 ? Alpha(sc, 0.5) : QBrush(Qt::NoBrush));
 +        p.drawPath(SeasonIcon(cur.season));
 +        p.restore();
-+        QPainterPath sp;
-+        sp.addText(QPointF(ib.right() + c.u(12), base.y()), sf, word);
-+        PaintLettering(p, sp, c.k * 0.75, sc, Duo::Pastel, 0.8);
++        if (getenv("IRON_NO_LETTER_CACHE"))
++        {
++            QPainterPath sp;
++            sp.addText(QPointF(ib.right() + c.u(12), base.y()), sf, word);
++            PaintLettering(p, sp, c.k * 0.75, sc, Duo::Pastel, 0.8);
++        }
++        else
++        {
++            const Lettered& L = lettered(p, word, sf, c.k * 0.75, sc, Duo::Pastel, 0.8);
++            p.drawImage(QPointF(ib.right() + c.u(12), base.y()) + L.origin, L.img);
++        }
 +        seasonBandRect = QRectF(ib.left(), base.y() - c.u(32), total, c.u(40));
 +        p.restore();
 +    }
@@ -53355,18 +53756,40 @@ index 0000000..16d1357
 +    const int n = front ? FrontCount[s] : BackCount[s];
 +    const int base = front ? 100 : 0;   // (the front layer's own seeds)
 +    const qreal W = winW, H = winH;
++    static const bool cacheOn = !getenv("IRON_NO_SEASON_CACHE");
 +    int drawn = 0;
 +    p.save();
 +    p.setPen(Qt::NoPen);
 +
 +    if (s == 1 && !front)
 +    {
-+        // summer: a warm glow in the top-left corner and five slow sunbeams from above it
-+        QRadialGradient sun(QPointF(W * 0.12, -H * 0.08), std::max(W, H) * 0.55);
-+        sun.setColorAt(0, Alpha(Sunbeam, 0.30 * a)); sun.setColorAt(0.5, Alpha(Sunbeam, 0.08 * a)); sun.setColorAt(1, Alpha(Sunbeam, 0));
-+        p.fillRect(QRectF(0, 0, W, H), sun);
++        // summer: a warm glow in the top-left corner (in the backdrop's picture when cached) and
++        // five slow sunbeams from above it
++        if (!cacheOn)
++        {
++            QRadialGradient sun(QPointF(W * 0.12, -H * 0.08), std::max(W, H) * 0.55);
++            sun.setColorAt(0, Alpha(Sunbeam, 0.30 * a)); sun.setColorAt(0.5, Alpha(Sunbeam, 0.08 * a)); sun.setColorAt(1, Alpha(Sunbeam, 0));
++            p.fillRect(QRectF(0, 0, W, H), sun);
++        }
 +        const QPointF o(W * 0.10, -H * 0.25);
 +        const qreal len = std::hypot(W, H) * 1.3;
++        // cached: the rays are soft light, so they're filled into a picture a quarter of the
++        // window's size and drawn scaled up (filled at full size the five wedges were ~16 of the
++        // summer card's ~20 ms a paint at 1920 x 1080, card xenqv9jg; gradient type didn't matter)
++        QPainter rq;
++        QPainter* rp = &p;
++        const qreal rs = 0.25;
++        if (cacheOn)
++        {
++            const QSize sz(std::max(1, int(std::ceil(W * rs))), std::max(1, int(std::ceil(H * rs))));
++            if (sunRays.size() != sz) sunRays = QImage(sz, QImage::Format_ARGB32_Premultiplied);
++            sunRays.fill(Qt::transparent);
++            rq.begin(&sunRays);
++            rq.setRenderHint(QPainter::Antialiasing);
++            rq.scale(rs, rs);
++            rq.setPen(Qt::NoPen);
++            rp = &rq;
++        }
 +        for (int i = 0; i < 5; i++)
 +        {
 +            const Seed& sd = seeds[150 + i];
@@ -53380,8 +53803,16 @@ index 0000000..16d1357
 +            ray.closeSubpath();
 +            QRadialGradient g(o, len * 0.75);
 +            g.setColorAt(0.15, Alpha(Sunbeam, glow)); g.setColorAt(1, Alpha(Sunbeam, 0));
-+            p.fillPath(ray, g);
++            rp->fillPath(ray, g);
 +            drawn++;
++        }
++        if (cacheOn)
++        {
++            rq.end();
++            p.save();
++            p.setRenderHint(QPainter::SmoothPixmapTransform);
++            p.drawImage(QRectF(0, 0, W, H), sunRays);
++            p.restore();
 +        }
 +        // heat shimmer: faint wavy lines rising off the bottom
 +        p.setBrush(Qt::NoBrush);
@@ -53485,10 +53916,32 @@ index 0000000..16d1357
 +            const QPointF at(x * W, Wrap(y, 0.02) * H);
 +            const qreal op = (0.25 + 0.75 * blink) * a * over(at.x(), at.y());
 +            const qreal glow = k * (front ? 16 + 8 * r[7] : 9 + 6 * r[7]);
-+            QRadialGradient g(at, glow);
-+            g.setColorAt(0, Alpha(Firefly, 0.55 * op)); g.setColorAt(0.35, Alpha(Firefly, 0.18 * op)); g.setColorAt(1, Alpha(Firefly, 0));
-+            p.setBrush(g);
-+            p.drawEllipse(at, glow, glow);
++            if (!cacheOn)
++            {
++                QRadialGradient g(at, glow);
++                g.setColorAt(0, Alpha(Firefly, 0.55 * op)); g.setColorAt(0.35, Alpha(Firefly, 0.18 * op)); g.setColorAt(1, Alpha(Firefly, 0));
++                p.setBrush(g);
++                p.drawEllipse(at, glow, glow);
++            }
++            else   // the same glow, drawn once as a picture (a radial gradient a firefly was the summer's cost)
++            {
++                if (fireflyGlow.isNull())
++                {
++                    fireflyGlow = QImage(96, 96, QImage::Format_ARGB32_Premultiplied);
++                    fireflyGlow.fill(Qt::transparent);
++                    QPainter q(&fireflyGlow);
++                    q.setRenderHint(QPainter::Antialiasing);
++                    QRadialGradient g(QPointF(48, 48), 48);
++                    g.setColorAt(0, Alpha(Firefly, 0.55)); g.setColorAt(0.35, Alpha(Firefly, 0.18)); g.setColorAt(1, Alpha(Firefly, 0));
++                    q.setPen(Qt::NoPen);
++                    q.setBrush(g);
++                    q.drawEllipse(QPointF(48, 48), 48, 48);
++                }
++                const qreal o0 = p.opacity();
++                p.setOpacity(o0 * std::min<qreal>(1, op));
++                p.drawImage(QRectF(at.x() - glow, at.y() - glow, glow * 2, glow * 2), fireflyGlow);
++                p.setOpacity(o0);
++            }
 +            p.setBrush(Alpha(FireflyCore, op));
 +            const qreal core = k * (front ? 2.4 : 1.6);
 +            p.drawEllipse(at, core, core);
@@ -53513,15 +53966,50 @@ index 0000000..16d1357
 +    if (a <= 0) { seasonParticles = 0; return; }
 +    const int s = seasonCardSeason & 3;
 +    const QColor sc = SeasonColour(s);
++    static const bool cacheOn = !getenv("IRON_NO_SEASON_CACHE");
++    QElapsedTimer part;
++    part.start();
++    double partMs[4] = {0, 0, 0, 0};
++    auto lap = [&](int i) { partMs[i] = part.nsecsElapsed() / 1e6; part.restart(); };
 +    p.save();
-+    // the backdrop: the page colour with a breath of the season's colour round the middle
-+    {
-+        p.setOpacity(a);
++    // the backdrop: the page colour with a breath of the season's colour round the middle (summer:
++    // + the sun's glow in the top-left corner); cached as one picture per window size and season
++    auto paintBackdrop = [&](QPainter& q, qreal alpha) {
 +        QRadialGradient g(QPointF(winW / 2.0, winH * 0.42), std::max(winW, winH) * 0.75);
 +        g.setColorAt(0, Mix(sc, QColor(29, 36, 54), 0.16)); g.setColorAt(0.65, Duo::Bg); g.setColorAt(1, Duo::Bg);
-+        p.fillRect(QRectF(0, 0, winW, winH), g);
++        q.fillRect(QRectF(0, 0, winW, winH), g);
++        if (s == 1 && alpha > 0)
++        {
++            QRadialGradient sun(QPointF(winW * 0.12, -winH * 0.08), std::max(winW, winH) * 0.55);
++            sun.setColorAt(0, Alpha(Sunbeam, 0.30 * alpha)); sun.setColorAt(0.5, Alpha(Sunbeam, 0.08 * alpha)); sun.setColorAt(1, Alpha(Sunbeam, 0));
++            q.fillRect(QRectF(0, 0, winW, winH), sun);
++        }
++    };
++    if (!cacheOn)
++    {
++        p.setOpacity(a);
++        paintBackdrop(p, 0);
 +        p.setOpacity(1);
 +    }
++    else
++    {
++        const qreal dpr = std::max<qreal>(1, p.transform().m11());
++        const QString key = QString("%1x%2|%3|%4").arg(winW).arg(winH).arg(s).arg(dpr, 0, 'f', 3);
++        if (key != seasonBackKey)
++        {
++            seasonBackKey = key;
++            seasonBack = QImage(std::max(1, int(std::ceil(winW * dpr))), std::max(1, int(std::ceil(winH * dpr))), QImage::Format_ARGB32_Premultiplied);
++            seasonBack.setDevicePixelRatio(dpr);
++            seasonBack.fill(Duo::Bg);
++            QPainter q(&seasonBack);
++            q.scale(dpr, dpr);
++            paintBackdrop(q, 1);
++        }
++        p.setOpacity(a);
++        p.drawImage(QRectF(0, 0, winW, winH), seasonBack);
++        p.setOpacity(1);
++    }
++    lap(0);
 +    
 +    // the card: rises 18 units and settles in as it fades in
 +    const qreal rise = 1 - EaseOut(e / 0.6);
@@ -53529,6 +54017,7 @@ index 0000000..16d1357
 +    const QPointF mid = c.area.center();
 +    const QRectF card(mid.x() - c.u(cw) / 2, mid.y() - c.u(ch) / 2 + c.u(18) * rise, c.u(cw), c.u(ch));
 +    int drawn = paintSeasonParticles(p, winW, winH, c.k, e, false, a, card);
++    lap(1);
 +    p.setOpacity(a);
 +    MenuStyle::Panel(p, c, card, th);
 +    // a soft glow of the season's colour at the card's top, under the emblem
@@ -53571,16 +54060,40 @@ index 0000000..16d1357
 +    SetFont(p, c, 56, 18 - 10 * track);
 +    const QString word = QString(SeasonWords[s]).toUpper();
 +    const QRectF wr(card.left() - c.u(40), top + c.u(124), card.width() + c.u(80), c.u(64));
-+    for (int i = 0; i < 8; i++)
++    auto paintWord = [&](QPainter& q, const QRectF& r) {
++        for (int i = 0; i < 8; i++)
++        {
++            const qreal ang = i * M_PI / 4, rad = c.u(3.5);
++            q.setPen(Alpha(sc, 0.22));
++            q.drawText(r.translated(std::cos(ang) * rad, std::sin(ang) * rad), Qt::AlignCenter, word);
++        }
++        q.setPen(QColor(0, 0, 0, 150));
++        q.drawText(r.translated(c.u(2), c.u(3)), Qt::AlignCenter, word);
++        q.setPen(Duo::Pastel);
++        q.drawText(r, Qt::AlignCenter, word);
++    };
++    if (!cacheOn || track < 1)   // (the letters still close in: drawn as they are)
++        paintWord(p, wr);
++    else   // settled: one picture of the word and its glow, drawn at the card's place
 +    {
-+        const qreal ang = i * M_PI / 4, rad = c.u(3.5);
-+        p.setPen(Alpha(sc, 0.22));
-+        p.drawText(wr.translated(std::cos(ang) * rad, std::sin(ang) * rad), Qt::AlignCenter, word);
++        const qreal dpr = std::max<qreal>(1, p.transform().m11());
++        const QString key = word + "|" + sc.name() + "|" + QString::number(c.k, 'f', 4) + "|" + QString::number(dpr, 'f', 3) + "|" + p.font().family();
++        const qreal m = c.u(8);
++        if (key != seasonWordKey)
++        {
++            seasonWordKey = key;
++            seasonWord = QImage(std::max(1, int(std::ceil((wr.width() + 2 * m) * dpr))), std::max(1, int(std::ceil((wr.height() + 2 * m) * dpr))),
++                                QImage::Format_ARGB32_Premultiplied);
++            seasonWord.setDevicePixelRatio(dpr);
++            seasonWord.fill(Qt::transparent);
++            QPainter q(&seasonWord);
++            q.setRenderHints(p.renderHints());
++            q.scale(dpr, dpr);
++            q.setFont(p.font());
++            paintWord(q, QRectF(m, m, wr.width(), wr.height()));
++        }
++        p.drawImage(QPointF(wr.left() - m, wr.top() - m), seasonWord);
 +    }
-+    p.setPen(QColor(0, 0, 0, 150));
-+    p.drawText(wr.translated(c.u(2), c.u(3)), Qt::AlignCenter, word);
-+    p.setPen(Duo::Pastel);
-+    p.drawText(wr, Qt::AlignCenter, word);
 +    // the rule (Duotone's blue to pink) growing from the middle
 +    {
 +        const qreal grow = EaseOut((e - 0.2) / 0.8), rw = c.u(380) * grow;
@@ -53610,8 +54123,12 @@ index 0000000..16d1357
 +        p.drawText(QRectF(kb.right() + c.u(8), kb.top(), hw + c.u(4), kb.height()), Qt::AlignLeft | Qt::AlignVCenter, hint);
 +    }
 +    p.setOpacity(1);
++    lap(2);
 +    drawn += paintSeasonParticles(p, winW, winH, c.k, e, true, a, card);
++    lap(3);
 +    seasonParticles = drawn;
++    for (int i = 0; i < 4; i++) seasonPartSum[s][i] += partMs[i];
++    seasonPartN[s]++;
 +    p.restore();
 +}
 +
@@ -53677,15 +54194,30 @@ index 0000000..16d1357
 +                  {"phone", phone}, {"rosa", rosa}, {"own", ownTrigger}, {"hidden_frames", hiddenFrames},
 +                  {"held", cur.valid && holding}, {"held_count", holdCount}, {"cut_for_choice", cutForChoice},
 +                  {"deferred", deferred.valid}, {"replay_count", replayCount},
++                  {"paint_ms", QJsonObject{{"postcard", paintN[0] ? paintSum[0] / paintN[0] : 0.0}, {"lettering", paintN[1] ? paintSum[1] / paintN[1] : 0.0},
++                                          {"season", paintN[2] ? paintSum[2] / paintN[2] : 0.0}, {"dungeon", paintN[3] ? paintSum[3] / paintN[3] : 0.0},
++                                          {"lettering_max", paintMax[1]}, {"season_max", paintMax[2]}, {"postcard_max", paintMax[0]},
++                                          {"n", QJsonArray{paintN[0], paintN[1], paintN[2], paintN[3]}},
++                                          {"season_parts", [this] {   // per season: average ms of backdrop, back particles, card, front particles
++                                               QJsonArray a;
++                                               for (int s = 0; s < 4; s++)
++                                               {
++                                                   QJsonArray r;
++                                                   for (int i = 0; i < 4; i++) r.append(seasonPartN[s] ? seasonPartSum[s][i] / seasonPartN[s] : 0.0);
++                                                   r.append(seasonPartN[s]);
++                                                   a.append(r);
++                                               }
++                                               return a;
++                                           }()}}},
 +                  {"dbg_ps", int(dbgPs)}, {"dbg_field", int(dbgField)}, {"dbg_work", int(dbgWork)}};
 +    return o;
 +}
 diff --git a/src/frontend/qt_sdl/PlaceBanner.h b/src/frontend/qt_sdl/PlaceBanner.h
 new file mode 100644
-index 0000000..e0979cc
+index 0000000..c34b759
 --- /dev/null
 +++ b/src/frontend/qt_sdl/PlaceBanner.h
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,264 @@
 +/*
 +    Duotone: the place-name banners (GPL-3.0, same as melonDS). docs/MENUS.md "Place banners",
 +    mock-ups build/mockups/C/banner*.html, style build/mockups/STYLE.md "C: banners".
@@ -53743,6 +54275,7 @@ index 0000000..e0979cc
 +#include <string>
 +#include <vector>
 +
++#include <QHash>
 +#include <QImage>
 +#include <QJsonObject>
 +#include <QPainter>
@@ -53917,6 +54450,22 @@ index 0000000..e0979cc
 +    int seasonReq = -1;                  // a test's request (requestSeasonCard)
 +    bool seasonReqHold = false, seasonReqSet = false, seasonEnvDone = false;
 +    mutable int seasonParticles = 0;     // drawn in the last paint (state(): tests)
++    // paint time (ms) per kind: 0 postcard, 1 lettering, 2 season card, 3 dungeon (state() `paint_ms`; IRON_BANNER_TIMING=1 also on stderr)
++    mutable double paintSum[4] = {0, 0, 0, 0}, paintMax[4] = {0, 0, 0, 0};
++    mutable int paintN[4] = {0, 0, 0, 0};
++    void notePaint(int kind, double ms) const;
++    // lettered words (the logo's outlined letters) drawn once into a picture, then only placed: the
++    // vector path of a 64-unit name stroked three times every frame was what slowed the game
++    struct Lettered { QImage img; QPointF origin; };   // origin: the picture's top-left from the baseline's left
++    mutable QHash<QString, Lettered> letterCache;
++    // the season card's pictures (card xenqv9jg: its full-window gradients, the fireflies' glows and
++    // the word's 8 glow copies were most of its ~12-20 ms a paint at 1920 x 1080; IRON_NO_SEASON_CACHE=1 off)
++    mutable QString seasonBackKey, seasonWordKey;
++    mutable QImage seasonBack, seasonWord, fireflyGlow, sunRays;
++    mutable QPointF seasonWordOrigin;
++    mutable double seasonPartSum[4][4] = {}, seasonPartN[4] = {};   // [season][backdrop, back particles, card, front particles] (state(): tests)
++    const Lettered& lettered(const QPainter& p, const QString& text, const QFont& font, qreal k, const QColor& outline,
++                             const QColor& fill, qreal shadow) const;
 +
 +    // co-op: the partner's place, the toast
 +    std::map<std::string, std::string> partnerPlace;   // name -> place last seen
@@ -56825,7 +57374,7 @@ index 0000000..9d5d86b
 +
 +#endif
 diff --git a/src/frontend/qt_sdl/Screen.cpp b/src/frontend/qt_sdl/Screen.cpp
-index 6d58fff..2432b7b 100755
+index 6d58fff..aa594c0 100755
 --- a/src/frontend/qt_sdl/Screen.cpp
 +++ b/src/frontend/qt_sdl/Screen.cpp
 @@ -19,10 +19,20 @@
@@ -56857,16 +57406,17 @@ index 6d58fff..2432b7b 100755
  
  #include "NDS.h"
  #include "GPU.h"
-@@ -40,6 +51,8 @@
+@@ -40,6 +51,9 @@
  #include "Config.h"
  
  #include "main_shaders.h"
++#include "FieldPopups.h"
 +#include "IronFx.h"
 +#include "IronStickGame.h"
  #include "OSD_shaders.h"
  #include "font.h"
  #include "version.h"
-@@ -59,10 +72,132 @@ const u32 kOSDMargin = 6;
+@@ -59,10 +73,132 @@ const u32 kOSDMargin = 6;
  const int kLogoWidth = 192;
  
  
@@ -56999,7 +57549,7 @@ index 6d58fff..2432b7b 100755
  
      QWidget* w = parent;
      for (;;)
-@@ -144,6 +279,46 @@ void ScreenPanel::setMouseHide(bool enable, int delay)
+@@ -144,6 +280,46 @@ void ScreenPanel::setMouseHide(bool enable, int delay)
      mouseTimer->setInterval(mouseHideDelay);
  }
  
@@ -57046,7 +57596,7 @@ index 6d58fff..2432b7b 100755
  void ScreenPanel::setupScreenLayout()
  {
      int w = width();
-@@ -162,11 +337,21 @@ void ScreenPanel::setupScreenLayout()
+@@ -162,11 +338,21 @@ void ScreenPanel::setupScreenLayout()
              aspectBot = ratio.ratio;
      }
  
@@ -57070,7 +57620,7 @@ index 6d58fff..2432b7b 100755
  
      layout.Setup(w, h,
                  static_cast<ScreenLayoutType>(screenLayout),
-@@ -180,6 +365,59 @@ void ScreenPanel::setupScreenLayout()
+@@ -180,6 +366,59 @@ void ScreenPanel::setupScreenLayout()
  
      numScreens = layout.GetScreenTransforms(screenMatrix[0], screenKind);
  
@@ -57130,7 +57680,7 @@ index 6d58fff..2432b7b 100755
      calcSplashLayout();
  }
  
-@@ -255,6 +493,18 @@ void ScreenPanel::mousePressEvent(QMouseEvent* event)
+@@ -255,6 +494,18 @@ void ScreenPanel::mousePressEvent(QMouseEvent* event)
      event->accept();
      if (!emuInstance->emuIsActive()) { touching = false; return; }
      if (event->button() != Qt::LeftButton) return;
@@ -57149,7 +57699,7 @@ index 6d58fff..2432b7b 100755
  
      int x = event->pos().x();
      int y = event->pos().y();
-@@ -264,6 +514,7 @@ void ScreenPanel::mousePressEvent(QMouseEvent* event)
+@@ -264,6 +515,7 @@ void ScreenPanel::mousePressEvent(QMouseEvent* event)
          touching = true;
          emuInstance->touchScreen(x, y);
      }
@@ -57157,7 +57707,7 @@ index 6d58fff..2432b7b 100755
  }
  
  void ScreenPanel::mouseReleaseEvent(QMouseEvent* event)
-@@ -271,6 +522,9 @@ void ScreenPanel::mouseReleaseEvent(QMouseEvent* event)
+@@ -271,6 +523,9 @@ void ScreenPanel::mouseReleaseEvent(QMouseEvent* event)
      event->accept();
      if (!emuInstance->emuIsActive()) { touching = false; return; }
      if (event->button() != Qt::LeftButton) return;
@@ -57167,7 +57717,7 @@ index 6d58fff..2432b7b 100755
  
      if (touching)
      {
-@@ -286,6 +540,9 @@ void ScreenPanel::mouseMoveEvent(QMouseEvent* event)
+@@ -286,6 +541,9 @@ void ScreenPanel::mouseMoveEvent(QMouseEvent* event)
      showCursor();
  
      if (!emuInstance->emuIsActive()) return;
@@ -57177,7 +57727,7 @@ index 6d58fff..2432b7b 100755
      //if (!(event->buttons() & Qt::LeftButton)) return;
      if (!touching) return;
  
-@@ -298,6 +555,18 @@ void ScreenPanel::mouseMoveEvent(QMouseEvent* event)
+@@ -298,6 +556,18 @@ void ScreenPanel::mouseMoveEvent(QMouseEvent* event)
      }
  }
  
@@ -57196,7 +57746,7 @@ index 6d58fff..2432b7b 100755
  void ScreenPanel::tabletEvent(QTabletEvent* event)
  {
      event->accept();
-@@ -343,48 +612,177 @@ void ScreenPanel::touchEvent(QTouchEvent* event)
+@@ -343,48 +613,177 @@ void ScreenPanel::touchEvent(QTouchEvent* event)
  #endif
  
      event->accept();
@@ -57399,7 +57949,7 @@ index 6d58fff..2432b7b 100755
      {
          touchEvent((QTouchEvent*)event);
          return true;
-@@ -750,6 +1148,10 @@ void ScreenPanel::calcSplashLayout()
+@@ -750,6 +1149,10 @@ void ScreenPanel::calcSplashLayout()
  
  
  
@@ -57410,7 +57960,7 @@ index 6d58fff..2432b7b 100755
  ScreenPanelNative::ScreenPanelNative(QWidget* parent) : ScreenPanel(parent)
  {
      screen[0] = QImage(256, 192, QImage::Format_RGB32);
-@@ -757,6 +1159,12 @@ ScreenPanelNative::ScreenPanelNative(QWidget* parent) : ScreenPanel(parent)
+@@ -757,6 +1160,12 @@ ScreenPanelNative::ScreenPanelNative(QWidget* parent) : ScreenPanel(parent)
  
      screenTrans[0].reset();
      screenTrans[1].reset();
@@ -57423,7 +57973,7 @@ index 6d58fff..2432b7b 100755
  }
  
  ScreenPanelNative::~ScreenPanelNative()
-@@ -776,12 +1184,44 @@ void ScreenPanelNative::setupScreenLayout()
+@@ -776,12 +1185,44 @@ void ScreenPanelNative::setupScreenLayout()
      }
  }
  
@@ -57469,7 +58019,7 @@ index 6d58fff..2432b7b 100755
  
      auto emuThread = emuInstance->getEmuThread();
  
-@@ -805,17 +1245,34 @@ void ScreenPanelNative::paintEvent(QPaintEvent* event)
+@@ -805,17 +1246,34 @@ void ScreenPanelNative::paintEvent(QPaintEvent* event)
  
          QRect screenrc(0, 0, 256, 192);
  
@@ -57506,7 +58056,7 @@ index 6d58fff..2432b7b 100755
      {
          // splashscreen
          osdMutex.lock();
-@@ -1032,6 +1489,7 @@ void ScreenPanelGL::deinitOpenGL()
+@@ -1032,6 +1490,7 @@ void ScreenPanelGL::deinitOpenGL()
      glDeleteBuffers(1, &screenVertexBuffer);
  
      glDeleteProgram(screenShaderProgram);
@@ -57514,7 +58064,7 @@ index 6d58fff..2432b7b 100755
  
  
      for (const auto& [key, tex] : osdTextures)
-@@ -1040,6 +1498,7 @@ void ScreenPanelGL::deinitOpenGL()
+@@ -1040,6 +1499,7 @@ void ScreenPanelGL::deinitOpenGL()
      }
      osdTextures.clear();
  
@@ -57522,7 +58072,7 @@ index 6d58fff..2432b7b 100755
      glDeleteVertexArrays(1, &osdVertexArray);
      glDeleteBuffers(1, &osdVertexBuffer);
  
-@@ -1096,6 +1555,32 @@ void ScreenPanelGL::osdDeleteItem(OSDItem* item)
+@@ -1096,6 +1556,32 @@ void ScreenPanelGL::osdDeleteItem(OSDItem* item)
      ScreenPanel::osdDeleteItem(item);
  }
  
@@ -57555,7 +58105,7 @@ index 6d58fff..2432b7b 100755
  void ScreenPanelGL::drawScreenGL()
  {
      if (!glContext) return;
-@@ -1159,16 +1644,101 @@ void ScreenPanelGL::drawScreenGL()
+@@ -1159,16 +1645,135 @@ void ScreenPanelGL::drawScreenGL()
  
          for (int i = 0; i < numScreens; i++)
          {
@@ -57610,15 +58160,48 @@ index 6d58fff..2432b7b 100755
 +            // coordinates like mouse events. The OSD shader reads BGRA texels 1:1.
 +            int lw = int(w / factor), lh = int(h / factor);
 +            melonDS::u32 ver = emuInstance->battlePanel.version();
-+            if (!panelTexture || ver != panelVersion || w != panelW || h != panelH)
++            // Only the field popups' animation changed (the item card's turning rays, a fade, the
++            // heal note's balls): repaint just their rect into a small picture and upload that
++            // (card fqe2x193: the whole window's picture rebuilt every frame took the Mac to
++            // ~20 fps). IRON_NO_PANEL_PARTS=1 = the whole picture every time.
++            static const bool noParts = getenv("IRON_NO_PANEL_PARTS") != nullptr;
++            const melonDS::u32 base = ver - emuInstance->battlePanel.popupTicks();
++            QRect part;
++            if (!noParts && panelTexture && ver != panelVersion && base == panelBase && w == panelW && h == panelH)
++                part = emuInstance->battlePanel.popupRect(w, h) & QRect(0, 0, w, h);
++            if (!part.isEmpty())
 +            {
++                QElapsedTimer t;
++                t.start();
++                QImage img(part.size(), QImage::Format_ARGB32_Premultiplied);
++                img.fill(Qt::transparent);
++                {
++                    QPainter p(&img);
++                    p.translate(-part.topLeft());
++                    p.scale(factor, factor);
++                    FieldPopups::SetPartialPaint(true);
++                    emuInstance->battlePanel.paint(p, lw, lh);
++                    FieldPopups::SetPartialPaint(false);
++                }
++                glBindTexture(GL_TEXTURE_2D, panelTexture);
++                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++                glTexSubImage2D(GL_TEXTURE_2D, 0, part.x(), part.y(), part.width(), part.height(), GL_RGBA, GL_UNSIGNED_BYTE, img.constBits());
++                emuInstance->battlePanel.noteOverlayPart(t.nsecsElapsed() / 1e6, part.width(), part.height());
++                panelVersion = ver;
++            }
++            else if (!panelTexture || ver != panelVersion || w != panelW || h != panelH)
++            {
++                QElapsedTimer rebuild;   // (timed: BattlePanel::noteOverlay, state overlay_ms)
++                rebuild.start();
 +                QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
 +                img.fill(Qt::transparent);
++                const double clearMs = rebuild.nsecsElapsed() / 1e6;
 +                {
 +                    QPainter p(&img);
 +                    p.scale(factor, factor);
 +                    emuInstance->battlePanel.paint(p, lw, lh);
 +                }
++                const double paintMs = rebuild.nsecsElapsed() / 1e6 - clearMs;
 +                if (!panelTexture)
 +                {
 +                    glGenTextures(1, &panelTexture);
@@ -57630,7 +58213,8 @@ index 6d58fff..2432b7b 100755
 +                }
 +                glBindTexture(GL_TEXTURE_2D, panelTexture);
 +                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.constBits());
-+                panelVersion = ver; panelW = w; panelH = h;
++                emuInstance->battlePanel.noteOverlay(clearMs, paintMs, rebuild.nsecsElapsed() / 1e6 - clearMs - paintMs, w, h);
++                panelVersion = ver; panelW = w; panelH = h; panelBase = base;
 +            }
 +
 +            glUseProgram(osdShader);
@@ -57658,7 +58242,7 @@ index 6d58fff..2432b7b 100755
      {
          // splashscreen
          osdMutex.lock();
-@@ -1255,7 +1825,11 @@ void ScreenPanelGL::drawScreenGL()
+@@ -1255,7 +1860,11 @@ void ScreenPanelGL::drawScreenGL()
          osdMutex.unlock();
      }
  
@@ -57671,7 +58255,7 @@ index 6d58fff..2432b7b 100755
  }
  
  qreal ScreenPanelGL::devicePixelRatioFromScreen() const
-@@ -1288,6 +1862,8 @@ std::optional<WindowInfo> ScreenPanelGL::getWindowInfo()
+@@ -1288,6 +1897,8 @@ std::optional<WindowInfo> ScreenPanelGL::getWindowInfo()
      #elif defined(__APPLE__)
      wi.type = WindowInfo::Type::MacOS;
      wi.window_handle = reinterpret_cast<void*>(winId());
@@ -57680,7 +58264,7 @@ index 6d58fff..2432b7b 100755
      #else
      const QString platform_name = QGuiApplication::platformName();
  
-@@ -1351,14 +1927,27 @@ void ScreenPanelGL::setupScreenLayout()
+@@ -1351,14 +1962,27 @@ void ScreenPanelGL::setupScreenLayout()
      transferLayout();
  }
  
@@ -57711,7 +58295,7 @@ index 6d58fff..2432b7b 100755
              if (glContext)
                  glContext->ResizeSurface(windowInfo->surface_width, windowInfo->surface_height);
 diff --git a/src/frontend/qt_sdl/Screen.h b/src/frontend/qt_sdl/Screen.h
-index d7f5479..54dedf0 100755
+index d7f5479..4d2a8d7 100755
 --- a/src/frontend/qt_sdl/Screen.h
 +++ b/src/frontend/qt_sdl/Screen.h
 @@ -22,6 +22,7 @@
@@ -57869,7 +58453,7 @@ index d7f5479..54dedf0 100755
  
      QMutex screenSettingsLock;
      WindowInfo windowInfo;
-@@ -229,6 +314,11 @@ private:
+@@ -229,6 +314,15 @@ private:
  
      GLuint logoTexture;
  
@@ -57877,6 +58461,10 @@ index d7f5479..54dedf0 100755
 +    GLuint panelTexture = 0;
 +    melonDS::u32 panelVersion = 0;
 +    int panelW = 0, panelH = 0;
++    // Duotone: the field popups' animation alone repaints a part (card fqe2x193): the version
++    // without their ticks at the last whole rebuild, and the picture kept for the parts
++    melonDS::u32 panelBase = 0;
++    QImage panelImage;
 +
      void osdRenderItem(OSDItem* item) override;
      void osdDeleteItem(OSDItem* item) override;
@@ -61383,10 +61971,10 @@ index 0000000..4fab8dd
 +#endif
 diff --git a/src/frontend/qt_sdl/TextUI.cpp b/src/frontend/qt_sdl/TextUI.cpp
 new file mode 100644
-index 0000000..9877426
+index 0000000..c26e918
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TextUI.cpp
-@@ -0,0 +1,4620 @@
+@@ -0,0 +1,4676 @@
 +/*
 +    Duotone text overlay for melonDS (GPL-3.0, same as melonDS).
 +    See TextUI.h.
@@ -61937,7 +62525,7 @@ index 0000000..9877426
 +// The pictures of the new-game screens from the ROM the emulator runs (2026-12-02: no official
 +// art in the app). Trainer fronts: sprite 0 Nate, 1 Rosa, 127 Hugh (a/0/7/1); Pokemon fronts:
 +// the starters Snivy 495, Tepig 498, Oshawott 501 and the gifts (support_gift.py) Scraggy 559,
-+// Cottonee 546, Foongus 590: each one's whole front idle loop at 1x (the choice screens play it,
++// Mienfoo 619, Cleffa 173: each one's whole front idle loop at 1x (the choice screens play it,
 +// scaled with sharp pixels) and its first frame 8x (the nickname card).
 +void TextUI::renderRomPictures(NDS* nds)
 +{
@@ -61947,7 +62535,7 @@ index 0000000..9877426
 +    PokeSprite ps;
 +    ps.setRom(cart->GetROM(), cart->GetROMLength());
 +    static const int Trainers[3] = {0, 1, 127};
-+    static const int Mons[2][3] = {{495, 498, 501}, {559, 546, 590}};
++    static const int Mons[2][3] = {{495, 498, 501}, {559, 619, 173}};
 +    QImage portrait[3], mon[2][3];
 +    TrainerAnim trainer[3], monLoop[2][3];
 +    QImage art[2];
@@ -62296,10 +62884,13 @@ index 0000000..9877426
 +            QString t;
 +            for (const Line& l : m.lines) { for (const Run& r : l) t += r.text; t += ' '; }
 +            in.messages << t;
++            in.waiting.push_back(m.more);
 +        }
 +        in.shop = s.shop.valid || s.shopList.valid;
 +        in.bag = s.bag.valid;
-+        fieldPopups.frame(nds, playerStateNow, in);
++        const std::vector<bool> standIn = fieldPopups.frame(nds, playerStateNow, in);
++        for (size_t i = 0; i < s.messages.size() && i < standIn.size(); i++)
++            s.messages[i].cardHidden = standIn[i] && !s.messages[i].panel;
 +    }
 +    // The intro's question stays up under its Yes / No ("You're a boy, right?", "…, right?" after a
 +    // name): the game closes the message window before it opens the menu, so the last line seen
@@ -62320,6 +62911,21 @@ index 0000000..9877426
 +    if (sig != lastSignature) { lastSignature = sig; stateVersion++; }
 +    state = s;
 +    preArmedNow = int(preArmed.size());
++    if (cardTap.on)
++    {
++        // the tap's A again while the same message is behind the card (the item's fanfare
++        // ignores A); done once it changed or closed
++        bool same = false;
++        for (const Message& m : s.messages)
++            if (m.cardHidden)
++            {
++                QString t;
++                for (const Line& l : m.lines) for (const Run& r : l) t += r.text;
++                same |= t == cardTap.text;
++            }
++        if (!same || ++cardTap.frames > 900) cardTap = CardTap();
++        else if (cardTap.frames % 30 == 0 && presses.empty()) { presses.push_back(BtnA); pressTimer = 0; }
++    }
 +    if (!s.shopList.valid) { gridSel = -1; gridPendingA = false; }
 +    // a menu closed under a queued walk (Up / Down to a row): drop the rest. Not on the screens
 +    // with no game menu that take Left / Right / B from taps (boy / girl, the starter choice)
@@ -62350,7 +62956,10 @@ index 0000000..9877426
 +    // a shop's talk: the game's whole text layers (window, frame, the speech tail) go, our box only
 +    const bool shopTalkHide = shopTalkNow && !s.bag.valid && !s.naming.valid && !s.intro.valid && !s.starter.valid;
 +    if (shopTalkHide) want = ShopTalkLayers;
-+    nds->GPU.GPU3D.IronDropTail = shopTalkHide;   // the tail is a 3D polygon (GPU3D::IronIsTail)
++    // (and a message the item card stands in for: no box, no tail)
++    bool cardHides = false;
++    for (const Message& m : s.messages) cardHides |= m.cardHidden;
++    nds->GPU.GPU3D.IronDropTail = shopTalkHide || cardHides;   // the tail is a 3D polygon (GPU3D::IronIsTail)
 +    if (layersHidden)   // only undo what was set here (the battle panel hides OBJ too)
 +    {
 +        units[0]->HideLayers &= ~layersHidden;
@@ -62398,6 +63007,7 @@ index 0000000..9877426
 +    {
 +        box(m.box);
 +        sig += m.more ? "+" : "-";
++        if (m.cardHidden) sig += "H";
 +        sig += QString::number(m.style);
 +        for (const Line& l : m.lines) { for (const Run& r : l) sig += QString::number(r.color) + r.text; sig += '\n'; }
 +    }
@@ -62571,7 +63181,8 @@ index 0000000..9877426
 +    std::lock_guard<std::mutex> lock(mutex);
 +    if (starterNextMs && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() >= starterNextMs)
 +        ++stateVersion;   // a starter's / gift's idle loop shows its next frame
-+    if (genderAnimating || starterAnimating || fading || fieldPopups.showsCards() || rivalScene()) ++stateVersion;   // (the popups' fades / rays; Hugh's moving backdrop)
++    if (genderAnimating || starterAnimating || fading || rivalScene()) ++stateVersion;   // (Hugh's moving backdrop)
++    if (fieldPopups.animating()) ++popupTick;   // the popups' rays / fades / balls: their own tick (popupTicks)
 +    if (spriteUntilMs && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() < spriteUntilMs)
 +        ++stateVersion;   // a trainer's intro is playing   // a portrait or a scene is fading: redraw every frame
 +    if (press.on && !press.dragged && !press.held && press.cell >= 0
@@ -62587,7 +63198,7 @@ index 0000000..9877426
 +        }
 +        ++stateVersion;
 +    }
-+    return stateVersion;
++    return stateVersion + popupTick;
 +}
 +
 +void TextUI::choose(int index)
@@ -62621,9 +63232,25 @@ index 0000000..9877426
 +    if (state.messages.empty() || state.menu.valid || state.shopList.valid || state.bag.valid || state.naming.valid
 +        || !presses.empty())
 +        return false;
++    if (cardStandsIn()) { startCardTap(); return true; }
 +    presses.push_back(BtnA);
 +    pressTimer = 0;
 +    return true;
++}
++
++bool TextUI::cardStandsIn() const
++{
++    for (const Message& m : state.messages) if (m.cardHidden) return true;
++    return false;
++}
++
++void TextUI::startCardTap()
++{
++    cardTap = CardTap();
++    cardTap.on = true;
++    for (const Message& m : state.messages)
++        if (m.cardHidden) for (const Line& l : m.lines) for (const Run& r : l) cardTap.text += r.text;
++    if (presses.empty()) { presses.push_back(BtnA); pressTimer = 0; }
 +}
 +
 +bool TextUI::introStage()
@@ -62805,6 +63432,7 @@ index 0000000..9877426
 +            return true;
 +        }
 +    if (state.menu.valid) return false;
++    if (cardStandsIn() && popupCardRect.contains(x, y)) { startCardTap(); return true; }   // the item card: OK
 +    for (const QRectF& r : messageRects)
 +        if (r.contains(x, y))
 +        {
@@ -63489,6 +64117,7 @@ index 0000000..9877426
 +    {
 +        for (QRectF& r : rowRects) r.translate(safeOff);
 +        for (QRectF& r : messageRects) r.translate(safeOff);
++        popupCardRect.translate(safeOff);
 +        for (auto& c : gridRects) c.first.translate(safeOff);
 +        for (auto& c : bagCells) c.first.translate(safeOff);
 +        for (auto& c : bagTabs) c.first.translate(safeOff);
@@ -63588,6 +64217,7 @@ index 0000000..9877426
 +    for (const Message& m0 : state.messages)
 +    {
 +        if (m0.panel) continue;   // drawn by the shop / bag panel
++        if (m0.cardHidden) continue;   // the field popups' item card stands in for it (FieldPopups::frame)
 +        // a line wider than the window can hold is wrapped at its spaces (2026-12-03, the lead on the
 +        // phone: the professor's lines ran past the box in the start's narrower text area, where the
 +        // pixel font's whole-pixel size is a little larger than the area's DS pixel); the box grows
@@ -63671,8 +64301,9 @@ index 0000000..9877426
 +    if (state.intro.valid) paintIntroButtons(p, winW, winH);
 +    const bool duoPopups = fieldPopups.on() && !state.intro.valid && !state.starter.valid && !state.bag.valid
 +                           && !(state.shop.valid && state.shopList.valid);
++    popupCardRect = QRectF();
 +    if (duoPopups)   // the item card, the heal note (FieldPopups.h)
-+        fieldPopups.paintCards(p, QRectF(0, 0, winW, winH), QSizeF(paintW, paintH), messageRects,
++        popupCardRect = fieldPopups.paintCards(p, QRectF(0, 0, winW, winH), QSizeF(paintW, paintH), messageRects,
 +                               [this](int item) -> const QImage& { return itemIcon(item); },
 +                               [this](int item) { auto it = items.find(item); return it != items.end() ? it->second.name : QString("Item %1").arg(item); });
 +    if (state.menu.valid && duoPopups)
@@ -64626,6 +65257,7 @@ index 0000000..9877426
 +    i.sel = state.intro.sel;
 +    i.who = state.intro.who;
 +    i.cmd = lastIntroCmd;
++    if (state.starter.valid) { i.choiceSet = state.starter.set; i.choiceSel = state.starter.sel; i.choiceStep = state.starter.step; i.choiceChosen = state.starter.chosen; }
 +    if (rivalScene()) { i.rivalRect = rivalSprite; i.rivalScale = rivalScale; }
 +    i.genderK[0] = genderK[0]; i.genderK[1] = genderK[1];
 +    i.genderLog.assign(genderLog.begin(), genderLog.end());
@@ -65263,11 +65895,11 @@ index 0000000..9877426
 +};
 +// the support gift (src/events/support_gift.py): menu rows "Name - Role", in this order
 +const StarterInfo Partners[3] = {
-+    {"scraggy", "Scraggy", "Support", QColor(112, 78, 72)},          // Dark / Fighting
-+    {"cottonee", "Cottonee", "Speed control", QColor(206, 96, 154)},  // Fairy
-+    {"foongus", "Foongus", "Redirection", QColor(140, 70, 168)},      // Poison
++    {"scraggy", "Scraggy", "Fighter", QColor(112, 78, 72)},          // Dark / Fighting
++    {"mienfoo", "Mienfoo", "Speed control", QColor(200, 150, 60)},   // Fighting
++    {"cleffa", "Cleffa", "Redirection", QColor(226, 110, 160)},      // Fairy
 +};
-+const char* const PartnerExplain[3] = {"you'd like Scraggy", "you'd like Cottonee", "you'd like Foongus"};   // support_gift.py EXPLANATIONS
++const char* const PartnerExplain[3] = {"you'd like Scraggy", "you'd like Mienfoo", "you'd like Cleffa"};   // support_gift.py EXPLANATIONS
 +
 +// The description box: what each one is good for, and the moves it knows when it's received
 +// (Lv. 5, from the built ROM's learnsets a/0/1/8: the last 4 learned by then)
@@ -65282,12 +65914,12 @@ index 0000000..9877426
 +     {{"Tackle", 0}, {"Tail Whip", 0}, {"Icy Wind", 14}, {nullptr, 0}}},
 +};
 +const MonDesc PartnerDesc[3] = {
-+    {"Support · Fake Out + Intimidate", "Intimidate lowers both foes' Attack when it comes in; Fake Out makes a foe flinch on the first turn. Payback hits Ghost-types hard. At Lv. 39 it becomes Scrafty.",
++    {"Fighter · Fake Out + Shed Skin", "Fake Out makes a foe flinch on the first turn, and Shed Skin can shake off a status problem each turn. Payback hits Ghost-types hard. At Lv. 39 it becomes Scrafty.",
 +     {{"Fake Out", 0}, {"Leer", 0}, {"Low Kick", 1}, {"Payback", 16}}},
-+    {"Speed control · Prankster", "Prankster makes its status moves go first: Tailwind speeds up your side, Stun Spore paralyses a foe, Helping Hand powers up your partner. A Sun Stone makes it Whimsicott.",
-+     {{"Fairy Wind", 17}, {"Tailwind", 2}, {"Stun Spore", 11}, {"Helping Hand", 0}}},
-+    {"Redirection · tough", "Hard to knock out. Rage Powder draws attacks away from your partner while Sleep Powder and Poison Powder wear foes down. Spore comes at Lv. 50.",
-+     {{"Mega Drain", 11}, {"Rage Powder", 6}, {"Sleep Powder", 11}, {"Poison Powder", 3}}},
++    {"Speed control · Fake Out", "Fast. Fake Out makes a foe flinch on the first turn, Rock Tomb slows a foe down, and Detect keeps it safe for a turn. At Lv. 50 it becomes Mienshao.",
++     {{"Fake Out", 0}, {"Low Kick", 1}, {"Rock Tomb", 5}, {"Detect", 1}}},
++    {"Redirection · Friend Guard", "Follow Me draws attacks away from your partner, and Friend Guard softens the hits your partner takes. Helping Hand powers it up; Sing puts a foe to sleep. At Lv. 10 it becomes Clefairy.",
++     {{"Disarming Voice", 17}, {"Follow Me", 0}, {"Helping Hand", 0}, {"Sing", 0}}},
 +};
 +const QColor MonTypeColors[18] = {
 +    QColor(0x9F, 0xA1, 0x9F), QColor(0xFF, 0x80, 0x00), QColor(0x81, 0xB9, 0xEF),
@@ -65334,7 +65966,7 @@ index 0000000..9877426
 +    starterLastPad = pad;
 +}
 +
-+// Bianca's support gift (Scraggy / Cottonee / Foongus) is a script scene: her offer with a
++// Bianca's support gift (Scraggy / Mienfoo / Cleffa) is a script scene: her offer with a
 +// list menu, her explanation of the pick, a Yes / No window, "No problem!" back to the menu,
 +// or the "received" fanfare and her reply. It's drawn as the starter screen (set 1): the menu
 +// gives the choice and its cursor, her messages the step.
@@ -65688,10 +66320,27 @@ index 0000000..9877426
 +    // highlighted Pokemon so its picture shows whole (left one: box on the right; middle and right
 +    // ones: on the left, where Yes / No aren't), sliding over when the choice changes; not once
 +    // it's been received
-+    if (pre || st.chosen || !st.msg.empty()) { descBoxX = descBoxY = -1e9; descLastMs = 0; }   // next time it appears in place
-+    if (!pre && !st.chosen && st.msg.empty())
++    // the description box: left side, middle (2026-12-05, the lead; the right for the left panel); when the pick changes the old
++    // one fades out (FadeOut ms), then the new one fades in (FadeIn ms), by the clock, so it looks the
++    // same whatever the paint rate (a headless test window paints only for its pictures)
++    const bool descOn = !pre && !st.chosen && st.msg.empty();
++    const int want = descOn ? (st.set ? 4 : 0) + st.sel : -1;
++    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++    if (want != descShown)
 +    {
-+        const MonDesc& d = (st.set ? PartnerDesc : StarterDesc)[st.sel];
++        // (the first box of a screen, or back from Yes / No: no fade out, it just fades in)
++        descPrev = (descShown >= 0 && want >= 0) ? descShown : -1;
++        descShown = want;
++        descChangeMs = nowMs;
++    }
++    const qreal FadeOut = 110, FadeIn = 170;
++    auto drawDesc = [&](int which, qreal alpha)
++    {
++        if (which < 0 || alpha <= 0.01) return;
++        p.save();
++        p.setOpacity(alpha);
++        const MonDesc& d = (which / 4 ? PartnerDesc : StarterDesc)[which % 4];
++        const StarterInfo& info = (which / 4 ? Partners : Starters)[which % 4];
 +#if defined(__ANDROID__) || defined(IRON_PHONE_LAYOUT)
 +        const bool moveGrid = false;   // phone: the moves are named in the text instead (small screen)
 +#else
@@ -65735,25 +66384,11 @@ index 0000000..9877426
 +        const qreal tagH = QFontMetricsF(tagF).height() + 2 * s;
 +        const qreal gridH = moveGrid ? 4 * s + 2 * chipH + 3 * s : 0;
 +        const qreal boxH = pad + tagH + textH + gridH + pad;
-+        // (once picked it moves to the middle: the box goes left, clear of Yes / No)
-+        const bool onRight = st.sel == 0 && st.step == (int)PselChoose;
-+        const qreal tx = onRight ? bar.right() - boxW : bar.left();
-+        qreal bottomY = bar.top() - 6 * s;
-+        if (onRight && st.step == (int)PselAsk) bottomY -= 2 * (22 * s + 5 * s);   // above Yes / No
-+        const qreal ty = bottomY - boxH;
-+        {
-+            long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-+            bool jump = descBoxX < -1e8 || descLastMs == 0;
-+            long long dt = jump ? 0 : std::min<long long>(nowMs - descLastMs, 33);
-+            descLastMs = nowMs;
-+            double kk = jump ? 1.0 : 1.0 - std::exp(-dt / 70.0);
-+            descBoxX += (tx - descBoxX) * kk;
-+            descBoxY += (ty - descBoxY) * kk;
-+            if (jump) { descBoxX = tx; descBoxY = ty; }
-+            if (std::fabs(tx - descBoxX) < 0.5 && std::fabs(ty - descBoxY) < 0.5) { descBoxX = tx; descBoxY = ty; }
-+            else starterAnimating = true;   // keep redrawing while it slides
-+        }
-+        QRectF box(descBoxX, descBoxY, boxW, boxH);
++        // left side, in the middle of the space above the caption bar (kept inside the safe area);
++        // for the left panel (Snivy, Scraggy) the right side, or it would cover the Pokemon
++        const qreal tx = which % 4 == 0 ? bar.right() - boxW : bar.left();
++        const qreal ty = std::max<qreal>(sr.top() + 6 * s, (sr.top() + bar.top()) / 2 - boxH / 2);
++        QRectF box(tx, ty, boxW, boxH);
 +        QPainterPath dp;
 +        dp.addRoundedRect(box, 7 * s, 7 * s);
 +        p.fillPath(dp, QColor(10, 10, 14, 200));
@@ -65801,6 +66436,15 @@ index 0000000..9877426
 +                shadowText(c, Qt::AlignCenter, label, m.name ? QColor(255, 255, 255) : QColor(150, 150, 156));
 +            }
 +        }
++        p.restore();
++    };
++    {
++        const qreal t = qreal(nowMs - descChangeMs);
++        const qreal inStart = descPrev >= 0 ? FadeOut : 0;
++        if (descPrev >= 0 && t < FadeOut) drawDesc(descPrev, 1 - t / FadeOut);
++        const qreal k = std::clamp((t - inStart) / FadeIn, qreal(0), qreal(1));
++        drawDesc(descShown, k * k * (3 - 2 * k));   // smoothstep
++        if (descShown >= 0 && t < inStart + FadeIn) starterAnimating = true;   // keep redrawing while it fades
 +    }
 +    if (st.step == (int)PselAsk)
 +    {
@@ -66009,10 +66653,10 @@ index 0000000..9877426
 +
 diff --git a/src/frontend/qt_sdl/TextUI.h b/src/frontend/qt_sdl/TextUI.h
 new file mode 100644
-index 0000000..cdbdf7d
+index 0000000..456dad0
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TextUI.h
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,547 @@
 +/*
 +    Duotone text overlay for melonDS (GPL-3.0, same as melonDS).
 +
@@ -66038,6 +66682,7 @@ index 0000000..cdbdf7d
 +#include <array>
 +
 +#include <QImage>
++#include <QJsonArray>
 +#include <QPainter>
 +#include <QRect>
 +#include <QString>
@@ -66066,6 +66711,10 @@ index 0000000..cdbdf7d
 +
 +    bool isVisible();
 +    melonDS::u32 version();
++    // the field popups' own animation ticks (part of version()): while only these change, the
++    // OpenGL view repaints just popupRect() (card fqe2x193)
++    melonDS::u32 popupTicks() { std::lock_guard<std::mutex> lock(mutex); return popupTick; }
++    QRect popupRect(int w, int h) { return fieldPopups.animRect(w, h); }
 +    void paint(QPainter& p, int winW, int winH);   // GUI thread; the window shows the top screen
 +    // the same, with every box and panel inside `safe` (the window less the on-screen
 +    // controls on Android); the intro's backdrop still fills the window
@@ -66112,7 +66761,9 @@ index 0000000..cdbdf7d
 +                       std::vector<std::array<double, 3>> genderLog;   // ...the last paints' (ms, size 0, size 1) (tests: the tween frame by frame)
 +                       QRectF area, message, keyboard;          // as last painted: the text's area, the message box, the name keyboard (window coordinates; tests)
 +                       std::vector<std::pair<QRectF, int>> buttons;   // the intro's big buttons as last painted (window coordinates; 0 Boy, 1 Girl, 2 OK, 3 Yes, 4 No; tests)
-+                       bool naming = false, rival = false; int species = 0; QString name; };
++                       bool naming = false, rival = false; int species = 0; QString name;
++                       // the starter's / the gift's choice screen (tests): set 0 starter / 1 gift, -1 none; sel = its cursor; step = the starter's psel step / the gift's phase
++                       int choiceSet = -1, choiceSel = 0, choiceStep = 0; bool choiceChosen = false; };
 +    IntroInfo introInfo();
 +    // the phone keyboard's top edge in window pixels (0 = no keyboard): the name card moves above it
 +    void setKeyboardTop(int y) { keyboardTop = y; }
@@ -66131,6 +66782,14 @@ index 0000000..cdbdf7d
 +    // the field popups (FieldPopups.h): Yes / No, lists, the item card, the heal note in the
 +    // Duotone look; playerState = the zone mailbox's (set each frame before frame())
 +    FieldPopups& popups() { return fieldPopups; }
++    // state.popups: FieldPopups::state() + card_rect (the item card in window pixels, last paint)
++    QJsonObject popupsState()
++    {
++        QJsonObject o = fieldPopups.state();
++        std::lock_guard<std::mutex> lock(mutex);
++        o["card_rect"] = QJsonArray{popupCardRect.x(), popupCardRect.y(), popupCardRect.width(), popupCardRect.height()};
++        return o;
++    }
 +    void setPlayerState(melonDS::u32 ps) { playerStateNow = ps; }
 +    // A shop's talk (2026-12-03, the lead: "only our text system in the shop"): our shop page is up
 +    // or the clerk's script still runs after it (BattlePanel latches it). Meanwhile the game's
@@ -66159,7 +66818,8 @@ index 0000000..cdbdf7d
 +    enum Style { Speech, Sign };
 +    struct Message { melonDS::u32 win = 0; Box box; std::vector<Line> lines; bool more = false; int style = Speech;
 +                     bool panel = false;      // panel: drawn along the bottom of the shop / bag
-+                     melonDS::u32 buf = 0, pos = 0; };   // a printer's: its text buffer, how far it printed (units)
++                     melonDS::u32 buf = 0, pos = 0;   // a printer's: its text buffer, how far it printed (units)
++                     bool cardHidden = false; };      // the field popups' item card stands in for it (no box)
 +    struct Menu
 +    {
 +        bool valid = false;
@@ -66304,8 +66964,10 @@ index 0000000..cdbdf7d
 +    bool starterAnimating = false;
 +    long long happyStartMs = 0;                  // painting thread: Yes was picked (the chosen one's happy shake)
 +    static constexpr double HappySecs = 0.9;
-+    double descBoxX = -1e9, descBoxY = -1e9;     // painting thread: the description box's position (slides to its side)
-+    long long descLastMs = 0;
++    // painting thread: the description box (left side, middle; 2026-12-05, the lead): the one shown
++    // (set * 4 + sel, -1 none), the one before it and when it changed: it fades out, then the new one in
++    int descShown = -1, descPrev = -1;
++    long long descChangeMs = 0;
 +    QImage starterImg[3];                         // the first frame, 8x (the nickname card)
 +    // The three Pokemon's idle loops (2026-12-03, the lead: "animate the starter Pokemon"): their
 +    // battle fronts' whole idle loop at 1x (every frame the size of the loop's box, so the feet stay
@@ -66494,6 +67156,7 @@ index 0000000..cdbdf7d
 +    bool fading = false;
 +    QString lastSignature;
 +    melonDS::u32 stateVersion = 1;
++    melonDS::u32 popupTick = 0;      // FieldPopups::animating() ticks (version() adds them)
 +    std::map<int, Item> items;
 +
 +    // emulator thread
@@ -66527,6 +67190,12 @@ index 0000000..cdbdf7d
 +    // GUI thread: where things were drawn (window coordinates)
 +    std::vector<QRectF> rowRects;                    // visible menu rows, top to bottom
 +    std::vector<QRectF> messageRects;
++    QRectF popupCardRect;                            // the field popups' item card (taps: OK)
++    // a tap on the item card that stands in for a message (or anywhere): A, again every 30 frames
++    // while the same message is still up (an A during the item's fanfare is lost; frame())
++    struct CardTap { bool on = false; QString text; int frames = 0; } cardTap;
++    bool cardStandsIn() const;                       // a message hidden behind the card (mutex held)
++    void startCardTap();                             // (mutex held)
 +    std::vector<PaintedMessage> painted;   // (paintedMessages; the GUI thread writes, the emulator's reads)
 +    std::mutex paintedLock;
 +    FieldPopups fieldPopups;
@@ -66537,10 +67206,10 @@ index 0000000..cdbdf7d
 +#endif
 diff --git a/src/frontend/qt_sdl/TouchControls.cpp b/src/frontend/qt_sdl/TouchControls.cpp
 new file mode 100644
-index 0000000..b4f2624
+index 0000000..13b68cd
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TouchControls.cpp
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,500 @@
 +/*
 +    Duotone on-screen DS buttons. See TouchControls.h.
 +*/
@@ -66693,6 +67362,8 @@ index 0000000..b4f2624
 +        L.dpad = QPointF(w * 0.25 + in.left, bottom - w * 0.36);
 +        L.faceR = w * 0.075;
 +        L.faceOff = w * 0.125;
++        L.faceRB = w * 0.095;
++        L.faceOffB = w * 0.14;
 +        L.face = QPointF(w * 0.75 - in.right, bottom - w * 0.38);
 +        qreal sw = w * 0.26, sh = w * 0.085;
 +        qreal shoulderY = bottom - w * 0.76;
@@ -66716,6 +67387,8 @@ index 0000000..b4f2624
 +    L.dpad = QPointF(h * 0.19 + cl, h * 0.62);
 +    L.faceR = h * 0.068;
 +    L.faceOff = h * 0.115;
++    L.faceRB = h * 0.088;
++    L.faceOffB = h * 0.125;
 +    L.face = QPointF(w - h * 0.19 - cr, h * 0.58);
 +    qreal sw = h * 0.26, sh = h * 0.1;
 +    const qreal shoulderY = std::max(h * 0.04, std::max(k, in.top));
@@ -66756,10 +67429,10 @@ index 0000000..b4f2624
 +    if (faceButtons)
 +    {
 +        int best = -1;
-+        qreal bestD = L.faceR * 1.35;   // a little larger than drawn: easier to hit
++        qreal bestD = 1.35;   // (in radii) a little larger than drawn: easier to hit
 +        for (int i = 0; i < 4; i++)
 +        {
-+            qreal di = Dist(pt, L.face + FaceDir[i] * L.faceOff);
++            qreal di = Dist(pt, L.face + FaceDir[i] * L.offsetOf(i)) / L.radiusOf(i);
 +            if (di < bestD) { bestD = di; best = i; }
 +        }
 +        if (best >= 0) return FaceKey[best];
@@ -66846,14 +67519,15 @@ index 0000000..b4f2624
 +    {
 +        for (int i = 0; i < 4; i++)
 +        {
-+            QPointF c = L.face + FaceDir[i] * L.faceOff;
-+            QRectF r(c.x() - L.faceR, c.y() - L.faceR, 2 * L.faceR, 2 * L.faceR);
++            const qreal fr = L.radiusOf(i);
++            QPointF c = L.face + FaceDir[i] * L.offsetOf(i);
++            QRectF r(c.x() - fr, c.y() - fr, 2 * fr, 2 * fr);
 +            QPainterPath circle;
 +            circle.addEllipse(r);
 +            p.fillPath(circle, (held & FaceKey[i]) ? fillOn : fill);
 +            p.setPen(QPen(edge, std::max(2.0, std::min(w, h) * 0.004)));
 +            p.drawPath(circle);
-+            label(r, FaceName[i], L.faceR * 0.95);
++            label(r, FaceName[i], fr * 0.95);
 +        }
 +    }
 +
@@ -67038,10 +67712,10 @@ index 0000000..b4f2624
 +}
 diff --git a/src/frontend/qt_sdl/TouchControls.h b/src/frontend/qt_sdl/TouchControls.h
 new file mode 100644
-index 0000000..0529a63
+index 0000000..b9a16db
 --- /dev/null
 +++ b/src/frontend/qt_sdl/TouchControls.h
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,111 @@
 +/*
 +    Duotone on-screen DS buttons for the Android build (GPL-3.0, same as melonDS).
 +
@@ -67142,6 +67816,10 @@ index 0000000..0529a63
 +    {
 +        QPointF dpad; qreal dpadR;
 +        QPointF face; qreal faceOff, faceR;
++        // B is the run button: bigger than A / X / Y and a little further out (2026-12-05)
++        qreal faceRB, faceOffB;
++        qreal radiusOf(int i) const { return i == 2 ? faceRB : faceR; }
++        qreal offsetOf(int i) const { return i == 2 ? faceOffB : faceOff; }
 +        QRectF l, r, select, start, ff, touchScreen;
 +        QRectF stickArea;   // a floating stick starts where a finger lands in it (the left column)
 +    };

@@ -16,7 +16,7 @@ TAG=1.1
 # third_party/melonDS): the tree is reset below, which wipes anyone's work in progress in the shared one
 SRC="${DUOTONE_MELONDS_SRC:-third_party/melonDS}"
 # DUOTONE_JOBS = compile jobs (default: every core; a busy Mac: 4)
-JOBS="${DUOTONE_JOBS:-$(sysctl -n hw.logicalcpu)}"
+JOBS="${DUOTONE_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"   # (Windows: no sysctl; set -e stopped the build)
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) exec bash emulator/windows/build.sh "$@" ;;
 esac

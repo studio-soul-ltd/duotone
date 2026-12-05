@@ -1311,6 +1311,23 @@ pub unsafe extern "C" fn coop_lan_address(out: *mut c_char, cap: usize) -> c_int
     }
 }
 
+/// This device's Tailscale address (a 100.x.y.z address) into `out` (`cap` bytes). 1 if Tailscale is
+/// up, 0 if not.
+///
+/// # Safety
+/// `out` must be NULL or point to `cap` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn coop_tailscale_address(out: *mut c_char, cap: usize) -> c_int {
+    match lan::tailscale_address() {
+        Some(ip) => {
+            // SAFETY: documented as NULL or `cap` writable bytes.
+            unsafe { copy_c_string(&ip.to_string(), out, cap) };
+            1
+        }
+        None => 0,
+    }
+}
+
 /// A game found on the local network (`lan::LanGame`; `CoopLanGame` in include/coop.h).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]

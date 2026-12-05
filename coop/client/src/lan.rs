@@ -81,6 +81,30 @@ pub fn lan_address() -> Option<Ipv4Addr> {
     None
 }
 
+/// True for an address in Tailscale's range, the 100.64/10 block (the carrier-grade NAT block it uses).
+pub fn is_tailscale(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    a == 100 && (64..=127).contains(&b)
+}
+
+/// Tailscale's own service address, the same on every Tailscale network (written as numbers).
+const TAILSCALE_SERVICE: Ipv4Addr = Ipv4Addr::new(100, 100, 100, 100);
+
+/// This device's Tailscale address (100.x.y.z), if Tailscale is up.
+///
+/// Rust note: the same trick as [`lan_address`]: ask the operating system which address it would
+/// send from to reach Tailscale's own service address ("Quad100", `TAILSCALE_SERVICE`, which only a running Tailscale
+/// routes). With Tailscale off the route goes out of the Wi-Fi, and its address isn't in
+/// Tailscale's range, so the answer is None. Nothing is sent.
+pub fn tailscale_address() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect(SocketAddr::from((TAILSCALE_SERVICE, 53))).ok()?;
+    match socket.local_addr() {
+        Ok(SocketAddr::V4(local)) if is_tailscale(*local.ip()) => Some(*local.ip()),
+        _ => None,
+    }
+}
+
 /// Where discovery packets go: plain broadcast, our own network's broadcast address (guessing
 /// the usual /24 home network: some systems send 255.255.255.255 out of only one network card),
 /// the multicast group, and this machine (another game here).
@@ -404,6 +428,18 @@ fn note(heard: &Mutex<Heard>, datagram: &[u8], from: SocketAddr) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tailscale_range() {
+        use super::is_tailscale;
+        use std::net::Ipv4Addr;
+        assert!(is_tailscale(Ipv4Addr::new(100, 101, 102, 103)));
+        assert!(is_tailscale(Ipv4Addr::new(100, 64, 0, 1)));
+        assert!(is_tailscale(Ipv4Addr::new(100, 127, 255, 254)));
+        assert!(!is_tailscale(Ipv4Addr::new(100, 128, 0, 1)));
+        assert!(!is_tailscale(Ipv4Addr::new(100, 63, 0, 1)));
+        assert!(!is_tailscale(Ipv4Addr::new(192, 168, 30, 130)));
+    }
+
     use super::*;
 
     #[test]
