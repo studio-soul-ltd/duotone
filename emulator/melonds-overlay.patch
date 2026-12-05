@@ -3406,10 +3406,10 @@ index 0000000..e31b440
 +#endif
 diff --git a/src/frontend/qt_sdl/BattlePanel.cpp b/src/frontend/qt_sdl/BattlePanel.cpp
 new file mode 100644
-index 0000000..62bed82
+index 0000000..d83014f
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.cpp
-@@ -0,0 +1,10671 @@
+@@ -0,0 +1,10725 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +    See BattlePanel.h.
@@ -3445,6 +3445,8 @@ index 0000000..62bed82
 +int MenuPokedexTakeCry();
 +void MenuPokedexCryResult(bool ok);
 +#include <QClipboard>
++#include <QRegularExpression>
++#include <QThread>
 +#include <QGuiApplication>
 +#include <QScreen>
 +#include "IronStickGame.h"
@@ -7380,6 +7382,7 @@ index 0000000..62bed82
 +        o["feature_menu"] = fm;
 +    }
 +    o["coop_view"] = coopView;
++    o["coop_addr"] = coopAddr;   // (the address keypad: what's typed / pasted)
 +    {
 +        // local co-op: what we host, the games heard nearby, and the page's items with where they
 +        // were painted (window pixels: a test taps them with panel_click)
@@ -7519,6 +7522,7 @@ index 0000000..62bed82
 +    }
 +    else if (action == "join") coop.join(address, name, c["code"].toString().toUpper().toStdString());
 +    else if (action == "leave") coop.leave();
++    else if (action == "paste_text") coopPaste(c["text"].toString());   // tests: Paste with this as the clipboard
 +    else if (action == "pretend_partner_free") coop.pretendPartnerFree = c["on"].toBool();   // tests: start battles together regardless
 +    else if (action == "trainer_battle") coop.testTrainer = (u16)c["trainer"].toInt();   // tests: as if this trainer spotted us
 +    else if (action == "wild_together")   // tests: a wild battle that becomes one together when the partner is near
@@ -7558,13 +7562,18 @@ index 0000000..62bed82
 +    {
 +        for (const char* c = RoomCodeLetters; *c; c++) items.push_back({CoopKey, QString(QChar(*c)), "", coopCode.size() < 4, QChar(*c)});
 +        items.push_back({CoopDelete, "Delete", "", !coopCode.isEmpty()});
-+        items.push_back({CoopDoJoin, "Join", "", coopCode.size() == 4});
++        // after Join by address with nothing typed yet: Create room there (a relay at that address:
++        // we become its host); with a code it's Join (2026-12-05, the lead: a relay over the internet
++        // without editing coop.txt)
++        const bool create = !coopManualAddr.empty() && coopCode.isEmpty();
++        items.push_back({CoopDoJoin, create ? "Create room" : "Join", "", create || coopCode.size() == 4});
 +        items.push_back({CoopBack, "Back", ""});
 +        return items;
 +    }
 +    if (coopView == 3)   // the address keypad: 1-9, ".", 0, ":", then Delete / Next / Back
 +    {
 +        for (const char* c = "123456789.0:"; *c; c++) items.push_back({CoopAddrKey, QString(QChar(*c)), "", coopAddr.size() < 21, QChar(*c)});
++        items.push_back({CoopAddrPaste, "Paste", ""});   // (a row of its own, the keypad's width)
 +        items.push_back({CoopAddrDelete, "Delete", "", !coopAddr.isEmpty()});
 +        items.push_back({CoopAddrNext, "Next", "", coopAddr.count('.') == 3});
 +        items.push_back({CoopBack, "Back", ""});
@@ -7642,6 +7651,35 @@ index 0000000..62bed82
 +    coopView = 0; coopCursor = 0; coopManualAddr.clear();
 +}
 +
++// What Paste takes from the clipboard (spaces and a trailing newline trimmed): "a.b.c.d" or
++// "a.b.c.d:port", each part 0-255, the port 1-65535; anything else = "" (nothing pasted).
++QString BattlePanel::CoopPastedAddress(const QString& clip)
++{
++    const QString t = clip.trimmed();
++    static const QRegularExpression re(QStringLiteral("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?::(\\d{1,5}))?$"));
++    const QRegularExpressionMatch m = re.match(t);
++    if (!m.hasMatch()) return {};
++    for (int i = 1; i <= 4; i++)
++        if (m.captured(i).toInt() > 255) return {};
++    if (m.lastCapturedIndex() >= 5 && !m.captured(5).isEmpty())
++    {
++        const int port = m.captured(5).toInt();
++        if (port < 1 || port > 65535) return {};
++    }
++    return t;
++}
++
++// Paste on the address keypad: the clipboard's address, or a notice (CoopPastedAddress).
++void BattlePanel::coopPaste(const QString& clip)
++{
++    const QString addr = CoopPastedAddress(clip);
++    if (addr.isEmpty()) { coop.notice("That isn't an address like 12.34.56.78:7777"); return; }
++    coopAddr = addr;
++    const std::vector<CoopItem> items = coopItems();
++    for (size_t i = 0; i < items.size(); i++)
++        if (items[i].action == CoopAddrNext) coopCursor = int(i);   // on Next
++}
++
 +void BattlePanel::coopActivate(int index, int dir)
 +{
 +    std::vector<CoopItem> items = coopItems();
@@ -7673,7 +7711,7 @@ index 0000000..62bed82
 +    case CoopDelete: coopCode.chop(1); break;
 +    case CoopDoJoin:
 +        coopConfig(address, name);
-+        coop.join(coopManualAddr.empty() ? address : coopManualAddr, name, coopCode.toStdString());
++        coop.join(coopManualAddr.empty() ? address : coopManualAddr, name, coopCode.toStdString());   // (no code = create)
 +        coopView = 0; coopCursor = 0; coopManualAddr.clear();
 +        break;
 +    case CoopBack: coopView = 0; coopCursor = 0; coopManualAddr.clear(); break;
@@ -7685,6 +7723,20 @@ index 0000000..62bed82
 +        break;
 +    case CoopAddrKey: if (coopAddr.size() < 21) coopAddr += it.key; break;
 +    case CoopAddrDelete: coopAddr.chop(1); break;
++    case CoopAddrPaste:
++        // the clipboard, if it holds an IPv4 address with or without a port (1-65535): what a friend
++        // copied from their Co-op page or sent in a message (2026-12-05, the lead). The clipboard
++        // is the GUI thread's: a controller's A (the emulator thread, with the panel's lock held)
++        // reads it there later, never waiting for it (that could deadlock with a paint)
++        if (QThread::currentThread() == qApp->thread()) coopPaste(QGuiApplication::clipboard()->text());
++        else
++            QMetaObject::invokeMethod(qApp, [this]() {
++                const QString text = QGuiApplication::clipboard()->text();
++                std::lock_guard<std::mutex> lock(mutex);
++                coopPaste(text);
++                stateVersion++;
++            }, Qt::QueuedConnection);
++        break;
 +    case CoopAddrNext:
 +    {
 +        // the host's address; then its room code (filled in by itself if the game answers us)
@@ -7785,7 +7837,7 @@ index 0000000..62bed82
 +        {
 +            QString t = text.toUpper();
 +            if (qtKey == Qt::Key_Backspace) coopCode.chop(1);
-+            else if ((qtKey == Qt::Key_Return || qtKey == Qt::Key_Enter) && coopCode.size() == 4)
++            else if ((qtKey == Qt::Key_Return || qtKey == Qt::Key_Enter) && (coopCode.size() == 4 || (coopCode.isEmpty() && !coopManualAddr.empty())))
 +            {
 +                std::string address, name;
 +                coopConfig(address, name);
@@ -7855,7 +7907,7 @@ index 0000000..62bed82
 +    QString info, infoLine2, infoLine3;
 +    if (coopView == 1)
 +        info = coopManualAddr.empty() ? QString("Type the code your friend sees on their Co-op page")
-+                                      : QString("The room code at %1 (port %2; fills in by itself if the game answers)").arg(QString::fromStdString(coopManualAddr)).arg(QString::fromStdString(coopManualAddr).section(':', 1, 1));
++                                      : QString("The room code at %1 (port %2; fills in by itself if the game answers), or Create room there").arg(QString::fromStdString(coopManualAddr)).arg(QString::fromStdString(coopManualAddr).section(':', 1, 1));
 +    else if (coopView == 2)
 +        info = coopGames.empty() ? QString("Looking for games on this Wi-Fi%1").arg(QString(".").repeated(int(1 + (QDateTime::currentMSecsSinceEpoch() / 500) % 3)))
 +                                 : QString("Tap a game to join it");
@@ -7942,6 +7994,7 @@ index 0000000..62bed82
 +        for (int k = 0; k < keys; k++)
 +        {
 +            QRect r(kx + (k % cols) * (kw + gap), right.y() + (k / cols) * (kh + gap), kw, kh);
++            if (items[k].action == CoopAddrPaste) r.setWidth(cols * kw + (cols - 1) * gap);   // (the keypad's width)
 +            coopRects[k] = r;
 +            PanelStyle::GameButton(p, r, QColor(72, 96, 152), std::min(kh, kw) * 0.25, items[k].enabled);
 +            PanelStyle::OutlinedText(p, r, Qt::AlignCenter, items[k].label, items[k].enabled ? Qt::white : QColor(150, 150, 160));
@@ -7991,7 +8044,7 @@ index 0000000..62bed82
 +        }
 +        // the keys: 8 a row (letters) or 3 (the number pad)
 +        const int cols = coopView == 1 ? 8 : 3;
-+        const int keys = int(items.size()) - 3, rows = keys / cols;
++        const int keys = int(items.size()) - 3, rows = (keys + cols - 1) / cols;   // (the address pad: Paste alone on its row)
 +        QRect grid(body.x(), body.y() + bh + unit, body.width(), body.height() - bh - unit * 2 - int(unit * 1.8));
 +        if (coopView == 3) grid = QRect(body.center().x() - unit * 7, grid.y(), unit * 14, grid.height());
 +        const int kw = (grid.width() - (cols - 1) * gap) / cols, kh = std::min(int(unit * 1.8), (grid.height() - (rows - 1) * gap) / rows);
@@ -8000,6 +8053,7 @@ index 0000000..62bed82
 +        for (int k = 0; k < keys; k++)
 +        {
 +            QRect r(grid.x() + (k % cols) * (kw + gap), grid.y() + (k / cols) * (kh + gap), kw, kh);
++            if (items[k].action == CoopAddrPaste) r.setWidth(cols * kw + (cols - 1) * gap);   // (the keypad's width)
 +            coopRects[k] = r;
 +            PanelStyle::GameButton(p, r, QColor(72, 96, 152), kh * 0.25, items[k].enabled);
 +            PanelStyle::OutlinedText(p, r, Qt::AlignCenter, items[k].label, items[k].enabled ? Qt::white : QColor(150, 150, 160));
@@ -8287,16 +8341,16 @@ index 0000000..62bed82
 +        int n = int(coopItems().size());
 +        if (coopView == 1 || coopView == 3)   // the keyboards: 8 keys a row (code) or 3 (address), then Delete / Join or Next / Back
 +        {
-+            const int keys = n - 3, cols = coopView == 1 ? 8 : 3;
++            const int keys = n - 3, cols = coopView == 1 ? 8 : 3, rows = (keys + cols - 1) / cols;   // (a last row may be short: Paste)
 +            auto move = [&](int dx, int dy) {
 +                if (coopCursor < keys)
 +                {
 +                    int r = coopCursor / cols, c = coopCursor % cols;
-+                    if (dy > 0 && r == keys / cols - 1) { coopCursor = keys + std::min(2, c * 3 / cols); return; }
-+                    r = (r + dy + keys / cols) % (keys / cols); c = (c + dx + cols) % cols;
-+                    coopCursor = r * cols + c;
++                    if (dy > 0 && r == rows - 1) { coopCursor = keys + std::min(2, c * 3 / cols); return; }
++                    r = (r + dy + rows) % rows; c = (c + dx + cols) % cols;
++                    coopCursor = std::min(r * cols + c, keys - 1);
 +                }
-+                else if (dy < 0) coopCursor = keys - cols + (coopCursor - keys) * cols / 3;
++                else if (dy < 0) coopCursor = std::min((rows - 1) * cols + (coopCursor - keys) * cols / 3, keys - 1);
 +                else if (dx) coopCursor = keys + (coopCursor - keys + dx + 3) % 3;
 +            };
 +            if (pressedNow & Up) move(0, -1);
@@ -14083,10 +14137,10 @@ index 0000000..62bed82
 +
 diff --git a/src/frontend/qt_sdl/BattlePanel.h b/src/frontend/qt_sdl/BattlePanel.h
 new file mode 100644
-index 0000000..a3375ea
+index 0000000..019674e
 --- /dev/null
 +++ b/src/frontend/qt_sdl/BattlePanel.h
-@@ -0,0 +1,1104 @@
+@@ -0,0 +1,1106 @@
 +/*
 +    Duotone battle panel for melonDS (GPL-3.0, same as melonDS).
 +
@@ -15123,8 +15177,10 @@ index 0000000..a3375ea
 +    // code), or, in a room, its settings (the host changes them) and Leave room
 +    enum CoopAction { CoopCreate, CoopJoin, CoopCancel, CoopLeave, CoopClose, CoopWild, CoopRoller, CoopTrainers, CoopFF,
 +                      CoopKey, CoopDelete, CoopDoJoin, CoopBack,
-+                      CoopHostLan, CoopNearby, CoopAddress, CoopLanJoin, CoopAddrKey, CoopAddrDelete, CoopAddrNext, CoopCopyWifi, CoopCopyTail,
++                      CoopHostLan, CoopNearby, CoopAddress, CoopLanJoin, CoopAddrKey, CoopAddrDelete, CoopAddrNext, CoopAddrPaste, CoopCopyWifi, CoopCopyTail,
 +                      CoopVs, CoopVsAccept, CoopVsDecline };
++    static QString CoopPastedAddress(const QString& clip);   // Paste: an IPv4 address with or without a port, else ""
++    void coopPaste(const QString& clip);                      // ... put into the address being typed, or a notice
 +    struct CoopItem { CoopAction action; QString label, value; bool enabled = true; QChar key; int index = -1; };
 +    bool coopOpen = false;
 +    int coopView = 0, coopCursor = 0;
