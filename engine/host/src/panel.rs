@@ -399,8 +399,8 @@ impl PanelView {
     ) -> Result<PanelView> {
         let ask = PanelAsk {
             me: me.to_owned(),
-            allies: allies.iter().map(|s| s.to_string()).collect(),
-            foes: foes.iter().map(|s| s.to_string()).collect(),
+            allies: allies.iter().map(std::string::ToString::to_string).collect(),
+            foes: foes.iter().map(std::string::ToString::to_string).collect(),
             ..Default::default()
         };
         Self::compute_for(battle, &ask, seen)
@@ -519,7 +519,7 @@ fn read_mons(copy: &mut Battle, ours: &[&str], foes: &[&str], seen: &Seen) -> Re
             .volatile_state
             .volatiles
             .keys()
-            .map(|k| k.to_string())
+            .map(std::string::ToString::to_string)
             .filter(|k| SHOWN_VOLATILES.contains(&k.as_str()))
             .collect();
         out.push(PanelMon {
@@ -537,7 +537,7 @@ fn read_mons(copy: &mut Battle, ours: &[&str], foes: &[&str], seen: &Seen) -> Re
             hp_pct: if mon.max_hp == 0 { 0.0 } else { 100.0 * f32::from(mon.hp) / f32::from(mon.max_hp) },
             hp: (side == 0).then_some(mon.hp),
             max_hp: (side == 0).then_some(mon.max_hp),
-            status: mon.status.as_ref().map(|s| s.to_string()),
+            status: mon.status.as_ref().map(std::string::ToString::to_string),
             boosts: [b.atk, b.def, b.spa, b.spd, b.spe, b.acc, b.eva],
             volatiles,
         });
@@ -624,9 +624,11 @@ fn read_choosers(
     let mut out = Vec::new();
     for (team_position, can_mega, disabled) in wanted {
         let core = view::internal(copy);
-        let Some(user) = ours.iter().copied().find(|h| {
-            core.context().mon(*h).map(|m| m.team_position == team_position && m.active).unwrap_or(false)
-        }) else {
+        let Some(user) = ours
+            .iter()
+            .copied()
+            .find(|h| core.context().mon(*h).is_ok_and(|m| m.team_position == team_position && m.active))
+        else {
             continue;
         };
         let (_, place, _) = where_is(copy, user, our_side)?;
@@ -682,7 +684,7 @@ fn slots_of(copy: &mut Battle, user: MonHandle) -> Result<(String, Vec<Slot>, Us
     let core = view::internal(copy);
     let mut ctx = core.context();
     let mut mc = ctx.mon_context(user)?;
-    let ability = mon_states::effective_ability(&mut mc).map(|a| a.id.to_string()).unwrap_or_default();
+    let ability = mon_states::effective_ability(&mut mc).map_or_default(|a| a.id.to_string());
     let traits = UserTraits { skill_link: ability == "skilllink", infiltrator: ability == "infiltrator" };
     let raw = mc.mon().volatile_state.move_slots.clone();
     let mut slots = Vec::new();

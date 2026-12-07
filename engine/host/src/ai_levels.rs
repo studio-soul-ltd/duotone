@@ -60,7 +60,7 @@ fn table() -> &'static Table {
             .iter()
             .filter_map(|(id, e)| {
                 let level = Level::parse(&e.level)?;
-                let archetype = e.archetype.as_deref().map(Archetype::parse).unwrap_or_default();
+                let archetype = e.archetype.as_deref().map_or_default(Archetype::parse);
                 Some((id.parse().ok()?, (level, archetype)))
             })
             .collect();

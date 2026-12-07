@@ -25,9 +25,9 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use anyhow::{Result, bail};
 
-use crate::gamemon::BattleMon;
 use crate::host::{Request, STATE_WAIT_HOST, Snapshot, TeamPreview};
 use crate::wire::{Body, GuestAnswer, GuestRequest};
+use duo_reader::battle::BattleMon;
 
 /// The guest's relay, driven by the host's requests.
 #[derive(Debug, Default)]
@@ -68,7 +68,7 @@ pub struct Guest {
     choose_seq: u32,
     panel: Option<(u32, String)>,
     /// Engine 9 (coop protocol 17): the host's affix view from our side, as JSON (the same shape
-    /// as `duo_host_affixes`), and wild rolls still to write into our game's copies (each PID once).
+    /// as `Host::affix_view`), and wild rolls still to write into our game's copies (each PID once).
     affixes: Option<String>,
     affix_writes: Vec<(u32, duo_engine::affixes::Affixes)>,
     affixes_written: HashSet<u32>,
@@ -248,7 +248,7 @@ impl Guest {
     }
 
     /// Engine 9: the battle's rarities and affixes as our player may see them (the host's view
-    /// from our side: `duo_host_affixes`' JSON with our game's battle IDs). `None` = none yet (an
+    /// from our side: the Host's view as JSON, with our game's battle IDs). `None` = none yet (an
     /// older host, or nothing to show).
     pub fn affix_json(&self) -> Option<String> {
         self.affixes.clone()

@@ -106,46 +106,6 @@ fn parties_reach_the_others_and_bad_ones_are_refused() {
 }
 
 #[test]
-fn a_battle_question_gets_its_answer() {
-    use coop_protocol::{BattleAsk, BattleChoice, BattleMon, BattleMove};
-    let address = start_relay(2);
-    let host = Client::connect(&address, "Nate").unwrap();
-    let partner = Client::join(&address, "Rosa", host.room()).unwrap();
-    wait_for("the partner to see the host", || partner.peers().iter().any(|p| p.name == "Nate"));
-    let mon = |pos, foe| BattleMon { pos, species: 498, level: 7, hp: 20, max_hp: 24, status: 0, foe };
-    let ask = BattleAsk {
-        ask: 1,
-        user: mon(2, false),
-        moves: vec![BattleMove { id: 33, pp: 35, max_pp: 35, usable: true }],
-        field: vec![mon(0, false), mon(2, false), mon(1, true), mon(3, true)],
-    };
-    // the host's game asks...
-    host.send_battle_ask(&ask).unwrap();
-    let mut got = None;
-    wait_for("the partner to get the question", || {
-        got = partner.take_battle_ask();
-        got.is_some()
-    });
-    assert_eq!(got.as_ref(), Some(&ask));
-    assert!(partner.take_battle_ask().is_none(), "each question is handed out once");
-    // ...and the partner answers
-    partner.send_battle_choice(&BattleChoice { ask: 1, slot: 0, target: 3 }).unwrap();
-    let mut answer = None;
-    wait_for("the host to get the answer", || {
-        answer = host.take_battle_choice();
-        answer.is_some()
-    });
-    assert_eq!(answer, Some(BattleChoice { ask: 1, slot: 0, target: 3 }));
-    // a question listing more than 4 moves never arrives
-    let mut bad = ask.clone();
-    bad.ask = 2;
-    bad.moves = vec![bad.moves[0].clone(); 5];
-    host.send_battle_ask(&bad).unwrap();
-    host.send_battle_ask(&BattleAsk { ask: 3, ..ask }).unwrap();
-    wait_for("the next good question", || partner.take_battle_ask().is_some_and(|a| a.ask == 3));
-}
-
-#[test]
 fn a_battle_start_reaches_the_partner() {
     use coop_protocol::BattleKind;
     let address = start_relay(2);
@@ -155,10 +115,10 @@ fn a_battle_start_reaches_the_partner() {
     // three wild Pokemon, or a short one, are refused before they're sent
     // (Rust note: `vec![x; 3]` clones x three times; an array `[x; 3]` would need `Copy`, which a
     // Vec isn't: it owns heap memory, so copying it must be an explicit `clone`)
-    assert!(host.send_battle_start(1, BattleKind::WildTag, &vec![vec![0u8; 220]; 3], &[], 0).is_err());
-    assert!(host.send_battle_start(1, BattleKind::WildTag, &[vec![0u8; 10]], &[], 0).is_err());
+    assert!(host.send_battle_start(1, BattleKind::WildTag, &vec![vec![0u8; 220]; 3], 0, false).is_err());
+    assert!(host.send_battle_start(1, BattleKind::WildTag, &[vec![0u8; 10]], 0, false).is_err());
     let wild = vec![vec![1u8; 220], vec![2u8; 220]];
-    host.send_battle_start(4, BattleKind::WildTag, &wild, &[], 0).unwrap();
+    host.send_battle_start(4, BattleKind::WildTag, &wild, 0, false).unwrap();
     let mut got = None;
     wait_for("the partner to get the start", || {
         got = partner.take_battle_start();
@@ -169,43 +129,18 @@ fn a_battle_start_reaches_the_partner() {
     assert_eq!(got.foes, wild);
     assert!(partner.take_battle_start().is_none(), "each start is handed out once");
 
-    // a trainer battle: a lone trainer's team of four, split two and two, and its ID twice
-    assert!(host.send_battle_start(5, BattleKind::TrainerTag, &vec![vec![0u8; 220]; 4], &[171], 2).is_err());
+    // a trainer battle: a lone trainer's whole team (four) and its ID (never 0)
+    assert!(host.send_battle_start(5, BattleKind::TrainerTag, &vec![vec![0u8; 220]; 4], 0, false).is_err());
     let team: Vec<Vec<u8>> = (1..=4u8).map(|k| vec![k; 220]).collect();
-    host.send_battle_start(5, BattleKind::TrainerTag, &team, &[171, 171], 2).unwrap();
+    host.send_battle_start(5, BattleKind::TrainerTag, &team, 171, false).unwrap();
     let mut got = None;
     wait_for("the partner to get the trainer battle", || {
         got = partner.take_battle_start();
         got.is_some()
     });
     let got = got.unwrap();
-    assert_eq!((got.battle, got.kind, got.split), (5, BattleKind::TrainerTag, 2));
-    assert_eq!(got.trainers, vec![171, 171]);
+    assert_eq!((got.battle, got.kind, got.trainer), (5, BattleKind::TrainerTag, 171));
     assert_eq!(got.foes, team);
-}
-
-#[test]
-fn link_data_arrives_whole_and_in_order() {
-    let address = start_relay(2);
-    let host = Client::connect(&address, "Nate").unwrap();
-    let partner = Client::join(&address, "Rosa", host.room()).unwrap();
-    wait_for("the partner to see the host", || partner.peers().iter().any(|p| p.name == "Nate"));
-    // Rust note: `(0..50).map(...).collect()` builds 50 pieces of different sizes and contents
-    let pieces: Vec<Vec<u8>> =
-        (0..50u32).map(|i| (0..(i * 37 % 3000)).map(|b| (b + i) as u8).collect()).collect();
-    for p in &pieces {
-        host.send_link(p).unwrap();
-    }
-    assert!(host.send_link(&vec![0u8; coop_protocol::MAX_LINK + 1]).is_err(), "too big");
-    let mut got = Vec::new();
-    wait_for("every piece", || {
-        while let Some(p) = partner.next_link() {
-            got.push(p);
-        }
-        got.len() == pieces.len()
-    });
-    assert_eq!(got, pieces);
-    assert!(host.next_link().is_none(), "the sender doesn't get its own data back");
 }
 
 #[test]
@@ -330,12 +265,13 @@ fn nobody_can_connect_without_a_relay() {
 }
 
 #[test]
+#[allow(clippy::undocumented_unsafe_blocks)] // (one SAFETY comment at the top covers the whole test)
 fn the_c_api_works_end_to_end() {
     use coop_client::ffi::*;
     use std::ffi::{CStr, CString};
     use std::ptr;
 
-    // SAFETY (for the whole test): every pointer we pass is a live CString, a local buffer or
+    // SAFETY: (for the whole test) every pointer we pass is a live CString, a local buffer or
     // struct, or a client from coop_connect that we haven't disconnected yet.
     let address = CString::new(start_relay(2)).unwrap();
     let mut error = [0 as std::ffi::c_char; 128];
@@ -387,19 +323,14 @@ fn the_c_api_works_end_to_end() {
 
 #[test]
 fn the_c_structs_have_the_layout_the_header_says() {
-    use coop_client::ffi::{
-        CoopBattleAsk, CoopBattleChoice, CoopBattleMon, CoopBattleMove, CoopPeer, CoopState,
-    };
+    use coop_client::ffi::{CoopBattleStart, CoopPeer, CoopState};
     use std::mem::{offset_of, size_of};
     // These numbers are what a C compiler gives for the structs in include/coop.h (C rules: each
     // field starts at a multiple of its own size, and the struct's size is a multiple of its
     // largest field's). If they change, the header and src/ffi.rs no longer agree.
     //   CoopState: zone 0, x 2, z 4, model 6, height 8, facing 12, gait 13, (2 bytes padding) = 16
     //   CoopPeer:  id 0, has_state 1, (2 padding), state 4..20, name 20..52 = 52
-    //   CoopBattleMon: species 0, hp 2, max_hp 4, pos 6, level 7, status 8, foe 9 = 10
-    //   CoopBattleMove: id 0, pp 2, max_pp 3, usable 4, (1 padding) = 6
-    //   CoopBattleAsk: ask 0, user 4..14, move_count 14, field_count 15, moves 16..40, field 40..80
-    //   CoopBattleChoice: ask 0, slot 4, target 5, (2 padding) = 8
+    //   CoopBattleStart: battle 0, kind 4, level50 5, trainer 6 = 8
     assert_eq!(size_of::<CoopState>(), 16);
     assert_eq!(offset_of!(CoopState, model), 6);
     assert_eq!(offset_of!(CoopState, height), 8);
@@ -407,15 +338,9 @@ fn the_c_structs_have_the_layout_the_header_says() {
     assert_eq!(size_of::<CoopPeer>(), 52);
     assert_eq!(offset_of!(CoopPeer, state), 4);
     assert_eq!(offset_of!(CoopPeer, name), 20);
-    assert_eq!(size_of::<CoopBattleMon>(), 10);
-    assert_eq!(offset_of!(CoopBattleMon, foe), 9);
-    assert_eq!(size_of::<CoopBattleMove>(), 6);
-    assert_eq!(size_of::<CoopBattleAsk>(), 80);
-    assert_eq!(offset_of!(CoopBattleAsk, move_count), 14);
-    assert_eq!(offset_of!(CoopBattleAsk, moves), 16);
-    assert_eq!(offset_of!(CoopBattleAsk, field), 40);
-    assert_eq!(size_of::<CoopBattleChoice>(), 8);
-    assert_eq!(offset_of!(CoopBattleChoice, target), 5);
+    assert_eq!(size_of::<CoopBattleStart>(), 8);
+    assert_eq!(offset_of!(CoopBattleStart, level50), 5);
+    assert_eq!(offset_of!(CoopBattleStart, trainer), 6);
     //   CoopLanGame: address 0..64, name 64..96, room 96..104, version 104, age_ms 108, players 112,
     //                max_players 113, compatible 114, pad 115 = 116
     use coop_client::ffi::CoopLanGame;
@@ -606,71 +531,42 @@ fn engine_battle_pieces_arrive_in_order_and_whole() {
     assert_eq!(answer.map(|a| (a.battle, a.yes)), Some((4, true)));
 
     // a VS start carries no foes and travels only on the engine
-    nate.send_battle_start_with(4, coop_protocol::BattleKind::Versus, &[], &[], 0, true, true).unwrap();
+    nate.send_battle_start(4, coop_protocol::BattleKind::Versus, &[], 0, true).unwrap();
     let mut start = None;
     wait_for("the VS start", || {
         start = rosa.take_battle_start();
         start.is_some()
     });
     let start = start.unwrap();
-    assert!(start.engine && start.level50 && start.foes.is_empty());
+    assert!(start.level50 && start.foes.is_empty());
     assert!(nate
-        .send_battle_start_with(5, coop_protocol::BattleKind::Versus, &[], &[], 0, false, true)
+        .send_battle_start(5, coop_protocol::BattleKind::Versus, &[vec![0u8; 220]], 0, true)
         .is_err());
 }
 
-/// Protocol 16 added `panel` to `engine`: a protocol 15 game still joins (it never says `panel`,
-/// so the host sends it no panel numbers), and a 16 game's `engine` says it.
+/// Protocol 19 removed the link battle's messages and reshaped `battle_start`: a game speaking an
+/// older version is refused at its hello, with the versions in the reason (the game shows it).
+/// `engine`'s `panel` (16) and `affixes` (17) are still said by every game.
 #[test]
-fn a_protocol_15_game_still_joins_and_takes_no_panel_numbers() {
-    use std::io::Write;
+fn a_game_older_than_19_is_refused_and_a_19_game_says_panel_and_affixes() {
+    use std::io::{BufRead, Write};
     let address = start_relay(2);
     let nate = Client::connect(&address, "Nate").unwrap();
     let mut old = std::net::TcpStream::connect(&address).unwrap();
     let hello = format!(
-        "{{\"type\":\"hello\",\"version\":15,\"name\":\"Rosa\",\"room\":{{\"kind\":\"join\",\"code\":\"{}\"}}}}\n",
+        "{{\"type\":\"hello\",\"version\":18,\"name\":\"Rosa\",\"room\":{{\"kind\":\"join\",\"code\":\"{}\"}}}}\n",
         nate.room()
     );
     old.write_all(hello.as_bytes()).unwrap();
-    // a version 15 `engine` message: no `panel`
-    old.write_all(b"{\"type\":\"engine\",\"player_id\":0,\"on\":true}\n").unwrap();
-    wait_for("Nate to hear Rosa's engine", || nate.peers().iter().any(|p| p.name == "Rosa" && p.engine));
-    assert!(!nate.peers()[0].engine_panel, "a protocol 15 game takes no panel numbers");
+    let mut answer = String::new();
+    std::io::BufReader::new(old).read_line(&mut answer).unwrap();
+    assert!(answer.contains("rejected") && answer.contains("speaks 18"), "{answer}");
 
-    // a protocol 16 game says it takes them
-    let address2 = start_relay(2);
-    let a = Client::connect(&address2, "Nate").unwrap();
-    let b = Client::join(&address2, "Rosa", a.room()).unwrap();
-    b.send_engine_on(true).unwrap();
-    wait_for("Nate to hear Rosa's panel", || a.peers().iter().any(|p| p.engine && p.engine_panel));
-}
-
-/// Protocol 17 added `affixes` to `engine`: a protocol 16 game still joins (it says `panel` but
-/// never `affixes`, so the host sends it no affix view), and a 17 game's `engine` says both.
-#[test]
-fn a_protocol_16_game_still_joins_and_takes_no_affixes() {
-    use std::io::Write;
-    let address = start_relay(2);
-    let nate = Client::connect(&address, "Nate").unwrap();
-    let mut old = std::net::TcpStream::connect(&address).unwrap();
-    let hello = format!(
-        "{{\"type\":\"hello\",\"version\":16,\"name\":\"Rosa\",\"room\":{{\"kind\":\"join\",\"code\":\"{}\"}}}}\n",
-        nate.room()
-    );
-    old.write_all(hello.as_bytes()).unwrap();
-    // a version 16 `engine` message: `panel`, no `affixes`
-    old.write_all(b"{\"type\":\"engine\",\"player_id\":0,\"on\":true,\"panel\":true}\n").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    rosa.send_engine_on(true).unwrap();
     wait_for("Nate to hear Rosa's engine", || {
-        nate.peers().iter().any(|p| p.name == "Rosa" && p.engine_panel)
+        nate.peers().iter().any(|p| p.name == "Rosa" && p.engine && p.engine_panel && p.engine_affixes)
     });
-    assert!(!nate.peers()[0].engine_affixes, "a protocol 16 game takes no affixes");
-
-    // a protocol 17 game says it takes them
-    let address2 = start_relay(2);
-    let a = Client::connect(&address2, "Nate").unwrap();
-    let b = Client::join(&address2, "Rosa", a.room()).unwrap();
-    b.send_engine_on(true).unwrap();
-    wait_for("Nate to hear Rosa's affixes", || a.peers().iter().any(|p| p.engine && p.engine_affixes));
 }
 
 /// Protocol 18, one player per dungeon (docs/COOP.md "Dungeons: one player at a time"): through a

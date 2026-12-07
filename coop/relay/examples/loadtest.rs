@@ -127,8 +127,7 @@ fn relay_usage(pid: &str) -> Option<(f64, f64, u32)> {
     let threads = Command::new("ps")
         .args(["-M", "-p", pid])
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).lines().count().saturating_sub(1) as u32)
-        .unwrap_or(0);
+        .map_or(0, |o| String::from_utf8_lossy(&o.stdout).lines().count().saturating_sub(1) as u32);
     Some((secs, rss / 1024.0, threads))
 }
 

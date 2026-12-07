@@ -72,12 +72,12 @@ impl Progress {
     }
 
     pub fn step(&self) -> String {
-        self.step.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.step.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     pub fn set(&self, percent: u32, step: &str) {
         self.percent.store(percent.min(100), Ordering::Relaxed);
-        *self.step.lock().unwrap_or_else(|e| e.into_inner()) = step.to_string();
+        *self.step.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = step.to_string();
     }
 }
 

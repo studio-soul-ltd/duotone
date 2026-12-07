@@ -30,11 +30,12 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use super::{
-    ACMD_CHANGE, ACMD_CHOOSE, ACMD_REPLACE, ACMD_SERVER_COMMANDS, ACMD_SETUP, ACTION_SWITCH, CLIENTS_TWO,
-    END_CAUGHT, END_COPY_CLIENTS, END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData,
-    HostSetup, MON_EXP, MON_FORM, MON_HP, MON_ITEM, MON_PP, PICK_FOUR, Purpose, RELAY_ARRANGE, RESULT_CAUGHT,
-    RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK, REWARD_EVS, RULE_DOUBLE, Read, Request, SETUP_TRAINER,
-    SETUP_WILD, SWITCH_NOBODY, Seat, Snapshot, actions,
+    ACMD_CHANGE, ACMD_CHOOSE, ACMD_REPLACE, ACMD_SERVER_COMMANDS, ACMD_SETUP, ACTION_SWITCH, ARRANGE_CMD,
+    CLIENTS_TWO, END_CAUGHT, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM,
+    END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup, MONS_CMD,
+    MONS_CMD_SINCE, PICK_FOUR, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK,
+    REWARD_EVS, RULE_DOUBLE, Read, Request, SETUP_TRAINER, SETUP_WILD, SWITCH_NOBODY, Seat, Snapshot,
+    actions,
 };
 use crate::rewards::Rewards;
 use crate::scq::{self, Command};
@@ -66,12 +67,6 @@ pub struct RemoteSetup {
 pub const CLIENTS_TOGETHER: u32 = 0b111;
 /// Each player brings at most this many to a battle together (battler's teams hold six).
 pub const TOGETHER_TEAM: usize = 3;
-/// Relay v4 request-1 "command" (`MonsCmd` in relay.cpp): levels, HP and stats on the clients'
-/// PokeCon only (a VS battle at level 50). Data: u8 count, 3 pad, then 20 bytes a Pokémon:
-/// u8 client, u8 place, u8 level, pad, u16 max HP, u16 HP, u16 × 5 (Atk, Def, SpA, SpD, Spe), pad.
-pub const RELAY_MONS: u32 = 0x81;
-/// The first relay version that knows [`RELAY_MONS`].
-pub const RELAY_VERSION_MONS: u32 = 4;
 /// A VS battle's level when `level50` is on.
 pub const VS_LEVEL: u8 = 50;
 
@@ -509,6 +504,7 @@ impl<'e> Host<'e> {
     /// `Some(None)`… is never returned; `None` = go on as usual. `true` in the second value = wait
     /// (the guest hasn't played everything it was sent).
     pub(super) fn remote_gate(&mut self) -> (Option<Request>, bool) {
+        let waiting = self.waiting; // (the last request we handed our own relay)
         let Some(r) = self.remote.as_mut() else { return (None, false) };
         if r.abandoned {
             return (Some(self.give_up("we left the room: the battle ends as ran away".to_owned())), false);
@@ -535,7 +531,20 @@ impl<'e> Host<'e> {
             r.blocked_frames = 0;
             return (None, false);
         }
-        let waits_for_player = r.choose_seq == Some(pending.seq)
+        // The rule while the guest chooses (its command 3 went out with ours, host.rs `send`):
+        // nothing of ours waits except our own choice's answer. So our menu opens now too and
+        // both players choose at once; anything else of ours (e.g. leftover command 8 chunks: the
+        // two games split them separately) goes out too. Our answer waits for theirs (the
+        // engine's choice is both, `remote_turn`): once ours is handed out, `waiting` is Choose
+        // and `waits_for_player` holds it. Before 2026-12-06 everything of ours waited here until
+        // the guest had chosen (cards 0puck7wn, 4jh754cm). (A replace can be the guest's alone:
+        // it waits.)
+        let guest_choosing = r.choose_seq == Some(pending.seq);
+        if guest_choosing && waiting != Purpose::Choose {
+            r.blocked_frames = 0;
+            return (None, false);
+        }
+        let waits_for_player = guest_choosing
             || r.replace_seq == Some(pending.seq)
             || r.learn_seq == Some(pending.seq)
             || pending.seq == 1
@@ -765,7 +774,7 @@ impl<'e> Host<'e> {
         }
         let counts: Vec<usize> = (0..4).map(|c| snap.mons[c].len()).collect();
         if counts[0] > TOGETHER_TEAM || counts[2] > TOGETHER_TEAM {
-            if snap.version < super::RELAY_VERSION_ARRANGE {
+            if snap.version < super::ARRANGE_CMD_SINCE {
                 bail!(
                     "the relay (version {}) can't show three each: no battle together on the engine",
                     snap.version
@@ -787,9 +796,9 @@ impl<'e> Host<'e> {
             let host = arrange(counts[0], counts[2]);
             let guest = arrange(counts[2], counts[0]);
             self.outbox
-                .push_back((Request::Send { cmd: RELAY_ARRANGE, data: host, mask: 0 }, Purpose::Arrange));
+                .push_back((Request::Send { cmd: ARRANGE_CMD, data: host, mask: 0 }, Purpose::Arrange));
             if let Some(r) = self.remote.as_mut() {
-                r.push(Request::Send { cmd: RELAY_ARRANGE, data: guest, mask: 0 }, false);
+                r.push(Request::Send { cmd: ARRANGE_CMD, data: guest, mask: 0 }, false);
             }
             self.log.push(format!(
                 "battle together: the first {TOGETHER_TEAM} each ({} and {} in the parties)",
@@ -982,7 +991,7 @@ impl<'e> Host<'e> {
         if !r.level50 || r.level50_done {
             return Ok(());
         }
-        if snap.version < RELAY_VERSION_MONS {
+        if snap.version < MONS_CMD_SINCE {
             self.log.push(format!(
                 "VS: the relay (version {}) can't show level 50: their own levels",
                 snap.version
@@ -1032,9 +1041,9 @@ impl<'e> Host<'e> {
     /// arrange, which comes next).
     pub(super) fn remote_push_level50(&mut self) {
         let Some((host, guest)) = self.remote.as_mut().and_then(|r| r.level50_mons.take()) else { return };
-        self.outbox.push_back((Request::Send { cmd: RELAY_MONS, data: host, mask: 0 }, Purpose::Arrange));
+        self.outbox.push_back((Request::Send { cmd: MONS_CMD, data: host, mask: 0 }, Purpose::Arrange));
         if let Some(r) = self.remote.as_mut() {
-            r.push(Request::Send { cmd: RELAY_MONS, data: guest, mask: 0 }, false);
+            r.push(Request::Send { cmd: MONS_CMD, data: guest, mask: 0 }, false);
         }
     }
 
@@ -1141,7 +1150,7 @@ impl<'e> Host<'e> {
             }
         }
         if let Some(r) = self.remote.as_mut() {
-            r.push(Request::Send { cmd: RELAY_ARRANGE, data, mask: 0 }, false);
+            r.push(Request::Send { cmd: ARRANGE_CMD, data, mask: 0 }, false);
         }
     }
 
@@ -1149,7 +1158,7 @@ impl<'e> Host<'e> {
 
     /// The answers to command 3 (ours, and the guest's from its game) → the engine's choices.
     pub(super) fn remote_turn(&mut self, snap: &Snapshot) -> Result<()> {
-        let waiting = self.battle.as_ref().map(duo_engine::Battle::waiting_for).unwrap_or_default();
+        let waiting = self.battle.as_ref().map_or_default(duo_engine::Battle::waiting_for);
         let foe_ai = if self.together() && waiting.iter().any(|w| w == "foe") {
             self.foe_ai_choice("foe")
         } else {
@@ -1163,7 +1172,7 @@ impl<'e> Host<'e> {
             // (the gate let us through: the guest went away meanwhile)
             self.remote.as_mut().expect("shared").decided_without.insert(seq);
         }
-        let guest_acts = guest.as_ref().map(|a| actions(&a.data)).unwrap_or_default();
+        let guest_acts = guest.as_ref().map_or_default(|a| actions(&a.data));
         let guest_mega: Vec<bool> =
             (0..3).map(|n| guest.as_ref().is_some_and(|a| a.mega & (1 << n) != 0)).collect();
         let host_mega = self.mega.to_vec();
@@ -1176,7 +1185,7 @@ impl<'e> Host<'e> {
             let mut parts = Vec::new();
             let mut users = VecDeque::new();
             if host_active > 0 {
-                let map = self.remote.as_ref().map(|r| r.slots(Owner::Host)).unwrap_or_default();
+                let map = self.remote.as_ref().map_or_default(|r| r.slots(Owner::Host));
                 parts.push(self.engine_choice_in(tr, "me", &ours, request.as_ref(), &host_mega, 0, &map)?);
                 if ours.first().is_some_and(|a| a & 15 == super::ACTION_ITEM) {
                     users.push_back(Owner::Host);
@@ -1184,7 +1193,7 @@ impl<'e> Host<'e> {
             }
             let guest_active = gtr.player("ally").map_or(0, |p| p.active.len());
             if guest_active > 0 {
-                let map = self.remote.as_ref().map(|r| r.slots(Owner::Guest)).unwrap_or_default();
+                let map = self.remote.as_ref().map_or_default(|r| r.slots(Owner::Guest));
                 if guest_absent {
                     parts.push(vec!["pass"; guest_active].join(";"));
                 } else {
@@ -1456,7 +1465,7 @@ impl<'e> Host<'e> {
         // the guest's: its Pokémon, named by the guest's own IDs
         let gtr = r.tr.as_ref().context("no guest view")?;
         let host_ally_ids: Vec<u32> =
-            tr.player("ally").map(|p| p.mons.iter().map(|m| m.ident).collect()).unwrap_or_default();
+            tr.player("ally").map_or_default(|p| p.mons.iter().map(|m| m.ident).collect());
         let guest_mons = end_mons(
             &after,
             &guest_map,
@@ -1506,7 +1515,7 @@ impl<'e> Host<'e> {
                         .map_or(c.ident, |m| m.ident);
                     guest_end_mons.push(EndMon {
                         id: ident as u8,
-                        flags: MON_HP,
+                        flags: END_MON_HP,
                         hp: hp as u16,
                         ..Default::default()
                     });
@@ -1577,7 +1586,7 @@ fn end_mons(
         let exp = rewards.and_then(|r| r.mon(mon.ident)).map_or(a.experience, |e| e.exp);
         mons.push(EndMon {
             id: mon.ident as u8,
-            flags: MON_HP | MON_EXP | MON_PP | MON_ITEM | MON_FORM,
+            flags: END_MON_HP | END_MON_EXP | END_MON_PP | END_MON_ITEM | END_MON_FORM,
             hp: a.hp,
             exp,
             item,

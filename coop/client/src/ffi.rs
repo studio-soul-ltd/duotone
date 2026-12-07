@@ -36,8 +36,7 @@
 use crate::lan::{self, Finder, Host};
 use crate::{Client, Peer};
 use coop_protocol::{
-    BattleAsk, BattleChoice, BattleKind, BattleMon, BattleMove, Facing, Gait, PlayerState, Roller,
-    RoomSettings, LAN_PORT, MAX_FIELD, MAX_MOVES, MAX_PARTY, PARTY_POKEMON_BYTES,
+    BattleKind, Facing, Gait, PlayerState, Roller, RoomSettings, LAN_PORT, MAX_PARTY, PARTY_POKEMON_BYTES,
 };
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
@@ -98,114 +97,6 @@ impl CoopState {
             gait: Gait::from_game(self.gait),
             model: self.model,
         }
-    }
-}
-
-/// A Pokemon on the battle field (`BattleMon`; `CoopBattleMon` in include/coop.h).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CoopBattleMon {
-    pub species: u16,
-    pub hp: u16,
-    pub max_hp: u16,
-    pub pos: u8,
-    pub level: u8,
-    pub status: u8,
-    /// 1 on the other side
-    pub foe: u8,
-}
-
-/// A move (`BattleMove`; `CoopBattleMove` in include/coop.h).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CoopBattleMove {
-    pub id: u16,
-    pub pp: u8,
-    pub max_pp: u8,
-    pub usable: u8,
-}
-
-/// A battle question (`BattleAsk`; `CoopBattleAsk` in include/coop.h). The lists are fixed
-/// arrays with a count, since C has no `Vec`: only the first `move_count` / `field_count` are
-/// used.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CoopBattleAsk {
-    pub ask: u32,
-    pub user: CoopBattleMon,
-    pub move_count: u8,
-    pub field_count: u8,
-    pub moves: [CoopBattleMove; MAX_MOVES],
-    pub field: [CoopBattleMon; MAX_FIELD],
-}
-
-/// A battle answer (`BattleChoice`; `CoopBattleChoice` in include/coop.h).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CoopBattleChoice {
-    pub ask: u32,
-    pub slot: u8,
-    pub target: u8,
-}
-
-impl From<&BattleMon> for CoopBattleMon {
-    fn from(m: &BattleMon) -> Self {
-        CoopBattleMon {
-            species: m.species,
-            hp: m.hp,
-            max_hp: m.max_hp,
-            pos: m.pos,
-            level: m.level,
-            status: m.status,
-            foe: m.foe as u8,
-        }
-    }
-}
-
-impl CoopBattleMon {
-    fn to_battle_mon(self) -> BattleMon {
-        BattleMon {
-            pos: self.pos,
-            species: self.species,
-            level: self.level,
-            hp: self.hp,
-            max_hp: self.max_hp,
-            status: self.status,
-            foe: self.foe != 0,
-        }
-    }
-}
-
-impl From<&BattleAsk> for CoopBattleAsk {
-    fn from(a: &BattleAsk) -> Self {
-        let mut c = CoopBattleAsk { ask: a.ask, user: CoopBattleMon::from(&a.user), ..Default::default() };
-        // Rust note: `zip` walks two lists side by side and stops at the shorter one, so at most
-        // 4 moves are copied however many the message had.
-        for (slot, m) in c.moves.iter_mut().zip(&a.moves) {
-            *slot = CoopBattleMove { id: m.id, pp: m.pp, max_pp: m.max_pp, usable: m.usable as u8 };
-        }
-        for (slot, m) in c.field.iter_mut().zip(&a.field) {
-            *slot = CoopBattleMon::from(m);
-        }
-        c.move_count = a.moves.len().min(MAX_MOVES) as u8;
-        c.field_count = a.field.len().min(MAX_FIELD) as u8;
-        c
-    }
-}
-
-impl CoopBattleAsk {
-    fn to_battle_ask(self) -> BattleAsk {
-        // Rust note: `[..n]` is a slice of the first n elements; `iter().map(..).collect()`
-        // turns them into a Vec.
-        let moves = self.moves[..(self.move_count as usize).min(MAX_MOVES)]
-            .iter()
-            .map(|m| BattleMove { id: m.id, pp: m.pp, max_pp: m.max_pp, usable: m.usable != 0 })
-            .collect();
-        let field = self.field[..(self.field_count as usize).min(MAX_FIELD)]
-            .iter()
-            .map(|m| m.to_battle_mon())
-            .collect();
-        BattleAsk { ask: self.ask, user: self.user.to_battle_mon(), moves, field }
     }
 }
 
@@ -292,7 +183,7 @@ pub unsafe extern "C" fn coop_send_state(client: *const Client, state: *const Co
 #[no_mangle]
 pub unsafe extern "C" fn coop_is_connected(client: *const Client) -> c_int {
     // SAFETY: as for coop_send_state.
-    unsafe { client.as_ref() }.is_some_and(|c| c.is_connected()) as c_int
+    unsafe { client.as_ref() }.is_some_and(super::Client::is_connected) as c_int
 }
 
 /// Our player number (0 for no client).
@@ -333,7 +224,7 @@ pub unsafe extern "C" fn coop_peer(client: *const Client, index: c_int, out: *mu
     let mut c = CoopPeer {
         id: peer.id,
         has_state: peer.state.is_some() as u8,
-        state: peer.state.as_ref().map(CoopState::from).unwrap_or_default(),
+        state: peer.state.as_ref().map_or_default(CoopState::from),
         name: [0; 32],
     };
     // SAFETY: `c.name` is our own 32-byte array.
@@ -406,14 +297,14 @@ pub unsafe extern "C" fn coop_send_party(client: *const Client, data: *const u8,
     if data.is_null() && count > 0 {
         return 0;
     }
-    // SAFETY: `data` points to `count * 220` bytes (documented); with count 0 we read nothing.
     let bytes: &[u8] = if count == 0 {
         &[]
     } else {
+        // SAFETY: `data` points to `count * 220` bytes (documented); with count 0 we read nothing.
         unsafe { std::slice::from_raw_parts(data, count * PARTY_POKEMON_BYTES) }
     };
     // Rust note: `chunks(220)` splits the bytes into one slice per Pokemon; `to_vec` copies each.
-    let pokemon: Vec<Vec<u8>> = bytes.chunks(PARTY_POKEMON_BYTES).map(|c| c.to_vec()).collect();
+    let pokemon: Vec<Vec<u8>> = bytes.chunks(PARTY_POKEMON_BYTES).map(<[u8]>::to_vec).collect();
     client.send_party(&pokemon).is_ok() as c_int
 }
 
@@ -441,7 +332,7 @@ pub unsafe extern "C" fn coop_peer_party(
     for p in peer.party.iter().take(cap / PARTY_POKEMON_BYTES) {
         // SAFETY: `copied * 220 + 220 <= cap` (we take at most cap / 220 Pokemon), within `out`.
         unsafe {
-            ptr::copy_nonoverlapping(p.as_ptr(), out.add(copied * PARTY_POKEMON_BYTES), PARTY_POKEMON_BYTES)
+            ptr::copy_nonoverlapping(p.as_ptr(), out.add(copied * PARTY_POKEMON_BYTES), PARTY_POKEMON_BYTES);
         };
         copied += 1;
     }
@@ -477,7 +368,7 @@ pub unsafe extern "C" fn coop_send_battle_decline(client: *const Client, battle:
 #[no_mangle]
 pub unsafe extern "C" fn coop_take_battle_decline(client: *const Client, battle: *mut u32) -> c_int {
     // SAFETY: as documented above.
-    let Some(n) = (unsafe { client.as_ref() }).and_then(|c| c.take_battle_decline()) else {
+    let Some(n) = (unsafe { client.as_ref() }).and_then(super::Client::take_battle_decline) else {
         return 0;
     };
     // SAFETY: documented as NULL or a writable u32.
@@ -510,7 +401,7 @@ pub unsafe extern "C" fn coop_room_code(client: *const Client, out: *mut c_char,
 #[no_mangle]
 pub unsafe extern "C" fn coop_is_reconnecting(client: *const Client) -> c_int {
     // SAFETY: as documented above.
-    unsafe { client.as_ref() }.is_some_and(|c| c.is_reconnecting()) as c_int
+    unsafe { client.as_ref() }.is_some_and(super::Client::is_reconnecting) as c_int
 }
 
 /// How many other players are away (their connection dropped; they may come back). If `out` isn't
@@ -539,7 +430,7 @@ pub unsafe extern "C" fn coop_away(client: *const Client, out: *mut c_char, cap:
 #[no_mangle]
 pub unsafe extern "C" fn coop_is_host(client: *const Client) -> c_int {
     // SAFETY: as documented above.
-    unsafe { client.as_ref() }.is_some_and(|c| c.is_host()) as c_int
+    unsafe { client.as_ref() }.is_some_and(super::Client::is_host) as c_int
 }
 
 /// Copies the room's settings into `out`. Returns 1, or 0 if there's no client.
@@ -589,7 +480,7 @@ pub unsafe extern "C" fn coop_send_settings(client: *const Client, settings: *co
 #[no_mangle]
 pub unsafe extern "C" fn coop_closed_reason(client: *const Client, out: *mut c_char, cap: usize) -> c_int {
     // SAFETY: as documented above.
-    let Some(reason) = (unsafe { client.as_ref() }).and_then(|c| c.closed_reason()) else {
+    let Some(reason) = (unsafe { client.as_ref() }).and_then(super::Client::closed_reason) else {
         return 0;
     };
     // SAFETY: documented as NULL or `cap` writable bytes.
@@ -697,188 +588,27 @@ pub unsafe extern "C" fn coop_peer_smoothing_ms(client: *const Client, index: c_
         .map_or(-1, |ms| ms as c_int)
 }
 
-/// Sends a battle question to the other player. Returns 1 if sent, else 0.
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `ask` must be NULL or point to a `CoopBattleAsk`.
-#[no_mangle]
-pub unsafe extern "C" fn coop_send_battle_ask(client: *const Client, ask: *const CoopBattleAsk) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), Some(ask)) = (unsafe { client.as_ref() }, unsafe { ask.as_ref() }) else {
-        return 0;
-    };
-    client.send_battle_ask(&ask.to_battle_ask()).is_ok() as c_int
-}
-
-/// Takes the battle question waiting for us into `out`. Returns 1, or 0 when there's none.
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `out` must be NULL or point to a writable `CoopBattleAsk`.
-#[no_mangle]
-pub unsafe extern "C" fn coop_take_battle_ask(client: *const Client, out: *mut CoopBattleAsk) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), Some(out)) = (unsafe { client.as_ref() }, unsafe { out.as_mut() }) else {
-        return 0;
-    };
-    match client.take_battle_ask() {
-        Some(ask) => {
-            *out = CoopBattleAsk::from(&ask);
-            1
-        }
-        None => 0,
-    }
-}
-
-/// Sends the answer to a battle question. Returns 1 if sent, else 0.
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `choice` must be NULL or point to a `CoopBattleChoice`.
-#[no_mangle]
-pub unsafe extern "C" fn coop_send_battle_choice(
-    client: *const Client,
-    choice: *const CoopBattleChoice,
-) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), Some(c)) = (unsafe { client.as_ref() }, unsafe { choice.as_ref() }) else {
-        return 0;
-    };
-    client.send_battle_choice(&BattleChoice { ask: c.ask, slot: c.slot, target: c.target }).is_ok() as c_int
-}
-
-/// Takes the battle answer waiting for us into `out`. Returns 1, or 0 when there's none.
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `out` must be NULL or point to a writable
-/// `CoopBattleChoice`.
-#[no_mangle]
-pub unsafe extern "C" fn coop_take_battle_choice(client: *const Client, out: *mut CoopBattleChoice) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), Some(out)) = (unsafe { client.as_ref() }, unsafe { out.as_mut() }) else {
-        return 0;
-    };
-    // Rust note: `map_or(default, f)` gives `default` for None, else `f(value)`.
-    client.take_battle_choice().map_or(0, |c| {
-        *out = CoopBattleChoice { ask: c.ask, slot: c.slot, target: c.target };
-        1
-    })
-}
-
-/// Tells the other players a battle together started here: its number, its kind (0 = both
-/// players vs wild Pokemon, 1 = vs a trainer) and `count` foe Pokemon, 220 bytes each, one after
-/// another in `foes` (1-2 wild ones, or the trainers' teams, the first `split` the first
-/// trainer's). For a trainer battle `trainer1` / `trainer2` are the trainer IDs (the same one
-/// twice for a lone trainer); a wild battle ignores them. Returns 1 if sent, else 0.
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `foes` must be NULL or point to `count * 220` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn coop_send_battle_start(
-    client: *const Client,
-    battle: u32,
-    kind: u8,
-    foes: *const u8,
-    count: c_int,
-    trainer1: u16,
-    trainer2: u16,
-    split: u8,
-) -> c_int {
-    // SAFETY: as documented above.
-    let Some(client) = (unsafe { client.as_ref() }) else {
-        return 0;
-    };
-    let (Some(kind), false) = (BattleKind::from_game(kind), foes.is_null()) else {
-        return 0;
-    };
-    let count = count.clamp(0, kind.max_foes() as c_int) as usize;
-    // SAFETY: `foes` points to `count * 220` bytes (documented).
-    let bytes = unsafe { std::slice::from_raw_parts(foes, count * PARTY_POKEMON_BYTES) };
-    let pokemon: Vec<Vec<u8>> = bytes.chunks(PARTY_POKEMON_BYTES).map(|c| c.to_vec()).collect();
-    let trainers: Vec<u16> = if kind == BattleKind::TrainerTag { vec![trainer1, trainer2] } else { vec![] };
-    client.send_battle_start(battle, kind, &pokemon, &trainers, split).is_ok() as c_int
-}
-
-/// A battle start's details besides the Pokemon, as C sees them (`coop_take_battle_start`).
+/// A battle start's details besides the Pokemon, as C sees them (`coop_take_engine_start`).
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CoopBattleStart {
     pub battle: u32,
+    /// 0 wild, 1 a lone trainer, 2 VS (`BattleKind`)
     pub kind: u8,
-    /// How many of the foes are the first trainer's (trainer battles).
-    pub split: u8,
-    pub trainer1: u16,
-    pub trainer2: u16,
-    /// Protocol 15: 1 = on the Host's battle engine (build a local battle, not a link battle).
-    pub engine: u8,
-    /// Protocol 15: 1 = a VS battle at level 50.
+    /// 1 = a VS battle at level 50
     pub level50: u8,
+    /// a trainer battle's trainer ID (0 otherwise)
+    pub trainer: u16,
 }
 
-/// Takes the battle start waiting for us: its number, kind, trainers and split into `*out`, the
-/// foe Pokemon into `foes` (220 bytes each, at most `cap` bytes). Returns how many Pokemon it
-/// copied, or 0 when there's no start waiting.
+/// Tells the others a battle together or a VS battle starts here, on our battle engine: its
+/// number, its kind (0 = both players vs wild Pokemon, 1 = vs a lone trainer, 2 = VS) and
+/// `count` foe Pokemon, 220 bytes each, one after another in `foes` (1-2 wild ones, or the
+/// trainer's whole team; none for VS), `trainer` = the trainer's ID (trainer battles only) and
+/// `level50` (VS). Returns 1 if sent, else 0.
 ///
 /// # Safety
-/// `client` as for `coop_send_state`; `out` must be NULL or writable; `foes` must be NULL or
-/// point to `cap` writable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn coop_take_battle_start(
-    client: *const Client,
-    out: *mut CoopBattleStart,
-    foes: *mut u8,
-    cap: usize,
-) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), false) = (unsafe { client.as_ref() }, foes.is_null()) else {
-        return 0;
-    };
-    let Some(start) = client.take_battle_start() else {
-        return 0;
-    };
-    // SAFETY: passed on as documented above.
-    unsafe { copy_start(&start, out, foes, cap) }
-}
-
-/// Puts a battle start into C's hands (`coop_take_battle_start`, `coop_take_engine_start`):
-/// the foes into `foes`, the rest into `*out`. Returns how many Pokemon it copied.
-///
-/// # Safety
-/// `out` must be NULL or writable; `foes` must point to `cap` writable bytes.
-unsafe fn copy_start(
-    start: &crate::BattleStart,
-    out: *mut CoopBattleStart,
-    foes: *mut u8,
-    cap: usize,
-) -> c_int {
-    let mut copied = 0;
-    for p in start.foes.iter().take(cap / PARTY_POKEMON_BYTES) {
-        // SAFETY: `copied * 220 + 220 <= cap`, within `foes`.
-        unsafe {
-            ptr::copy_nonoverlapping(p.as_ptr(), foes.add(copied * PARTY_POKEMON_BYTES), PARTY_POKEMON_BYTES)
-        };
-        copied += 1;
-    }
-    // SAFETY: documented as NULL or writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = CoopBattleStart {
-            battle: start.battle,
-            kind: start.kind as u8,
-            split: start.split,
-            trainer1: start.trainers.first().copied().unwrap_or(0),
-            trainer2: start.trainers.get(1).copied().unwrap_or(0),
-            engine: start.engine as u8,
-            level50: start.level50 as u8,
-        };
-    }
-    copied as c_int
-}
-
-/// Protocol 15: tells the others a battle starts here, maybe on the battle engine: as
-/// `coop_send_battle_start`, plus `engine` (1 = on the engine: a lone trainer keeps its whole
-/// team, `split` 0 and both IDs the same; kind 2 = a VS battle with no foes) and `level50` (VS).
-/// Returns 1 if sent, else 0.
-///
-/// # Safety
-/// As for `coop_send_battle_start`.
+/// `client` as for `coop_send_state`; `foes` must be NULL or point to `count * 220` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn coop_send_engine_start(
     client: *const Client,
@@ -902,17 +632,19 @@ pub unsafe extern "C" fn coop_send_engine_start(
     } else {
         // SAFETY: `foes` points to `count * 220` bytes (documented).
         let bytes = unsafe { std::slice::from_raw_parts(foes, count * PARTY_POKEMON_BYTES) };
-        bytes.chunks(PARTY_POKEMON_BYTES).map(|c| c.to_vec()).collect()
+        bytes.chunks(PARTY_POKEMON_BYTES).map(<[u8]>::to_vec).collect()
     };
-    let trainers: Vec<u16> = if kind == BattleKind::TrainerTag { vec![trainer, trainer] } else { vec![] };
-    client.send_battle_start_with(battle, kind, &pokemon, &trainers, 0, true, level50 != 0).is_ok() as c_int
+    let trainer = if kind == BattleKind::TrainerTag { trainer } else { 0 };
+    client.send_battle_start(battle, kind, &pokemon, trainer, level50 != 0).is_ok() as c_int
 }
 
-/// Protocol 15: takes the battle start waiting for us like `coop_take_battle_start`, but returns
-/// -1 when there's none (a VS start has no foes: 0 Pokemon copied is a start too).
+/// Takes the battle start waiting for us: its number, kind, trainer and level 50 into `*out`, the
+/// foe Pokemon into `foes` (220 bytes each, at most `cap` bytes). Returns how many Pokemon it
+/// copied, or -1 when there's no start waiting (a VS start has no foes: 0 copied is a start too).
 ///
 /// # Safety
-/// As for `coop_take_battle_start`.
+/// `client` as for `coop_send_state`; `out` must be NULL or writable; `foes` must not be NULL and
+/// must point to `cap` writable bytes (NULL returns -1 without taking the start, even a VS one).
 #[no_mangle]
 pub unsafe extern "C" fn coop_take_engine_start(
     client: *const Client,
@@ -927,8 +659,24 @@ pub unsafe extern "C" fn coop_take_engine_start(
     let Some(start) = client.take_battle_start() else {
         return -1;
     };
-    // SAFETY: passed on as documented above.
-    unsafe { copy_start(&start, out, foes, cap) }
+    let mut copied = 0;
+    for p in start.foes.iter().take(cap / PARTY_POKEMON_BYTES) {
+        // SAFETY: `copied * 220 + 220 <= cap`, within `foes` (documented above).
+        unsafe {
+            ptr::copy_nonoverlapping(p.as_ptr(), foes.add(copied * PARTY_POKEMON_BYTES), PARTY_POKEMON_BYTES);
+        };
+        copied += 1;
+    }
+    // SAFETY: documented as NULL or writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = CoopBattleStart {
+            battle: start.battle,
+            kind: start.kind as u8,
+            level50: start.level50 as u8,
+            trainer: start.trainer,
+        };
+    }
+    copied as c_int
 }
 
 /// Protocol 15: tells the others whether battles on the battle engine are on in our game.
@@ -961,9 +709,8 @@ pub unsafe extern "C" fn coop_peer_engine(client: *const Client, index: c_int) -
 
 /// Engine 12: how a battle together / VS with the other player at `index` (as [`coop_peer`]) can
 /// run now ([`crate::together_route`]): 0 no partner, 1 on the engine, 2 waiting (they haven't
-/// said yet), 3 refused (our game has no engine), 4 refused (theirs hasn't), 5 the developer's
-/// link battle. `ours` = 1 when our game has engine battles on and the engine is ready;
-/// `allow_link` = 1 for the developer switch `IRON_COOP_LINK_BATTLES=1`. When refused, the
+/// said yet), 3 refused (our game has no engine), 4 refused (theirs hasn't). `ours` = 1 when our
+/// game has engine battles on and the engine is ready. When refused, the
 /// message for the player ("… update your game") goes into `msg` (`cap` bytes, NUL-ended; an
 /// empty string otherwise; `msg` may be null).
 ///
@@ -974,18 +721,18 @@ pub unsafe extern "C" fn coop_together_route(
     client: *const Client,
     index: c_int,
     ours: c_int,
-    allow_link: c_int,
     msg: *mut c_char,
     cap: usize,
 ) -> c_int {
     // SAFETY: as documented above.
     let Some(client) = (unsafe { client.as_ref() }) else {
+        // SAFETY: `msg` is NULL or `cap` writable bytes, as documented above.
         unsafe { copy_c_string("", msg, cap) };
         return 0;
     };
     let peers = client.peers();
     let partner = usize::try_from(index).ok().and_then(|i| peers.get(i));
-    let route = crate::together_route(ours != 0, partner, allow_link != 0);
+    let route = crate::together_route(ours != 0, partner);
     let text = partner.and_then(|p| route.message(&p.name)).unwrap_or_default();
     // SAFETY: `msg` / `cap` as the caller promised.
     unsafe { copy_c_string(&text, msg, cap) };
@@ -1026,7 +773,7 @@ pub unsafe extern "C" fn coop_peer_engine_affixes(client: *const Client, index: 
 }
 
 /// Protocol 15: sends one piece of battle `battle` on the engine: `body` is the text the
-/// engine's library gave (`duo_host_take_outgoing` / `duo_guest_take_outgoing`), NUL-ended,
+/// engine's library gave (`duo_link_next_outgoing`), NUL-ended,
 /// at most 12 KB. Returns 1 if sent, else 0.
 ///
 /// # Safety
@@ -1168,60 +915,6 @@ pub unsafe extern "C" fn coop_take_vs_answer(
         }
     }
     1
-}
-
-/// Sends `len` bytes of battle link data to the other game. Returns 1 if sent, else 0.
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `data` must be NULL or point to `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn coop_send_link(client: *const Client, data: *const u8, len: usize) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), false) = (unsafe { client.as_ref() }, data.is_null()) else {
-        return 0;
-    };
-    // SAFETY: `data` points to `len` bytes (documented).
-    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    client.send_link(bytes).is_ok() as c_int
-}
-
-/// Copies the oldest piece of link data from the other game into `out` and returns its length,
-/// 0 if there's none, or -1 if it's longer than `cap` (it then stays waiting).
-///
-/// # Safety
-/// `client` as for `coop_send_state`; `out` must be NULL or point to `cap` writable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn coop_next_link(client: *const Client, out: *mut u8, cap: usize) -> c_int {
-    // SAFETY: as documented above.
-    let (Some(client), false) = (unsafe { client.as_ref() }, out.is_null()) else {
-        return 0;
-    };
-    let mut waiting = client.shared.lock().unwrap();
-    // Rust note: `front()` looks at the first item without taking it, so a piece too big for the
-    // buffer can stay where it is.
-    let Some(piece) = waiting.link.front() else {
-        return 0;
-    };
-    if piece.len() > cap {
-        return -1;
-    }
-    // SAFETY: `piece.len() <= cap`, within `out`.
-    unsafe { ptr::copy_nonoverlapping(piece.as_ptr(), out, piece.len()) };
-    let n = piece.len() as c_int;
-    waiting.link.pop_front();
-    n
-}
-
-/// Forgets link data not yet taken.
-///
-/// # Safety
-/// `client` as for `coop_send_state`.
-#[no_mangle]
-pub unsafe extern "C" fn coop_clear_link(client: *const Client) {
-    // SAFETY: as documented above.
-    if let Some(client) = unsafe { client.as_ref() } {
-        client.clear_link();
-    }
 }
 
 /// Hangs up and frees the client. NULL is allowed (does nothing). Don't use the pointer after.
@@ -1452,27 +1145,19 @@ mod tests {
         // An 8-byte buffer holds 7 bytes of text plus the NUL. "é" takes 2 bytes in UTF-8, so
         // "Pokémo" is exactly 7.
         let mut buf = [1 as c_char; 8];
+        // SAFETY: a local buffer of exactly `buf.len()` bytes; the copy NUL-terminates it.
         unsafe { copy_c_string("Pokémon trainer", buf.as_mut_ptr(), buf.len()) };
+        // SAFETY: the buffer was just NUL-terminated.
         let s = unsafe { CStr::from_ptr(buf.as_ptr()) }.to_str().unwrap();
         assert_eq!(s, "Pokémo");
 
         // With 5 bytes, 4 would end halfway through "é": the cut moves back to "Pok".
         let mut small = [1 as c_char; 5];
+        // SAFETY: as above, a local buffer of `small.len()` bytes.
         unsafe { copy_c_string("Pokémon", small.as_mut_ptr(), small.len()) };
+        // SAFETY: the buffer was just NUL-terminated.
         let s = unsafe { CStr::from_ptr(small.as_ptr()) }.to_str().unwrap();
         assert_eq!(s, "Pok");
-    }
-
-    #[test]
-    fn a_battle_ask_survives_the_c_struct() {
-        let mon = |pos, foe| BattleMon { pos, species: 498, level: 7, hp: 20, max_hp: 24, status: 1, foe };
-        let ask = BattleAsk {
-            ask: 9,
-            user: mon(2, false),
-            moves: vec![BattleMove { id: 33, pp: 30, max_pp: 35, usable: true }],
-            field: vec![mon(0, false), mon(2, false), mon(1, true)],
-        };
-        assert_eq!(CoopBattleAsk::from(&ask).to_battle_ask(), ask);
     }
 
     #[test]

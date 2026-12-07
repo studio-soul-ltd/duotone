@@ -42,6 +42,8 @@ import time
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: imports are `tools.…`
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # A bundle may hold only these (paths relative to it, "/" separators)
@@ -61,7 +63,7 @@ DEV_ART = [r"assets/portraits/[\w.-]+\.png", r"assets/pokemon/[\w.-]+\.png"]
 # never, anywhere in a package: made from a ROM (or a ROM)
 ROM_MADE = re.compile(
     r"(\.nds$|\.sav$|battle_data\.tsv|(^|/)(icons|item_icons|type_icons|kyurem)/|\.bin$|\.gltf$|cry\.wav)",
-    re.I,
+    re.IGNORECASE,
 )
 
 # Words only the developer's tools hold (IronControl.cpp's command names and our test-only labels):
@@ -128,8 +130,7 @@ def notices_problems(text: str, platform: str, libs: list[str], crates: bool = T
     every library file in the package (libs: names relative to its library folder, plugins as
     "<kind>/<file>"), and list exactly the Rust crates linked into its program (cargo metadata of
     the engine for the platform's target; skipped with a note where there's no cargo)."""
-    sys.path.insert(0, str(ROOT / "tools" / "release"))
-    import notices
+    from tools.release import notices
 
     problems = []
     got = notices.notice_platform(text)
@@ -191,11 +192,9 @@ def patch_problems(patch: bytes, name: str = "Duotone.bps") -> list[str]:
     """The game's official text in a patch (docs/RELEASE.md "The text recipe"): it must have the
     text recipe, and with the base ROM here (DUOTONE_BASE_ROM / rom/) the scan of
     official_text.py finds none of the game's lines in it."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    sys.path.insert(0, str(ROOT / "tools" / "release"))
-    import common
-    import official_text
-    import text_recipe
+    from tools import common
+    from tools import text_recipe
+    from tools.release import official_text
 
     if text_recipe.from_patch(patch) is None:
         return [
@@ -364,7 +363,10 @@ def mac_problems(app: Path) -> list[str]:
     if minos:
         print(f"app {app.name}: needs macOS {minos[0]}.{minos[1]} or later (the newest library's minimum)")
     v = subprocess.run(
-        ["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True
+        ["codesign", "--verify", "--deep", "--strict", str(app)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if v.returncode:
         problems.append(f"signature: {(v.stderr or v.stdout).strip()[:300]}")
@@ -389,8 +391,7 @@ def run_check(exe: Path, mac_app: Path | None = None, win_app: Path | None = Non
     """Start it as a test would turn the control port on: nothing may listen. A Mac app runs with
     Homebrew unreadable (sandbox-exec) and every file it has mapped (lsof) must be the system's or
     the app's own."""
-    sys.path.insert(0, str(ROOT / "tools" / "debug"))
-    import testapp
+    from tools.debug import testapp
 
     port = testapp.port_for("RELEASE_CHECK_PORT")
     env = testapp.test_env(
@@ -436,7 +437,7 @@ def run_check(exe: Path, mac_app: Path | None = None, win_app: Path | None = Non
 
 def mapped_problems(pid: int, app: Path) -> list[str]:
     """The libraries a running Mac app has loaded (lsof): only the system's and its own."""
-    out = subprocess.run(["lsof", "-p", str(pid), "-Fn"], capture_output=True, text=True).stdout
+    out = subprocess.run(["lsof", "-p", str(pid), "-Fn"], capture_output=True, text=True, check=False).stdout
     names = [line[1:] for line in out.splitlines() if line.startswith("n/")]
     libs = [n for n in names if n.endswith(".dylib") or ".framework/" in n]
     inside = str(app.resolve())
@@ -697,8 +698,7 @@ def _check_win(app: Path, run: bool, what: str) -> int:
         else:
             problems += run_check(exe, win_app=app)
             if not problems:
-                sys.path.insert(0, str(ROOT / "tools" / "release"))
-                import first_start_test
+                from tools.release import first_start_test
 
                 if first_start_test.main(["--app", str(exe)]) != 0:
                     problems.append("the first start failed (above)")
@@ -731,6 +731,7 @@ def win_module_problems(pid: int, app: Path) -> list[str]:
         ],
         capture_output=True,
         text=True,
+        check=False,
     ).stdout
     mods = [m.strip() for m in out.splitlines() if m.strip()]
     windir = os.environ.get("SystemRoot", r"C:\Windows").lower()
@@ -756,24 +757,28 @@ def win_module_problems(pid: int, app: Path) -> list[str]:
 
 
 def check_rom(rom: Path) -> int:
-    import ndspy.narc
-    import ndspy.rom
     import importlib.util
 
-    sys.path.insert(0, str(ROOT / "tools"))
-    from data import script
+    import ndspy.narc
+    import ndspy.rom
+
+    from tools.data import script
+    from tools.data import zones as zc
 
     spec = importlib.util.spec_from_file_location("dev_room", ROOT / "src" / "events" / "dev_room.py")
     dev_room = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dev_room)
     r = ndspy.rom.NintendoDSRom.fromFile(str(rom))
-    zones = ndspy.narc.NARC(r.getFileByName("a/0/1/2")).files[0]
-    events = ndspy.narc.NARC(r.getFileByName("a/1/2/6")).files
+    zones = ndspy.narc.NARC(r.getFileByName(zc.ZONE_HEADERS)).files[0]
+    events = ndspy.narc.NARC(r.getFileByName(zc.EVENTS)).files
     scripts = ndspy.narc.NARC(r.getFileByName("a/0/5/6")).files
     problems = []
     for key, (zone, *_rest) in dev_room.ROOMS.items():
-        h = struct.unpack_from("<24H", zones, zone * 48)
-        if events[h[11]][4:8] != bytes(4) or script.entries(scripts[h[3]])[0]:
+        h = zc.read_zone(zones, zone)
+        empty = not any(
+            zc.ZoneEvents.decode(events[h.events]).lists()
+        )  # no furniture, people, doors, triggers
+        if not empty or script.entries(scripts[h.scripts])[0]:
             problems.append(f"dev room {key} (zone {zone}) is filled: the developer's build?")
     return fail(problems, f"rom {rom.name}")
 

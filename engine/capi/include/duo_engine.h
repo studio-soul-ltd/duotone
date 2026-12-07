@@ -42,219 +42,21 @@ int duo_battle_ended(const DuoBattle* battle);
 
 void duo_string_free(char* s);
 
-/* ---- The host: one game battle run on the engine through the relay's mailbox IRONENGN ----
- * (docs/BATTLE_ENGINE.md "Engine 2: the host (Rust)"). Per frame, while the battle runs:
- *   copy the mailbox from RAM (0x284 bytes: relay v2; 0x1EC = v1, which has no level cap); if duo_host_wants_mons(): duo_host_add_mon() for
- *   every Pokémon of clients 0 and 1 (the clients' PokeCon, main +0xC8); then duo_host_step():
- *   kind 1 send: data[size] → dataAddr, request = 1, cmd, size, sendMask, then hostSeq = waitSeq;
- *   kind 2 end:  result, endFlags, caughtPos, monCount, mons[] (16 B each) → +0x11C…, and when the
- *                mailbox's version is 2: rewardCount → +0x1F0, rewards[] (12 B each) → +0x1F4;
- *                then request = 2, then hostSeq = waitSeq;
- *   kind 3 detach (or -1): attach = 2. Free the host once the battle is over. */
-typedef struct DuoHost DuoHost;
-
-/* The relay's EngineEndMon, byte for byte (16 bytes): copy mons[0..mon_count] to mailbox +0x12C. */
-typedef struct DuoHostMon {
-    uint8_t id;      /* BattleMon ID */
-    uint8_t flags;   /* 1 HP, 2 EXP, 4 held item, 8 PP, 16 form (in pad[0]; relay v1 ignores it) */
-    uint16_t hp;
-    uint32_t exp;
-    uint16_t item;
-    uint8_t pp[4];
-    uint8_t form;    /* EngineEndMon pad[0] */
-    uint8_t pad;
-} DuoHostMon;
-
-/* The relay's EngineEndReward (v2), byte for byte (12 bytes): copy rewards[0..reward_count] to
- * mailbox +0x1F4 (and reward_count to +0x1F0). Written into the party data (end flag 4). */
-typedef struct DuoHostReward {
-    uint8_t id;      /* BattleMon ID */
-    uint8_t flags;   /* 1 EVs, 2 banked EXP */
-    uint8_t evs[6];  /* after the battle: HP, Atk, Def, Spe, SpA, SpD */
-    uint32_t banked; /* EXP banked past the level cap, exact (the relay stores it in units of 32) */
-} DuoHostReward;
-
-typedef struct DuoHostRequest {
-    uint32_t kind;        /* 0 nothing, 1 send, 2 end, 3 detach, 4 take an item out of the bag (relay
-                             request 3: write request 3, cmd, size, sendMask 0, then hostSeq) */
-    uint32_t cmd;         /* send: adapter command; take item: the item number */
-    uint32_t size;        /* send: bytes at data (<= dataMax); take item: how many */
-    uint32_t send_mask;   /* send: clients, 0 = all */
-    const uint8_t* data;  /* send: valid until the next duo_host_step / duo_host_free; NULL if size 0 */
-    uint32_t result;      /* end: 0 lost, 1 won, 2 draw, 3 ran, 5 caught */
-    uint32_t end_flags;   /* end: 1 = copy the clients' Pokémon over the server's first, 2 = caught_pos,
-                             4 = rewards (v2), 8 = the prize money doubles (v2) */
-    uint32_t caught_pos;  /* end: 6 = nothing caught, else its place in the foe's party */
-    uint32_t mon_count;
-    DuoHostMon mons[12];
-    uint32_t reward_count; /* end (relay v2) */
-    DuoHostReward rewards[12];
-} DuoHostRequest;
-
-/* A host for a starting battle (state Ask): battle_type = BtlSetup +0 (0 wild, 1 trainer),
- * rule = BtlSetup +4 (0 single, 1 double, 2 triple), client_mask = the mailbox's (0b11, or
- * 0b1111 for a multi double with an ally: hand in clients 0-3's Pokémon then), seed 0 = random,
- * mega 1 = allowed. NULL = not hostable (answer Ask with 2). Free it before its engine. */
-DuoHost* duo_host_new(const DuoEngine* engine, uint32_t battle_type, uint32_t rule,
-                      uint32_t client_mask, uint64_t seed, int mega);
-void duo_host_free(DuoHost* host);
-/* Non-zero = copy the clients' Pokémon in (duo_host_add_mon) before the next step. The value is
- * a round number: 1 at the set-up, 2, 3 ... after a level-up's move screens (the player's pick in
- * the game's "forget a move?" screen is read from them). Copy them once per new number. */
-int duo_host_wants_mons(const DuoHost* host);
-/* One Pokémon of `client` in battle order: its BattleMon (0x224 bytes) and the 220-byte party
- * Pokémon its +0 points at (party may be NULL). 0 = kept. */
-int duo_host_add_mon(DuoHost* host, uint32_t client, const uint8_t* battle_mon, size_t battle_mon_len,
-                     const uint8_t* party, size_t party_len);
-/* One frame: returns out->kind, or -1 (bad mailbox: treat as detach; duo_last_error says why). */
-int duo_host_step(DuoHost* host, const uint8_t* mailbox, size_t len, DuoHostRequest* out);
-/* The battle panel's Mega button: our place 0 / 1, with the next move. */
-void duo_host_set_mega(DuoHost* host, uint32_t place, int on);
-/* Frames the clients may take on commands 1 / 8 before the host detaches (0 = never; 7200). */
-void duo_host_set_timeout(DuoHost* host, uint32_t frames);
-/* The Foe AI (Engine 6): the trainer battled (BtlSetup +0x4C trainerSetups[1] -> +0 trainerID;
- * 0xFFFFFFFF = none) and the game's Challenge Mode (every trainer one AI level up). Call right
- * after duo_host_new. */
-void duo_host_set_foe(DuoHost* host, uint32_t trainer, int challenge);
-/* Force the Foe AI level: 0 Wild (random), 1 Route, 2 Gym, 3 Leader, -1 = the table's. */
-void duo_host_set_ai_level(DuoHost* host, int level);
-/* The glue writes kind 4 (take an item out of the bag: relay request 3). Off by default: a glue
- * that doesn't write it would leave the relay waiting. Off, a used item stays in the bag. */
-void duo_host_set_take_items(DuoHost* host, int on);
-/* Engine 12: a give-up before command 1. 0 (default, players): command 1 (kind 1), then
- * the end as ran away (kind 2) at the next wait. 1 (developer switch IRON_ENGINE_FALLBACK=1): kind 3 (detach) and the
- * game's own battle code takes it. After command 1 a give-up is always kind 3. */
-void duo_host_set_fallback(DuoHost* host, int on);
-/* Engine 12 test switch: the host gives up at the relay's next wait (as if it refused the teams). */
-void duo_host_test_give_up(DuoHost* host);
-/* ---- Engine 14: Pick four at the team preview (docs/BATTLE_ENGINE.md "Engine 14: Pick four") ----
- * Gym Leaders, the Elite Four and the Champion: both sides see each other's team and pick 4.
- * All of it happens at the battle's first wait, before command 1: duo_host_wants_mons() is 1
- * right after duo_host_new (hand the Pokémon in at once), the host then sends kind 1 with
- * cmd 0x80 (RELAY_ARRANGE, relay v3: written like any send; the relay itself puts the parties in
- * pick order) and only then command 1. Without a screen nothing else is needed: the player
- * brings the first four. With one: */
-typedef struct DuoPreviewMon {
-    uint16_t species;
-    uint8_t form, level;
-    uint8_t gender;      /* 0 male, 1 female, 2 none */
-    uint8_t pad;
-    uint16_t item;       /* ours only (0 for the foe's) */
-    uint16_t hp, max_hp; /* ours only */
-} DuoPreviewMon;
-typedef struct DuoTeamPreview {
-    uint32_t pick;        /* how many to pick: 4 (all when the player has fewer) */
-    uint32_t our_count, their_count;
-    DuoPreviewMon ours[6], theirs[6];   /* party order */
-} DuoTeamPreview;
-/* Pick four 1 on, 0 off, -1 from the AI table (default). Right after duo_host_new. */
-void duo_host_set_pick_four(DuoHost* host, int on);
-/* 1 = this glue shows the team preview screen: the host waits for duo_host_set_team_preview. */
-void duo_host_set_preview_wait(DuoHost* host, int on);
-/* 1 = show the screen now (waiting), 2 = a preview but the picks are in, 0 = none, -1 null. */
-int duo_host_team_preview(const DuoHost* host, DuoTeamPreview* out);
-/* The picks: party places 0-5 (as listed), leads first, `pick` of them. 1 taken, 0 refused. */
-int duo_host_set_team_preview(DuoHost* host, const uint8_t* picks, size_t count);
-/* 1 once the end or a detach was handed out. */
-int duo_host_finished(const DuoHost* host);
-/* The host's notes since the last call (JSON array of strings), for the flight recorder. */
-char* duo_host_take_log(DuoHost* host);
-/* Engine 7: the battle panel's numbers (JSON: mons, choosers with each move's effectiveness and
-   damage range per target, field), or NULL; free with duo_string_free. Cheap to call every frame
-   (worked out once per choice point). */
-char* duo_host_panel(DuoHost* host);
 /* The route Pokedex's facts about the dungeon at a zone (JSON: name, rarity {plain, trained, ...}
    in percent, rustling_rarity, habitat, doubles), or NULL (no dungeon there). No battle needed. */
 char* duo_dungeon_info(int zone);
-/* Engine 9: the battle's Pokemon rarity and affixes as the player may see them (JSON array of
-   {id, rarity 0-4, affixes: [names]}; plain ones left out; a foe's affixes once shown), or NULL. */
-char* duo_host_affixes(DuoHost* host);
-/* Engine 9: wild Pokemon whose rolled affixes must be written into the game's records of them
-   (JSON array of {pid, affixes?, set?}: `set` = a dungeon patch Pokemon's hand set, 2026-12-02),
-   each handed out once. Free with duo_string_free. */
-char* duo_host_take_affix_writes(DuoHost* host);
-/* Engine 9: writes affixes (one entry's "affixes" object as JSON) into a Pokemon record in place
-   (len >= 136: box form or a party record's first 136 bytes). 1 written, 0 not that Pokemon, -1 bad args. */
-int duo_affix_patch(uint8_t* record, size_t len, uint32_t pid, const char* affixes);
-/* 2026-12-02: writes one whole entry of duo_host_take_affix_writes ({pid, affixes?, set?} as JSON):
-   its affixes and its hand set (moves, item, ability, nature, IVs, EVs) into a record in place, as
-   duo_affix_patch. 1 written, 0 not that Pokemon, -1 bad args. */
-int duo_record_patch(uint8_t* record, size_t len, uint32_t pid, const char* entry);
-/* The panel's Mega button for our place as it is now (while the player picks): the numbers are
-   worked out again for the Mega form. Cheap every frame. (The choice still uses duo_host_set_mega.) */
-void duo_host_set_panel_mega(DuoHost* host, uint32_t place, int on);
-/* The game's server command format table (0x60 bytes at overlay 167 0x21D6E50) against the
- * host's: 1 same, 0 different (don't attach), -1 null. Once per battle, before attaching. */
-int duo_host_check_formats(const uint8_t* table, size_t len);
 
-/* --- Battles together and VS battles (docs/BATTLE_ENGINE.md "Engine 5") ----------------------
- * The host's game: duo_host_new_remote instead of duo_host_new (kind 0 together: client_mask
- * 0b111, a double, wild or trainer; kind 1 VS: a trainer double, 0b11, Pick four, `level50`),
- * then everything as for duo_host_*; each frame also pump the pieces: duo_host_next_outgoing ->
- * coop_send_engine, coop_next_engine -> duo_host_receive. The co-op session tells the host when
- * the guest's connection drops (set_guest_away 1 / 0), is gone for good (set_guest_gone) and
- * when our own game leaves (abandon: ran away). winner: 0 the host's side, 1 the other, -1 tie,
- * -2 not yet.
- * The guest's game: answer its relay's Ask with attach = 1, then duo_guest_* exactly as the
- * host's glue uses duo_host_* (wants_mons / add_mon / step / the same DuoHostRequest kinds),
- * pumping coop_next_engine -> duo_guest_receive and duo_guest_next_outgoing -> coop_send_engine;
- * resume after the co-op client rejoined; host_gone when the host left / the room closed. VS:
- * team_preview / set_team_preview for its own Pick four screen; winner 1 we won, 0 lost,
- * -1 tie, -2 not known. next_outgoing: length, 0 none, -1 doesn't fit `cap` (12 KB always do). */
-typedef struct DuoGuest DuoGuest;
-DuoHost* duo_host_new_remote(const DuoEngine* engine, uint32_t battle_type, uint32_t rule, uint32_t client_mask,
-                             uint64_t seed, int mega, uint32_t kind, int level50);
-int duo_host_receive(DuoHost* host, const char* body);
-int duo_host_next_outgoing(DuoHost* host, char* out, size_t cap);
-void duo_host_set_guest_away(DuoHost* host, int away);
-void duo_host_set_guest_gone(DuoHost* host);
-void duo_host_abandon(DuoHost* host);
-int duo_host_winner(const DuoHost* host);
-/* 1 = the guest hasn't caught up (away, or requests before its end unanswered): the glue keeps the
- * finished host so the guest's late resume still gets its end (IronEngine "linger"). */
-int duo_host_guest_behind(const DuoHost* host);
-
-DuoGuest* duo_guest_new(void);
-void duo_guest_free(DuoGuest* guest);
-int duo_guest_receive(DuoGuest* guest, const char* body);
-int duo_guest_wants_mons(const DuoGuest* guest);
-int duo_guest_add_mon(DuoGuest* guest, uint32_t client, const uint8_t* battle_mon, size_t battle_mon_len,
-                      const uint8_t* party, size_t party_len);
-int duo_guest_step(DuoGuest* guest, const uint8_t* mailbox, size_t len, DuoHostRequest* out);
-int duo_guest_next_outgoing(DuoGuest* guest, char* out, size_t cap);
-void duo_guest_resume(DuoGuest* guest);
-void duo_guest_host_gone(DuoGuest* guest);
-void duo_guest_set_mega(DuoGuest* guest, uint32_t place, int on);
-int duo_guest_team_preview(const DuoGuest* guest, DuoTeamPreview* out);
-int duo_guest_set_team_preview(DuoGuest* guest, const uint8_t* picks, size_t count);
-int duo_guest_winner(const DuoGuest* guest);
-int duo_guest_finished(const DuoGuest* guest);
-char* duo_guest_take_log(DuoGuest* guest);
-/* Engine 7 for a shared battle (coop protocol 16's `engine` `panel`): the host works the guest's
- * panel numbers out and sends them. Host: duo_host_set_guest_panel(1) when the guest's game said
- * panel. Guest: duo_guest_set_host_panel(1) when the host's did; duo_guest_set_panel_mega as the
- * button changes; duo_guest_panel = the numbers for the choice asked now (NULL = none: read RAM). */
-void duo_host_set_guest_panel(DuoHost* host, int on);
-void duo_guest_set_host_panel(DuoGuest* guest, int on);
-void duo_guest_set_panel_mega(DuoGuest* guest, uint32_t place, int on);
-char* duo_guest_panel(DuoGuest* guest);
-/* Engine 9 for a shared battle (coop protocol 17's `engine` `affixes`): the host sends the guest
- * its affix view and the wild rolls. Host: duo_host_set_guest_affixes(1) when the guest's game said
- * affixes. Guest: duo_guest_affixes = the JSON of duo_host_affixes from its side (NULL = none);
- * duo_guest_take_affix_writes = rolls to write into its own copies (duo_affix_patch), each once. */
-void duo_host_set_guest_affixes(DuoHost* host, int on);
-char* duo_guest_affixes(DuoGuest* guest);
-char* duo_guest_take_affix_writes(DuoGuest* guest);
 /* Engine 11: battle logs and replays (docs/BATTLE_ENGINE.md "Engine 11"). Every engine battle keeps
- * a record (setup with the seed, every choice, the log, the host's notes); the last 3 finished and
- * the running ones are kept. duo_host_wants_view = 1 when the host wants the game's view of the
- * field (once per turn, at the choice); duo_host_note_view hands it in: count × (client, place,
- * species, HP, max HP). duo_records_json = them all (JSON array; free with duo_string_free);
- * duo_records_save writes battle-1.json … into a folder (count, -1 = error). */
-int duo_host_wants_view(const DuoHost* host);
-void duo_host_note_view(DuoHost* host, const uint32_t* entries, size_t count);
+ * a record (setup with the seed, every choice, the log, the host's notes, the game's view each
+ * turn); the last 3 finished and the running ones are kept. duo_records_json = them all (JSON
+ * array; free with duo_string_free); duo_records_save writes battle-1.json ... into a folder
+ * (count, -1 = error). */
 char* duo_records_json(void);
 int duo_records_save(const char* dir);
+
+/* A game battle on the engine is the Battle link's (duo_link_*, at the end of this file). Until
+ * Refactor 5 (2026-12) the app drove a DuoHost / DuoGuest itself through 57 functions declared
+ * here (duo_host_*, duo_guest_*, duo_affix_patch, duo_record_patch): all gone. */
 
 /* ---- The on-device files (engine/capi/src/ondevice.rs, docs/ON_DEVICE_FILES.md) ----
  * The app makes its ROM-made files (battle_data.tsv, icons/, item_icons/, type_icons/,
@@ -278,6 +80,292 @@ char* duo_ondevice_step(const DuoOnDevice* job);
 char* duo_ondevice_error(const DuoOnDevice* job);
 char* duo_ondevice_summary(const DuoOnDevice* job);
 void duo_ondevice_free(DuoOnDevice* job);
+
+/* ---- The game data reader (engine/capi/src/reader.rs, engine/reader, docs/GAME_DATA_READER.md) ----
+ * Every screen reads the game's Pokemon and battle_data.tsv's names through these; none keeps a
+ * decoder or a parser of its own.
+ *
+ * duo_reader_*: given only "read the game's memory" (DuoGameMemory: read(user, addr, out, len)
+ * fills out with len bytes at addr, 1 = read, 0 = not readable). Called on the emulator thread;
+ * memory is read only during the call. A DuoMon is everything a screen shows; names are the
+ * game's text units (0-ended; 0x246D / 0x246E are its own male / female signs); stats, IVs, EVs
+ * in the game's order (HP, Atk, Def, Spe, SpA, SpD). A box Pokemon's level and stats are worked
+ * out from the tables (duo_data_open first). Record results: 1 a Pokemon, 0 an empty slot
+ * (species 0), -1 not a record (unreadable / doesn't decrypt). */
+typedef struct DuoGameMemory {
+    void* user;
+    int (*read)(void* user, uint32_t addr, uint8_t* out, uint32_t len);
+    /* write(user, addr, bytes, len) writes len bytes at addr: 1 = written, 0 = not writable
+     * (nothing written). Only the Battle link writes (duo_link_frame); NULL for readers. */
+    int (*write)(void* user, uint32_t addr, const uint8_t* bytes, uint32_t len);
+} DuoGameMemory;
+
+typedef struct DuoMon {
+    uint32_t pid, experience, banked_exp, status;
+    uint16_t species, item, ability, tid, sid, ball, met_place, egg_place, hp;
+    uint16_t stats[6];        /* max HP, Atk, Def, Spe, SpA, SpD */
+    uint16_t moves[4];
+    uint16_t nickname[12];    /* the species' name when not nicknamed (the game writes it) */
+    uint16_t ot_name[9];
+    uint8_t form, nature, gender /* 0 male 1 female 2 none */, level, friendship, markings, pokerus;
+    uint8_t rarity;           /* 0 plain .. 4 Legendary */
+    int8_t veteran_type;      /* -1 none */
+    uint8_t hidden_ability, egg, nicknamed, shiny, fateful, ot_female;
+    uint8_t party;            /* 1 = the record had its battle stats part */
+    uint8_t met_level, ribbons;
+    uint8_t met_date[3], egg_date[3];   /* year from 2000, month, day */
+    uint8_t pp[4], pp_ups[4], ivs[6], evs[6];
+    uint8_t prefix_count, suffix_count; /* affix ids this build knows */
+    uint8_t prefixes[4], suffixes[4];
+} DuoMon;
+
+int duo_reader_decode(const uint8_t* bytes, size_t len, DuoMon* out);   /* 220 or 136 bytes */
+int duo_reader_record(const DuoGameMemory* mem, uint32_t addr, int party_form, DuoMon* out);
+/* changes to a 220-byte party record the caller holds (never the game's memory: the caller writes
+ * the bytes back), encrypted again with a fresh checksum; stats from the tables (duo_data_open
+ * first). 1 = done, 0 = not a party record (set_level: or a species the tables don't know). */
+int duo_record_set_evs(uint8_t* bytes, size_t len, const uint8_t evs[6]);   /* the HP keeps its damage */
+int duo_record_set_level(uint8_t* bytes, size_t len, uint8_t level);         /* EXP at the level's start, HP full */
+/* either form (220 or 136 bytes; only the first 136 change): the summary's move swap (moves,
+ * PP and PP Ups of places a and b, 0-3; 1 done, 0 a place empty / not a record) and markings
+ * (mark 0-5; 1 on now, 0 off now, -1 not a record) */
+int duo_record_swap_moves(uint8_t* bytes, size_t len, int a, int b);
+int duo_record_toggle_marking(uint8_t* bytes, size_t len, uint8_t mark);
+/* the party at addr (u32 capacity 6, u32 count, 220-byte records): out[0..6], the count, -1 = not a party */
+int duo_reader_party(const DuoGameMemory* mem, uint32_t addr, DuoMon* out);
+/* the save's data in RAM: from the party's address in it (save +0x18E00), or from the field's
+ * player state (GameData +0x114, whose +0x194 points at the party); 0 = not found */
+uint32_t duo_reader_save_from_party(uint32_t party_addr);
+uint32_t duo_reader_save_from_player_state(const DuoGameMemory* mem, uint32_t player_state);
+uint32_t duo_reader_box_record(uint32_t save_base, uint32_t box, uint32_t slot);
+int duo_reader_box(const DuoGameMemory* mem, uint32_t save_base, uint32_t box, DuoMon* out);   /* out[0..30]: 30, -1 */
+int duo_reader_badges(const DuoGameMemory* mem, uint32_t save_base);
+int duo_reader_dex_caught(const DuoGameMemory* mem, uint32_t save_base, uint16_t species);
+/* the game's heap blocks in use by their source file's name ("procsys.c", "btl_setup.c" ...):
+ * data addresses into out[0..cap], how many in all (reads all of main RAM once) */
+size_t duo_reader_heap_blocks(const DuoGameMemory* mem, const char* name, uint32_t* out, size_t cap);
+int duo_reader_heap_block_used(const DuoGameMemory* mem, uint32_t data, const char* name);
+
+/* duo_data_*: battle_data.tsv for every screen, from any thread. duo_data_open(dir) once (the
+ * folder with battle_data.tsv, icons/, item_icons/, type_icons/): reads it now, then checks the
+ * files every second and swaps in a changed battle_data.tsv once it reads whole (a broken one
+ * leaves the old tables). duo_data_generation moves on with every swap, tables or icons, and
+ * when another folder is opened (caches start again). duo_data_reload_now: 1 new tables, 0 nothing to read, -1 it
+ * doesn't read (duo_data_last_error says why; free with duo_string_free).
+ * duo_data_text: UTF-8 into buf[0..cap] (0-ended, cut to fit), returns its whole length (0 none). */
+int duo_data_open(const char* dir);
+uint32_t duo_data_generation(void);
+int duo_data_reload_now(void);
+char* duo_data_last_error(void);
+
+enum {
+    DUO_TEXT_SPECIES = 1, DUO_TEXT_MOVE = 2, DUO_TEXT_MOVE_DESCRIPTION = 3, DUO_TEXT_MOVE_CATEGORY = 4,
+    DUO_TEXT_MOVE_TARGET = 5, DUO_TEXT_ITEM = 6, DUO_TEXT_ITEM_DESCRIPTION = 7, DUO_TEXT_ABILITY = 8,
+    DUO_TEXT_TYPE = 9, DUO_TEXT_PLACE = 10 /* Q lines */, DUO_TEXT_ZONE_PLACE = 11 /* Z lines */,
+    DUO_TEXT_TRAINER_CLASS = 12, DUO_TEXT_TRAINER_NAME = 13, DUO_TEXT_AFFIX_NAME = 14,
+    DUO_TEXT_AFFIX_TEXT = 15, DUO_TEXT_AFFIX_KIND = 16, DUO_TEXT_AFFIX_WEIGHT = 17,
+    /* by index into their lists: */
+    DUO_TEXT_TEST_FORM = 18, DUO_TEXT_TEST_PICTURE_SIDE = 19, DUO_TEXT_CREDIT_SIDE = 20,
+    DUO_TEXT_CREDIT_KIND = 21, DUO_TEXT_CREDIT_ARTISTS = 22, DUO_TEXT_CREDIT_ANIMATORS = 23,
+    DUO_TEXT_CREDIT_SHINY = 24, DUO_TEXT_CREDIT_CONFIDENCE = 25, DUO_TEXT_CREDIT_REVIEWERS = 26,
+    DUO_TEXT_CREDIT_EARLIER = 27, DUO_TEXT_CREDIT_FORM_NAME = 28
+};
+size_t duo_data_text(int kind, int32_t id, char* buf, size_t cap);
+
+typedef struct DuoMoveFacts { uint8_t kind /* type */, category /* 0 status 1 physical 2 special */, pp; int8_t priority; uint16_t power, accuracy /* 101 never misses */; } DuoMoveFacts;
+typedef struct DuoSpeciesFacts { uint8_t types[2], base[6] /* game order */, growth; } DuoSpeciesFacts;
+typedef struct DuoItemFacts { uint32_t price, pockets; } DuoItemFacts;
+typedef struct DuoEncounter { uint16_t species; uint8_t method /* 0 grass .. 6 fishing ripples */, season, min_level, max_level, chance; } DuoEncounter;
+int duo_data_move(uint16_t id, DuoMoveFacts* out);         /* 1 known, 0 not */
+int duo_data_species(uint16_t id, DuoSpeciesFacts* out);
+int duo_data_item(uint16_t id, DuoItemFacts* out);
+int duo_data_effectiveness(uint8_t attacker, uint8_t defender);   /* 0 / 2 / 4 / 8 */
+int duo_data_level_cap(uint8_t badges, uint32_t* leader);          /* 0 = not known */
+uint32_t duo_data_level_exp(uint16_t species, uint8_t level);    /* EXP at the level's start (unknown species: medium fast) */
+int duo_data_mega(uint16_t item, uint16_t* species, uint8_t* form);
+int duo_data_zone_encounters(uint16_t zone);                       /* file, -1 none, -2 unknown zone */
+size_t duo_data_encounters(uint16_t file, DuoEncounter* out, size_t cap);
+
+/* Lists as numbers (each entry's numbers one after another): ZONE_TRAINERS (key = zone; trainer
+ * ids), AFFIXES, TRAINERS, ENCOUNTER_FILES, ITEMS: 1; ZONES (zone, file), CREDITS / TEST_FORMS /
+ * TEST_PICTURES (species, form): 2; MEGAS (item, species, form): 3; SPRITES (species, form, base,
+ * palette, shiny palette): 5.
+ * duo_data_count = entries, duo_data_list = numbers in all. */
+enum {
+    DUO_LIST_ZONE_TRAINERS = 1, DUO_LIST_AFFIXES = 2, DUO_LIST_ZONES = 3, DUO_LIST_CREDITS = 4,
+    DUO_LIST_TEST_FORMS = 5, DUO_LIST_TEST_PICTURES = 6, DUO_LIST_SPRITES = 7, DUO_LIST_TRAINERS = 8,
+    DUO_LIST_ENCOUNTER_FILES = 9, DUO_LIST_MEGAS = 10, DUO_LIST_ITEMS = 11
+};
+size_t duo_data_count(int list, int32_t key);
+size_t duo_data_list(int list, int32_t key, int32_t* out, size_t cap);
+
+/* ---- A battle on the engine (engine/capi/src/link.rs, engine/host/src/link.rs,
+ * docs/BATTLE_ENGINE.md "The Battle link (Refactor 5)") ----
+ * One DuoLink per running game, for as long as the game runs. The app does four jobs for it:
+ * read Game memory and write it (a DuoGameMemory with both functions), pass co-op messages
+ * (duo_link_receive / duo_link_next_outgoing), and call duo_link_frame once a frame with the
+ * time. The link does the rest: it finds the relay's mailbox, answers the game's question at each
+ * battle's start, reads the Pokemon, writes every request, and runs the battle as its Host or as
+ * the Guest of the other player's game (the app never learns which). Settings are given once.
+ * One link isn't used from two threads at once: hold one lock round every duo_link_* call. */
+typedef struct DuoLink DuoLink;
+
+typedef struct DuoLinkSettings {   /* each 1 = on, 0 = off */
+    int fallback;        /* developer switch IRON_ENGINE_FALLBACK=1: a battle the engine can't take
+                            goes to the game's own code (off: it ends as "ran away") */
+    int test_refuse;     /* test switch IRON_ENGINE_TEST_REFUSE=1 */
+    int test_give_up;    /* test switch IRON_ENGINE_TEST_GIVEUP=1 */
+    int preview_screen;  /* the app shows Pick four's team preview screen (IRON_NO_TEAM_PREVIEW=1 = 0) */
+} DuoLinkSettings;
+
+typedef struct DuoLinkFrame {
+    uint64_t now_ms;          /* a clock that only goes forward, in milliseconds */
+    uint32_t frame;           /* the emulated frame's number (for the log's lines) */
+    int mode;                 /* 0 the game's own battle code, 1 a test script drives the relay,
+                                 2 battles on the engine */
+    const DuoEngine* engine;  /* the app's engine once it has loaded, else NULL */
+    int loading;              /* 1 = still loading (NULL and 0 = it failed to load) */
+} DuoLinkFrame;
+
+typedef struct DuoShared {
+    uint32_t battle;      /* the co-op session's number for it (not 0) */
+    int host;             /* 1 = we run the engine for it, 0 = the other game does */
+    uint32_t kind;        /* 0 a Battle together, 1 a VS battle */
+    int level50;
+    int partner_panel;    /* the other game takes / sends battle panel numbers (coop protocol 16) */
+    int partner_affixes;  /* ... the affix view and wild rolls (coop protocol 17) */
+    const char* partner;  /* the other player's name (UTF-8; may be NULL) */
+} DuoShared;
+
+typedef struct DuoOurMon {
+    uint16_t species;
+    uint8_t present, valid;   /* the list has a Pokemon here / its party record could be found */
+    int32_t item;             /* its held item (-1 = its record doesn't read) */
+} DuoOurMon;
+
+typedef struct DuoLinkState {
+    uint32_t mailbox;         /* the live mailbox (0 = not found) */
+    uint8_t in_battle, asked;
+    uint8_t hosting;          /* our own engine plays this game's battle */
+    uint8_t on_engine;        /* a battle on the engine (here or the other game's) */
+    uint8_t key_stone;        /* the bag holds a Key Stone (read at the battle's start) */
+    uint8_t waiting_for_partner;
+    uint8_t ending, attached; /* from Game memory (0 without it): the game is in its closing / the
+                                 engine plays this battle (poke_con, my_client, style, bag are good) */
+    int32_t winner;           /* a VS battle, from our side: 1 won, 0 lost, -1 a draw, -2 not known */
+    /* the shared battle running, lingering or pending here: number (0 none), role (1 host,
+     * 2 guest), kind (0 together, 1 VS) */
+    uint32_t shared_battle, shared_role, shared_kind;
+    /* the control port's report of a shared battle */
+    uint32_t report_role, report_battle;
+    uint8_t report_pending, report_running, report_versus, report_waiting;
+    uint32_t inbox, outbox, received, sent;
+    int32_t report_winner;
+    /* from Game memory: the clients' PokeCon, the player's client, the battle style (0 single,
+     * 1 double, 2 triple, 3 rotation), the bag (0 none), our party in battle order */
+    uint32_t poke_con, my_client, style, bag, our_count;
+    DuoOurMon ours[6];
+} DuoLinkState;
+
+typedef struct DuoLinkPreviewMon {
+    uint32_t species, form, level;
+    uint32_t gender;             /* 0 male, 1 female, 2 none */
+    uint32_t item, hp, max_hp;   /* ours only (0 for the foe's) */
+    uint16_t nick[11];           /* ours: the nickname in the game's text units (0 = none) */
+    uint16_t pad;
+} DuoLinkPreviewMon;
+
+typedef struct DuoLinkPreview {
+    int32_t status;       /* 1 = show the screen (the battle waits for the picks), 2 = the picks
+                             are in, 0 = none */
+    uint32_t trainer;     /* the foe's trainer id (0xFFFFFFFF = none) */
+    uint32_t style;       /* 0 single (one lead), 1 double (two) */
+    uint32_t pick, our_count, their_count;
+    DuoLinkPreviewMon ours[6], theirs[6];   /* party order */
+    int32_t last_send;    /* the last picks' answer: 1 taken, 0 refused, -1 none yet */
+    char error[192];      /* why they were refused (UTF-8, 0-ended, cut to fit) */
+    char title[96];       /* a VS battle: the other player's name, in place of the trainer's */
+} DuoLinkPreview;
+
+/* settings NULL = every switch off, the team preview screen on */
+DuoLink* duo_link_new(const DuoLinkSettings* settings);
+void duo_link_free(DuoLink* link);
+/* One emulated frame. Returns the mailbox's address when this frame's search found it, else 0. */
+uint32_t duo_link_frame(DuoLink* link, const DuoGameMemory* mem, const DuoLinkFrame* input);
+/* What the screens ask. mem NULL = without the parts read from Game memory. */
+void duo_link_state(const DuoLink* link, const DuoGameMemory* mem, DuoLinkState* out);
+/* The lines for the app's log since the last call ("[engine f=...] ...", '\n' between them), or
+ * NULL when there are none. Free with duo_string_free. */
+char* duo_link_take_log(DuoLink* link);
+/* The co-op session: the next battle this game asks about is this shared one (forgotten after
+ * about 30 s without a battle). */
+void duo_link_set_shared(DuoLink* link, const DuoShared* shared);
+void duo_link_receive(DuoLink* link, const char* body);
+/* The next co-op message for the other game (0-ended) and its battle's number: its length,
+ * 0 = none. Negative = it doesn't fit cap: minus the room it needs (length + 1); it stays queued,
+ * so grow out to that and call again. */
+int duo_link_next_outgoing(DuoLink* link, uint32_t* battle, char* out, size_t cap);
+/* 1 the Guest's connection dropped, 2 it is back, 3 the Guest left for good, 4 our own game left
+ * the room (ran away on both), 5 (a Guest's game) our connection is back, 6 the Host left. */
+enum {
+    DUO_GUEST_AWAY = 1, DUO_GUEST_BACK = 2, DUO_GUEST_GONE = 3, DUO_ABANDON = 4, DUO_RESUME = 5,
+    DUO_HOST_GONE = 6
+};
+void duo_link_partner_event(DuoLink* link, int event);
+/* The battle panel's Mega button for our place 0 / 1. panel_only 0: it Mega Evolves with its next
+ * move. 1: the button as it is now while the player picks (the panel's numbers follow). */
+void duo_link_set_mega(DuoLink* link, uint32_t place, int on, int panel_only);
+/* The battle panel's numbers / the Pokemon's rarity and affixes as the player may see them
+ * (JSON), or NULL. Free with duo_string_free. Cheap every frame. */
+char* duo_link_panel(DuoLink* link);
+char* duo_link_affixes(DuoLink* link);
+/* Pick four's team preview screen into out: 1 = show it, 0 = don't. */
+int duo_link_team_preview(const DuoLink* link, DuoLinkPreview* out);
+/* Its picks: party places 0-5 in pick order, leads first (handed in on the next frame). */
+void duo_link_send_team_preview(DuoLink* link, const uint8_t* picks, size_t count);
+/* The Pokemon IDs of the ability pop-ups handed to the game since the last call, in order: how
+ * many were written to out[0..cap] (at most 32 are kept). */
+size_t duo_link_take_popups(DuoLink* link, uint8_t* out, size_t cap);
+
+/* ---- The layouts, checked on this side too ----
+ * The Rust side checks the same sizes and offsets (engine/capi/tests/link.rs, reader.rs): a C
+ * compiler that lays a struct out otherwise stops here instead of passing the engine bad bytes.
+ * (C before C11 has no static assert: no check there.) */
+#if defined(__cplusplus)
+#define DUO_LAYOUT(cond) static_assert(cond, #cond)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define DUO_LAYOUT(cond) _Static_assert(cond, #cond)
+#else
+#define DUO_LAYOUT(cond)
+#endif
+DUO_LAYOUT(sizeof(DuoGameMemory) == 3 * sizeof(void*));
+DUO_LAYOUT(sizeof(DuoMon) == 152);
+DUO_LAYOUT(offsetof(DuoMon, species) == 16);
+DUO_LAYOUT(offsetof(DuoMon, nickname) == 54);
+DUO_LAYOUT(offsetof(DuoMon, form) == 96);
+DUO_LAYOUT(offsetof(DuoMon, veteran_type) == 104);
+DUO_LAYOUT(offsetof(DuoMon, met_date) == 114);
+DUO_LAYOUT(offsetof(DuoMon, prefixes) == 142);
+DUO_LAYOUT(sizeof(DuoLinkSettings) == 16);
+DUO_LAYOUT(offsetof(DuoLinkFrame, mode) == 12);
+DUO_LAYOUT(offsetof(DuoLinkFrame, engine) == 16);
+DUO_LAYOUT(sizeof(DuoLinkFrame) == (sizeof(void*) == 8 ? 32 : 24));
+DUO_LAYOUT(offsetof(DuoShared, partner_affixes) == 20);
+DUO_LAYOUT(offsetof(DuoShared, partner) == 24);
+DUO_LAYOUT(sizeof(DuoShared) == (sizeof(void*) == 8 ? 32 : 28));
+DUO_LAYOUT(sizeof(DuoOurMon) == 8);
+DUO_LAYOUT(offsetof(DuoLinkState, winner) == 12);
+DUO_LAYOUT(offsetof(DuoLinkState, shared_battle) == 16);
+DUO_LAYOUT(offsetof(DuoLinkState, inbox) == 40);
+DUO_LAYOUT(offsetof(DuoLinkState, poke_con) == 60);
+DUO_LAYOUT(offsetof(DuoLinkState, ours) == 80);
+DUO_LAYOUT(sizeof(DuoLinkState) == 128);
+DUO_LAYOUT(sizeof(DuoLinkPreviewMon) == 52);
+DUO_LAYOUT(offsetof(DuoLinkPreview, ours) == 24);
+DUO_LAYOUT(offsetof(DuoLinkPreview, last_send) == 648);
+DUO_LAYOUT(offsetof(DuoLinkPreview, error) == 652);
+DUO_LAYOUT(sizeof(DuoLinkPreview) == 940);
+#undef DUO_LAYOUT
 
 #ifdef __cplusplus
 }

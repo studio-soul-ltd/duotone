@@ -46,8 +46,8 @@
 
 use coop_protocol::{
     protocol_compatible, read_message, write_message, Message, RoomRequest, RoomSettings, MAX_CHAT,
-    MAX_ENGINE_BODY, MAX_FIELD, MAX_LINK, MAX_MOVES, MAX_PARTY, OLDEST_PROTOCOL_VERSION, PARTY_POKEMON_BYTES,
-    PROTOCOL_VERSION, RESUME_GRACE, ROOM_CODE_LENGTH, ROOM_CODE_LETTERS, SILENCE_TIMEOUT,
+    MAX_ENGINE_BODY, MAX_PARTY, OLDEST_PROTOCOL_VERSION, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE,
+    ROOM_CODE_LENGTH, ROOM_CODE_LETTERS, SILENCE_TIMEOUT,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -197,17 +197,14 @@ type Rooms = Arc<Mutex<HashMap<String, SharedRoom>>>;
 /// time (here: when `serve` starts), and read from every thread afterwards.
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
 
-/// A message's type as it's written on the wire ("state", "link"...), and its payload size.
+/// A message's type as it's written on the wire ("state", "party"...), and its payload size.
 fn describe(message: &Message) -> (&'static str, usize) {
     match message {
         Message::Hello { .. } => ("hello", 0),
         Message::State { .. } => ("state", 0),
         Message::Chat { text, .. } => ("chat", text.len()),
         Message::Party { pokemon, .. } => ("party", pokemon.len()),
-        Message::BattleAsk { .. } => ("battle_ask", 0),
-        Message::BattleChoice { .. } => ("battle_choice", 0),
         Message::BattleStart { foes, .. } => ("battle_start", foes.len()),
-        Message::Link { data, .. } => ("link", data.len() / 2),
         Message::Busy { busy, .. } => (if *busy { "busy(on)" } else { "busy(off)" }, 0),
         Message::Ping => ("ping", 0),
         Message::Settings { .. } => ("settings", 0),
@@ -358,7 +355,7 @@ fn accept_loop(
         // Rust note: `move` makes the closure take ownership of `stream` and `rooms`, so the
         // new thread owns them and nothing is left dangling when this loop moves on.
         thread::spawn(move || {
-            let who = stream.peer_addr().map(|a| a.to_string()).unwrap_or_else(|_| "?".into());
+            let who = stream.peer_addr().map_or_else(|_| "?".into(), |a| a.to_string());
             if let Err(e) = handle_player(stream, &rooms, max_players, silence, conn) {
                 eprintln!("{who}: {e}");
             }
@@ -444,8 +441,7 @@ impl Server {
                 if room.closed {
                     return None;
                 }
-                let host_name =
-                    room.players.iter().find(|p| p.id == 0).map(|p| p.name.clone()).unwrap_or_default();
+                let host_name = room.players.iter().find(|p| p.id == 0).map_or_default(|p| p.name.clone());
                 Some(RoomInfo {
                     code: code.clone(),
                     host_name,
@@ -779,30 +775,15 @@ fn relay_messages(
                 }
                 Message::Party { player_id: id, pokemon }
             }
-            Message::BattleAsk { ask, .. } => {
-                if ask.moves.len() > MAX_MOVES || ask.field.len() > MAX_FIELD {
-                    continue;
-                }
-                Message::BattleAsk { player_id: id, ask }
-            }
-            // Rust note: the `..` in a pattern means "and the other fields, whatever they are".
-            Message::BattleChoice { choice, .. } => Message::BattleChoice { player_id: id, choice },
-            Message::BattleStart { battle, kind, foes, trainers, split, engine, level50, .. } => {
-                // what this kind may carry (1-2 wild Pokemon, or a trainer's team and its IDs; on
-                // the engine a lone trainer's whole team, or nothing for a VS battle), each
-                // Pokemon exactly 220 bytes of hex
-                if !kind.start_ok_for(engine, foes.len(), &trainers, split)
+            Message::BattleStart { battle, kind, foes, trainer, level50, .. } => {
+                // what this kind may carry (1-2 wild Pokemon, a lone trainer's team and its ID, or
+                // nothing for a VS battle), each Pokemon exactly 220 bytes of hex
+                if !kind.start_ok(foes.len(), trainer)
                     || foes.iter().any(|p| p.len() != PARTY_POKEMON_BYTES * 2)
                 {
                     continue;
                 }
-                Message::BattleStart { player_id: id, battle, kind, foes, trainers, split, engine, level50 }
-            }
-            Message::Link { data, .. } => {
-                if data.len() > MAX_LINK * 2 {
-                    continue;
-                }
-                Message::Link { player_id: id, data }
+                Message::BattleStart { player_id: id, battle, kind, foes, trainer, level50 }
             }
             // v18: the dungeon claim goes on as it is (docs/COOP.md "Dungeons: one player at a time")
             Message::Busy { busy, dungeon, .. } => Message::Busy { player_id: id, busy, dungeon },

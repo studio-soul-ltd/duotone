@@ -21,6 +21,10 @@
 //! Rust note: `//!` comments document the module they're in (this file); `///` comments document
 //! the item that follows. `cargo doc --open` turns both into a web page.
 
+// Strict here (2026-12-06): a cast that can drop bits must say so, because a silent
+// truncation garbles a message on the wire. (`u8::try_from`, or `#[allow]` with the reason.)
+#![warn(clippy::cast_possible_truncation)]
+
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Write};
 
@@ -49,12 +53,17 @@ use std::io::{self, BufRead, Write};
 /// 18: `busy` may carry `dungeon`: which dungeon the sender holds or asks for, so only one of the
 /// two players is inside a dungeon at a time (docs/COOP.md "Dungeons: one player at a time"). Older
 /// games still join: a `busy` without it reads as "no news", and a game that never said anything
-/// about dungeons is judged by the zone it's on.)
-pub const PROTOCOL_VERSION: u32 = 18;
+/// about dungeons is judged by the zone it's on.
+/// 19: the link battle on the game's own code is gone (unreachable for players since Engine 12):
+/// `battle_ask`, `battle_choice` and `link` are no more, and `battle_start` is always a start on
+/// the Host's battle engine (no `engine`, no `split`; one `trainer` instead of `trainers`). Older
+/// games are refused: their starts no longer read the same.)
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// The oldest protocol version a game may still join with ([`protocol_compatible`]): a bump that
-/// only adds a field old games can leave out (with `#[serde(default)]`) keeps the older version in.
-pub const OLDEST_PROTOCOL_VERSION: u32 = 15;
+/// only adds a field old games can leave out (with `#[serde(default)]`) keeps the older version in
+/// (16-18 let 15 in); one that removes or reshapes a message moves it up to itself (19).
+pub const OLDEST_PROTOCOL_VERSION: u32 = 19;
 
 /// Whether a game speaking protocol `version` can play with this one (relay hello, games found on
 /// the Wi-Fi).
@@ -80,9 +89,6 @@ pub const SILENCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// its host. A game that comes back within this time rejoins with its token
 /// ([`RoomRequest::Rejoin`]); after it, they count as gone (and a host's room closes).
 pub const RESUME_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// The biggest piece of link data one `link` message may carry (bytes, before hex).
-pub const MAX_LINK: usize = 6 * 1024;
 
 /// The biggest `body` one `engine_battle` message may carry (bytes of JSON text). The engine's
 /// biggest piece is one adapter command: 3000 bytes as hex plus a little.
@@ -204,58 +210,6 @@ pub struct PlayerState {
     pub model: u16,
 }
 
-/// A Pokemon on the battle field, as the partner's screen shows it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BattleMon {
-    /// Its place in the battle (the game's battle position, 0-3); a choice's `target` is one of
-    /// these.
-    pub pos: u8,
-    pub species: u16,
-    pub level: u8,
-    pub hp: u16,
-    pub max_hp: u16,
-    /// 0 none, 1 paralysed, 2 asleep, 3 frozen, 4 burnt, 5 poisoned (the game's numbers)
-    pub status: u8,
-    /// On the other side (a wild Pokemon or the trainers we fight), not ours.
-    pub foe: bool,
-}
-
-/// One of the choosing Pokemon's moves.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BattleMove {
-    /// The move's number in the game.
-    pub id: u16,
-    pub pp: u8,
-    pub max_pp: u8,
-    /// False when it can't be picked this turn (no PP, Disable, Taunt, a Choice item...).
-    pub usable: bool,
-}
-
-/// A question from the game running a battle together: "what does your Pokemon do?". It's the
-/// partner's Pokemon, so their game shows the moves and sends back a [`BattleChoice`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BattleAsk {
-    /// Numbers the questions, so an answer to an old one is recognised and dropped.
-    pub ask: u32,
-    /// The Pokemon choosing.
-    pub user: BattleMon,
-    /// Its moves (at most 4).
-    pub moves: Vec<BattleMove>,
-    /// Everyone on the field (at most 4), the asking side's first.
-    pub field: Vec<BattleMon>,
-}
-
-/// The answer: which move, aimed at whom.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BattleChoice {
-    /// The `ask` this answers.
-    pub ask: u32,
-    /// Move slot, 0-3.
-    pub slot: u8,
-    /// The target's battle position (`BattleMon::pos`).
-    pub target: u8,
-}
-
 /// What kind of battle is starting on both games. More (player vs player) can be added without
 /// changing how the start travels.
 ///
@@ -268,7 +222,7 @@ pub struct BattleChoice {
 pub enum BattleKind {
     /// Both players together against wild Pokemon.
     WildTag = 0,
-    /// Both players together against a trainer (or a pair of trainers) who spotted one of them.
+    /// Both players together against a lone trainer who spotted one of them.
     TrainerTag = 1,
     /// The two players against each other (a VS battle: only on the battle engine). It carries no
     /// foes: each game's foe is the other player's party.
@@ -296,37 +250,15 @@ impl BattleKind {
         }
     }
 
-    /// Whether a start of this kind may carry `foes` Pokemon, these trainers and this split
-    /// (the relay and the client both check it).
-    pub fn start_ok(self, foes: usize, trainers: &[u16], split: u8) -> bool {
-        let foes_ok = foes >= 1 && foes <= self.max_foes();
+    /// Whether a start of this kind may carry `foes` Pokemon and this `trainer` (the relay and the
+    /// client both check it): 1-2 wild Pokemon and no trainer; a lone trainer (its ID, never 0)
+    /// with its whole team; or, for a VS battle, nothing at all.
+    pub fn start_ok(self, foes: usize, trainer: u16) -> bool {
         match self {
-            BattleKind::WildTag => foes_ok && trainers.is_empty(),
-            // two trainer IDs (the same one twice for a lone trainer); the first `split` Pokemon
-            // are the first trainer's, the rest the second's, and each has at least one
-            BattleKind::TrainerTag => foes_ok && trainers.len() == 2 && split >= 1 && (split as usize) < foes,
-            BattleKind::Versus => foes == 0 && trainers.is_empty() && split == 0,
-        }
-    }
-
-    /// The same check for a start on the battle engine (`engine: true`): a lone trainer fights
-    /// as one trainer with its whole team (no dealing out), so `split` may be 0 when both IDs are
-    /// the same trainer.
-    pub fn engine_start_ok(self, foes: usize, trainers: &[u16], split: u8) -> bool {
-        match self {
-            BattleKind::TrainerTag if split == 0 => {
-                (1..=MAX_PARTY).contains(&foes) && trainers.len() == 2 && trainers[0] == trainers[1]
+            BattleKind::WildTag | BattleKind::TrainerTag => {
+                (1..=self.max_foes()).contains(&foes) && (trainer != 0) == (self == BattleKind::TrainerTag)
             }
-            _ => self.start_ok(foes, trainers, split),
-        }
-    }
-
-    /// [`BattleKind::start_ok`] or, on the engine, [`BattleKind::engine_start_ok`].
-    pub fn start_ok_for(self, engine: bool, foes: usize, trainers: &[u16], split: u8) -> bool {
-        if engine {
-            self.engine_start_ok(foes, trainers, split)
-        } else {
-            self != BattleKind::Versus && self.start_ok(foes, trainers, split)
+            BattleKind::Versus => foes == 0 && trainer == 0,
         }
     }
 }
@@ -409,10 +341,6 @@ impl Default for RoomSettings {
 /// The most wild Pokemon a [`Message::BattleStart`] may carry.
 pub const MAX_WILD: usize = 2;
 
-/// The most moves and Pokemon on the field a [`BattleAsk`] may list.
-pub const MAX_MOVES: usize = 4;
-pub const MAX_FIELD: usize = 4;
-
 /// Everything that can travel between a game and the relay.
 ///
 /// Rust note: an `enum` here is much more than a list of names: each *variant* can carry its
@@ -472,41 +400,26 @@ pub enum Message {
     /// together. Each Pokemon is its 220 bytes as hex text (see `to_hex` / `from_hex`); sent when
     /// the party changes. As with `state`, the relay fills in the real sender.
     Party { player_id: u8, pokemon: Vec<String> },
-    /// Host game -> partner: your Pokemon's turn in our battle together, pick its move.
-    BattleAsk { player_id: u8, ask: BattleAsk },
-    /// Partner -> host game: the answer to a `battle_ask`.
-    BattleChoice { player_id: u8, choice: BattleChoice },
-    /// A battle together has started on the sender's game: the other game starts it too.
-    /// `battle` numbers them (the same start isn't acted on twice); `foes` holds the Pokemon we
-    /// fight, each its 220 bytes as hex like a party: the wild Pokemon, or for a trainer battle the
-    /// trainers' teams as the sender's game made them (`trainers` = the two trainer IDs, the same
-    /// one twice when a lone trainer fights you both; the first `split` Pokemon are the first
-    /// trainer's). As always, the relay fills in the sender.
+    /// A battle together (or a VS battle) has started on the sender's game, on its battle engine
+    /// (docs/BATTLE_ENGINE.md "Engine 5"): the other game builds a local battle of its own and
+    /// joins as the guest. `battle` numbers them (the same start isn't acted on twice); `foes`
+    /// holds the Pokemon we fight, each its 220 bytes as hex like a party: the wild ones, or a lone
+    /// trainer's whole team as the sender's game made it (`trainer` = its ID; 0 for the others).
+    /// A VS battle carries no foes; `level50` = every Pokemon at level 50. As always, the relay
+    /// fills in the sender.
     ///
-    /// serde note: `#[serde(default)]` lets a field be missing (a wild battle has no trainers):
-    /// it's then `Default::default()`, an empty list / 0.
+    /// serde note: `#[serde(default)]` lets a field be missing (a wild battle has no trainer):
+    /// it's then `Default::default()`, 0 / false.
     BattleStart {
         player_id: u8,
         battle: u32,
         kind: BattleKind,
         foes: Vec<String>,
         #[serde(default)]
-        trainers: Vec<u16>,
-        #[serde(default)]
-        split: u8,
-        /// v15: the battle runs on the Host's battle engine (both games build a local battle of
-        /// their own: docs/BATTLE_ENGINE.md "Engine 5"), not as a link battle.
-        #[serde(default)]
-        engine: bool,
-        /// v15, a VS battle: every Pokemon at level 50 (else their own levels).
+        trainer: u16,
         #[serde(default)]
         level50: bool,
     },
-    /// Both ways, during a battle on both games: a piece of the battle's own link traffic (what
-    /// the DS would send over its wireless), as hex. We don't look inside: the games' battle code
-    /// made it and reads it. Pieces must arrive in the order they were sent, which TCP and the
-    /// relay (one thread per sender) guarantee.
-    Link { player_id: u8, data: String },
     /// Both ways: whether the sender's game can join a battle together right now. `busy` is true
     /// while it's in a battle of its own, a menu, a conversation or anything else that isn't
     /// walking on the map. Sent when it changes and now and then (so a player who joins later
@@ -539,8 +452,8 @@ pub enum Message {
     /// Relay -> game: the room is over (its host left). The relay then hangs up.
     RoomClosed { reason: String },
     /// Both ways (v15): whether the sender's game has battles on the battle engine turned on.
-    /// A battle together goes on the engine only when both games say so (else the link battle);
-    /// a VS battle needs it. Sent after joining and when it changes. The relay fills in the sender.
+    /// A battle together or a VS battle needs it on both games (else it's refused: Engine 12).
+    /// Sent after joining and when it changes. The relay fills in the sender.
     /// `panel` (v16): the sender's game takes battle panel numbers from the Host's engine in a
     /// shared battle (Engine 7); a v15 game leaves it out, which reads as false.
     /// `affixes` (v17): the sender's game takes the Host's affix view and wild rolls (Engine 9);
@@ -748,20 +661,6 @@ mod tests {
         }
     }
 
-    fn sample_ask() -> BattleAsk {
-        let mon =
-            |pos, species, foe| BattleMon { pos, species, level: 7, hp: 20, max_hp: 24, status: 0, foe };
-        BattleAsk {
-            ask: 7,
-            user: mon(2, 498, false),
-            moves: vec![
-                BattleMove { id: 33, pp: 35, max_pp: 35, usable: true },
-                BattleMove { id: 52, pp: 0, max_pp: 25, usable: false },
-            ],
-            field: vec![mon(0, 546, false), mon(2, 498, false), mon(1, 504, true), mon(3, 504, true)],
-        }
-    }
-
     #[test]
     fn every_message_survives_a_round_trip() {
         let messages = vec![
@@ -790,16 +689,12 @@ mod tests {
             Message::State { player_id: 1, state: sample_state(), time: 123_456 },
             Message::Chat { player_id: 1, text: "Nate waves at you!".into() },
             Message::Party { player_id: 1, pokemon: vec![to_hex(&[0u8; PARTY_POKEMON_BYTES])] },
-            Message::BattleAsk { player_id: 0, ask: sample_ask() },
-            Message::BattleChoice { player_id: 1, choice: BattleChoice { ask: 7, slot: 2, target: 3 } },
             Message::BattleStart {
                 player_id: 0,
                 battle: 3,
                 kind: BattleKind::WildTag,
                 foes: vec![to_hex(&[5u8; PARTY_POKEMON_BYTES])],
-                trainers: vec![],
-                split: 0,
-                engine: false,
+                trainer: 0,
                 level50: false,
             },
             Message::BattleStart {
@@ -807,9 +702,7 @@ mod tests {
                 battle: 4,
                 kind: BattleKind::TrainerTag,
                 foes: vec![to_hex(&[1u8; PARTY_POKEMON_BYTES]), to_hex(&[2u8; PARTY_POKEMON_BYTES])],
-                trainers: vec![171, 171],
-                split: 1,
-                engine: true,
+                trainer: 171,
                 level50: false,
             },
             Message::BattleStart {
@@ -817,9 +710,7 @@ mod tests {
                 battle: 5,
                 kind: BattleKind::Versus,
                 foes: vec![],
-                trainers: vec![],
-                split: 0,
-                engine: true,
+                trainer: 0,
                 level50: true,
             },
             Message::Engine { player_id: 1, on: true, panel: true, affixes: true },
@@ -830,7 +721,6 @@ mod tests {
             },
             Message::VsAsk { player_id: 1, battle: 6, level50: true },
             Message::VsAnswer { player_id: 0, battle: 6, accept: false },
-            Message::Link { player_id: 1, data: to_hex(&[1, 2, 3, 4]) },
             Message::Busy { player_id: 1, busy: true, dungeon: None },
             Message::Busy {
                 player_id: 0,
@@ -934,29 +824,39 @@ mod tests {
 
     #[test]
     fn battle_starts_carry_what_their_kind_allows() {
-        // wild: 1-2 Pokemon, no trainers
-        assert!(BattleKind::WildTag.start_ok(2, &[], 0));
-        assert!(!BattleKind::WildTag.start_ok(3, &[], 0));
-        assert!(!BattleKind::WildTag.start_ok(1, &[5, 5], 1));
-        // trainers: up to 6 Pokemon, two trainer IDs, each side gets at least one
-        assert!(BattleKind::TrainerTag.start_ok(6, &[171, 171], 3));
-        assert!(!BattleKind::TrainerTag.start_ok(7, &[171, 171], 3));
-        assert!(!BattleKind::TrainerTag.start_ok(4, &[171], 2));
-        assert!(!BattleKind::TrainerTag.start_ok(4, &[171, 171], 0));
-        assert!(!BattleKind::TrainerTag.start_ok(4, &[171, 171], 4));
+        // wild: 1-2 Pokemon, no trainer
+        assert!(BattleKind::WildTag.start_ok(2, 0));
+        assert!(!BattleKind::WildTag.start_ok(3, 0));
+        assert!(!BattleKind::WildTag.start_ok(0, 0));
+        assert!(!BattleKind::WildTag.start_ok(1, 171));
+        // a lone trainer: its ID and its whole team (up to 6)
+        assert!(BattleKind::TrainerTag.start_ok(6, 171));
+        assert!(BattleKind::TrainerTag.start_ok(1, 171));
+        assert!(!BattleKind::TrainerTag.start_ok(7, 171));
+        assert!(!BattleKind::TrainerTag.start_ok(4, 0));
+        // a VS battle carries nothing
+        assert!(BattleKind::Versus.start_ok(0, 0));
+        assert!(!BattleKind::Versus.start_ok(1, 0));
+        assert!(!BattleKind::Versus.start_ok(0, 171));
+        assert_eq!(BattleKind::from_game(2), Some(BattleKind::Versus));
     }
 
     #[test]
-    fn engine_starts_keep_a_lone_trainers_team_whole() {
-        // on the engine a lone trainer fights as one trainer: split 0 with the same ID twice
-        assert!(BattleKind::TrainerTag.start_ok_for(true, 6, &[171, 171], 0));
-        assert!(!BattleKind::TrainerTag.start_ok_for(true, 6, &[171, 172], 0));
-        assert!(!BattleKind::TrainerTag.start_ok_for(false, 6, &[171, 171], 0));
-        // a VS battle carries nothing and exists only on the engine
-        assert!(BattleKind::Versus.start_ok_for(true, 0, &[], 0));
-        assert!(!BattleKind::Versus.start_ok_for(false, 0, &[], 0));
-        assert!(!BattleKind::Versus.start_ok_for(true, 1, &[], 0));
-        assert_eq!(BattleKind::from_game(2), Some(BattleKind::Versus));
+    fn a_battle_start_from_before_version_19_does_not_read_as_one() {
+        // v15-18 sent `trainers` (a list) and `split`; v19 reads `trainer` alone, so an old start
+        // would lose its trainer. That's why OLDEST_PROTOCOL_VERSION moved to 19.
+        assert!(!protocol_compatible(18));
+        assert!(protocol_compatible(PROTOCOL_VERSION));
+        let old = read_message(&mut Cursor::new(
+            concat!(
+                "{\"type\":\"battle_start\",\"player_id\":0,\"battle\":1,\"kind\":\"trainer_tag\",",
+                "\"foes\":[],\"trainers\":[171,171],\"split\":0,\"engine\":true}\n"
+            )
+            .as_bytes()
+            .to_vec(),
+        ))
+        .unwrap();
+        assert!(matches!(old, Some(Message::BattleStart { trainer: 0, .. })));
     }
 
     #[test]

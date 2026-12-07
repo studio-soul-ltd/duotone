@@ -559,7 +559,7 @@ impl FoeAi {
                 order.push(s.2);
             }
         }
-        let words: Vec<String> = order.iter().map(|p| p.to_string()).collect();
+        let words: Vec<String> = order.iter().map(std::string::ToString::to_string).collect();
         format!("team {}", words.join(" "))
     }
 

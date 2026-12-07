@@ -34,7 +34,7 @@ fn trainer_team(engine: &Engine, names: &Names, id: u32) -> battler::TeamData {
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|x| x.as_u64())
+            .filter_map(serde_json::Value::as_u64)
             .filter(|&x| x != 0)
             .filter_map(|x| names.moves.name(x as u16))
             .collect();

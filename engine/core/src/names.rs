@@ -30,7 +30,7 @@ const BUILTIN: &str = include_str!("../data/names.json");
 pub fn battler_id(name: &str) -> String {
     // Rust note: `chars()` walks a string one character at a time; `filter` keeps the ones the
     // test says yes to and `map` changes each one. `collect` builds a new `String` from them.
-    name.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// One row of the JSON file: a game number, battler's name, and our own name when it differs.

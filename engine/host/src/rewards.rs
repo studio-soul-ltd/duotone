@@ -10,7 +10,7 @@
 //!   level; the relay publishes it in the mailbox): a gain is `earned + banked`; the *room* is
 //!   the EXP left to the cap's level (0 at or past the cap); what doesn't fit is banked on the
 //!   Pokémon and paid out with its next gain after the cap rises. The bank is exact here; the
-//!   record keeps it in 16 bits of 32-EXP units (gamemon.rs `bank_units`, the relay), so each
+//!   record keeps it in 16 bits of 32-EXP units (duo_reader::mon `bank_units`, the relay), so each
 //!   battle that stores it loses under 32 EXP (docs/SAVE_BLOCK.md "Banked EXP").
 //! - **EVs** come only with a gain that isn't 0 (at the cap: none), per foe beaten: its EV yield,
 //!   ×2 with a Macho Brace, +4 in one stat with a Power item, ×2 with Pokérus; each stat stops at
@@ -118,7 +118,7 @@ impl Rewards {
         }
         let data =
             self.lookup.form_data.get(&(species, form)).or_else(|| self.lookup.form_data.get(&(species, 0)));
-        let y = data.map(|d| d.ev_yield).unwrap_or_default();
+        let y = data.map_or_default(|d| d.ev_yield);
         self.yields.push([y.hp, y.atk, y.def, y.spe, y.spa, y.spd]);
     }
 

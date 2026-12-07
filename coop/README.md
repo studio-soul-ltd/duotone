@@ -12,7 +12,7 @@ plan for the whole feature is in [docs/COOP.md](../docs/COOP.md).
 
 | Folder | What it is | Start reading at |
 |---|---|---|
-| `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle questions / answers, battle starts, the battle's own link traffic, whether a game is busy, pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
+| `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle starts, whether a game is busy, pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
 | `relay/` | The server both games connect to; it passes each player's messages to the others in their room, keeps a dropped player's place for 2 minutes, and hangs up on players too slow to keep up | `src/lib.rs`, then `src/main.rs` |
 | `client/` | The library the emulator uses: connect, send your position (zone, tile, height, facing, model), read everyone else's; and, for playing on one Wi-Fi with no server, hosting the relay inside the game and finding games nearby | `src/lib.rs`, then `src/lan.rs`, `src/ffi.rs` (the C API) and `include/coop.h` |
 
@@ -80,16 +80,16 @@ about 1,000 rooms is the most you can try: the system caps threads.)
 | Struct update syntax `..other` | Copy the fields you didn't list from another value | `client/examples/demo.rs` |
 | Iterator pipelines: `map`, `filter_map`, `chunks`, `collect` into `Option` | Transform a list step by step; stop at the first failure | `protocol/src/lib.rs` (`to_hex` / `from_hex`), `client/src/lib.rs` (`Party`) |
 | Raw slices from C: `slice::from_raw_parts` | Look at C's bytes as a Rust slice (unsafe: you promise the length) | `client/src/ffi.rs` (`coop_send_party`) |
-| `Option::take`, `zip`, fixed arrays with a count for C | Hand a value out once; walk two lists together; lists in a C struct | `client/src/lib.rs` (`take_battle_ask`), `client/src/ffi.rs` (`CoopBattleAsk`) |
+| `Option::take`, `zip` | Hand a value out once; walk two lists together | `client/src/lib.rs` (`take_battle_start`), `client/src/dungeon.rs` (answers) |
 | `#[non_exhaustive]` | An enum other crates must expect to grow (`_ =>` arm required) | `protocol/src/lib.rs` (`BattleKind`) |
 | `vec![x; n]` vs `[x; n]` | A Vec clones x; an array needs `Copy` | `client/tests/relay.rs` (battle start test) |
-| `VecDeque::front` | Look at the next item without taking it | `client/src/ffi.rs` (`coop_next_link`) |
+| `VecDeque::front` | Look at the next item without taking it | `client/src/ffi.rs` (`coop_next_engine`) |
 | `mpsc::channel`, `recv_timeout` | A sleep another thread can cut short (drop the sender) | `client/src/lib.rs` (heartbeat) |
 | `HashMap`, `let ... else` | Look things up by key; handle "not found" and leave in one line | `relay/src/lib.rs` (rooms) |
 | `RandomState` as a source of randomness | Random-enough bits without an extra crate | `relay/src/lib.rs` (`new_room_code`) |
 | `impl Default for ...`, `#[default]` | Your own defaults instead of all-zero ones | `protocol/src/lib.rs` (`RoomSettings`, `Roller`) |
 | `#[serde(default)]` | A JSON field that may be missing: then it's its type's default (empty list, 0) | `protocol/src/lib.rs` (`Message::BattleStart`) |
-| `match` on `self` in a method | Each variant answers for itself (`max_foes`, `start_ok`) | `protocol/src/lib.rs` (`BattleKind`) |
+| `match` on `self` in a method | Each variant answers for itself (`start_ok`) | `protocol/src/lib.rs` (`BattleKind`) |
 | `static` + `OnceLock` | A value set once at run time, then shared by every thread | `relay/src/lib.rs` (`LOG`) |
 | `Option::as_deref` | `Option<String>` to `Option<&str>`, to `match` on it | `client/examples/demo.rs` |
 | `Option::is_some_and` | Ask a question of the value inside an `Option` (false when there's none) | `client/src/ffi.rs` (`coop_peer_busy`) |
@@ -150,10 +150,13 @@ numbers from the host's engine). It is the first bump that keeps older games in:
 version `protocol_compatible` allows (`OLDEST_PROTOCOL_VERSION` to `PROTOCOL_VERSION`). Test:
 `engine_battle_pieces_arrive_in_order_and_whole` (client/tests/relay.rs). Protocol 17 (Engine 9)
 added `affixes` to `engine` the same way (`coop_peer_engine_affixes`: that game takes the host's
-tier words, the affixes shown and the wild rolls; test `a_protocol_16_game_still_joins_and_takes_no_affixes`). Protocol 18
+tier words, the affixes shown and the wild rolls). Protocol 18
 added an optional `dungeon` claim to `busy` (`coop_dungeon_frame`, `client/src/dungeon.rs`; docs/COOP.md
 "Dungeons: one player at a time"): only one player of a room may be inside a dungeon; older games
-leave the field out and are judged by the zone they're on; test `only_one_game_gets_into_a_dungeon`. A whole battle together
+leave the field out and are judged by the zone they're on; test `only_one_game_gets_into_a_dungeon`. Protocol 19
+removed the link battle's messages and made `battle_start` a start on the engine only (one `trainer`):
+a bump that removes or reshapes a message lets no older game in, so `OLDEST_PROTOCOL_VERSION` = 19
+(test `a_game_older_than_19_is_refused_and_a_19_game_says_panel_and_affixes`). A whole battle together
 over this relay runs in `engine/host/tests/together.rs`.
 
 The struct layouts in `coop.h` and `client/src/ffi.rs` must match; a test

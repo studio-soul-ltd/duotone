@@ -1,8 +1,8 @@
 //! Play one battle from another program: JSON lines in, JSON lines out.
 //!
-//! The translator's in-game proof (tools/engine/play_battler.py) runs this next to a test
-//! window: it sends what each player chose in the game, and turns the log lines that come
-//! back into the game's server commands (docs/BATTLE_ENGINE.md "Engine 2").
+//! An example of driving the engine from another program. Its first user, the translator's
+//! in-game proof (`tools/engine/play_battler.py`, Engine 2), is gone; the emulator's host now
+//! does that job (docs/BATTLE_ENGINE.md "Engine 2: the host (Rust)").
 //!
 //! ```text
 //! cargo run --release --example play

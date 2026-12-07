@@ -40,9 +40,8 @@ pub use playout::Playout;
 pub use together::{together_route, TogetherRoute};
 
 use coop_protocol::{
-    from_hex, read_message, to_hex, write_message, BattleAsk, BattleChoice, BattleKind, Message, PlayerState,
-    RoomRequest, RoomSettings, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE,
-    SILENCE_TIMEOUT,
+    from_hex, read_message, to_hex, write_message, BattleKind, Message, PlayerState, RoomRequest,
+    RoomSettings, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE, SILENCE_TIMEOUT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader};
@@ -88,8 +87,8 @@ pub struct Peer {
 }
 
 /// One piece of a battle on the Host's battle engine, from another player (protocol 15's
-/// `engine_battle`): `body` is the engine's own JSON text, for `duo_host_receive` /
-/// `duo_guest_receive` (engine/host/src/wire.rs).
+/// `engine_battle`): `body` is the engine's own JSON text, for `duo_link_receive`
+/// (engine/host/src/wire.rs).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineMessage {
     pub from: u8,
@@ -123,20 +122,13 @@ struct Shared {
     ///
     /// Rust note: a `VecDeque` is a queue: cheap to add at the back and remove at the front.
     chats: VecDeque<Chat>,
-    /// The latest battle question from another player, not yet taken (a newer one replaces it:
-    /// only the current turn matters).
-    battle_ask: Option<BattleAsk>,
-    /// The latest battle answer from another player, not yet taken.
-    battle_choice: Option<BattleChoice>,
     /// The latest battle start from another player, not yet taken.
     battle_start: Option<BattleStart>,
     /// The number of our battle together the other player just declined, not yet taken.
     battle_decline: Option<u32>,
-    /// Link data from the other game, oldest first. Unlike chats nothing may be dropped or
-    /// reordered: the battle on both games depends on every byte.
-    link: VecDeque<Vec<u8>>,
-    /// Pieces of battles on the engine, oldest first (like `link`: in order, nothing dropped
-    /// unless nobody takes them for a very long time: see `MAX_WAITING_ENGINE`).
+    /// Pieces of battles on the engine, oldest first. Unlike chats they stay in order and nothing
+    /// is dropped (the battle on both games depends on every piece) unless nobody takes them for a
+    /// very long time: see `MAX_WAITING_ENGINE`.
     engine: VecDeque<EngineMessage>,
     /// The latest VS question / answer not yet taken.
     vs_ask: Option<VsMessage>,
@@ -165,22 +157,17 @@ struct Shared {
     gate: dungeon::Gate,
 }
 
-/// A battle together that started on another player's game.
+/// A battle together (or a VS battle) that started on another player's game, on its battle
+/// engine: our game joins it as the guest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BattleStart {
     pub from: u8,
     pub battle: u32,
     pub kind: BattleKind,
-    /// The Pokemon we fight, 220 bytes each: the wild ones, or the trainers' teams.
+    /// The Pokemon we fight, 220 bytes each: the wild ones, or the trainer's whole team.
     pub foes: Vec<Vec<u8>>,
-    /// For a trainer battle: the two trainer IDs (the same one twice for a lone trainer).
-    pub trainers: Vec<u16>,
-    /// For a trainer battle: how many of `foes` are the first trainer's (0 on the engine: a lone
-    /// trainer's whole team).
-    pub split: u8,
-    /// The battle runs on the Host's battle engine (protocol 15): build a local battle, not a
-    /// link battle.
-    pub engine: bool,
+    /// For a trainer battle: the trainer's ID (0 otherwise).
+    pub trainer: u16,
     /// A VS battle at level 50.
     pub level50: bool,
 }
@@ -372,65 +359,24 @@ impl Client {
         write_message(&mut *writer, &message)
     }
 
-    /// Asks the other player to pick their Pokemon's move in our battle together.
-    pub fn send_battle_ask(&self, ask: &BattleAsk) -> io::Result<()> {
-        let message = Message::BattleAsk { player_id: self.player_id, ask: ask.clone() };
-        let mut writer = self.writer.lock().unwrap();
-        write_message(&mut *writer, &message)
-    }
-
-    /// Answers a battle question.
-    pub fn send_battle_choice(&self, choice: &BattleChoice) -> io::Result<()> {
-        let message = Message::BattleChoice { player_id: self.player_id, choice: *choice };
-        let mut writer = self.writer.lock().unwrap();
-        write_message(&mut *writer, &message)
-    }
-
-    /// Tells the other players a battle together has started here: the Pokemon we fight (220
-    /// bytes each: 1-2 wild ones, or the trainers' teams, the first `split` the first trainer's)
-    /// and for a trainer battle the two trainer IDs. Anything the kind doesn't allow is an error.
+    /// Tells the other players a battle together (or a VS battle) has started here on our battle
+    /// engine: the Pokemon we fight (220 bytes each: 1-2 wild ones, or a lone trainer's whole
+    /// team), the trainer's ID for a trainer battle (else 0), and for a VS battle (kind `Versus`,
+    /// no foes) whether it's at level 50. Anything the kind doesn't allow is an error.
     pub fn send_battle_start(
         &self,
         battle: u32,
         kind: BattleKind,
         foes: &[Vec<u8>],
-        trainers: &[u16],
-        split: u8,
-    ) -> io::Result<()> {
-        self.send_battle_start_with(battle, kind, foes, trainers, split, false, false)
-    }
-
-    /// [`Client::send_battle_start`] with protocol 15's extras: `engine` = the battle runs on
-    /// the Host's battle engine (a lone trainer's whole team: `split` 0; a VS battle: kind
-    /// `Versus`, no foes), `level50` = a VS battle at level 50.
-    #[allow(clippy::too_many_arguments)]
-    pub fn send_battle_start_with(
-        &self,
-        battle: u32,
-        kind: BattleKind,
-        foes: &[Vec<u8>],
-        trainers: &[u16],
-        split: u8,
-        engine: bool,
+        trainer: u16,
         level50: bool,
     ) -> io::Result<()> {
-        if !kind.start_ok_for(engine, foes.len(), trainers, split)
-            || foes.iter().any(|p| p.len() != PARTY_POKEMON_BYTES)
-        {
+        if !kind.start_ok(foes.len(), trainer) || foes.iter().any(|p| p.len() != PARTY_POKEMON_BYTES) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a battle start this kind allows"));
         }
         let foes = foes.iter().map(|p| to_hex(p)).collect();
-        let trainers = trainers.to_vec();
-        let message = Message::BattleStart {
-            player_id: self.player_id,
-            battle,
-            kind,
-            foes,
-            trainers,
-            split,
-            engine,
-            level50,
-        };
+        let message =
+            Message::BattleStart { player_id: self.player_id, battle, kind, foes, trainer, level50 };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
     }
@@ -481,16 +427,6 @@ impl Client {
     /// The answer to our VS challenge, if any (each one is returned once; `yes` = accepted).
     pub fn take_vs_answer(&self) -> Option<VsMessage> {
         self.shared.lock().unwrap().vs_answer.take()
-    }
-
-    /// Sends a piece of battle link data (at most `MAX_LINK` bytes) to the other game.
-    pub fn send_link(&self, data: &[u8]) -> io::Result<()> {
-        if data.len() > coop_protocol::MAX_LINK {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "link data too big"));
-        }
-        let message = Message::Link { player_id: self.player_id, data: to_hex(data) };
-        let mut writer = self.writer.lock().unwrap();
-        write_message(&mut *writer, &message)
     }
 
     /// Tells the others whether our game can join a battle together right now (see
@@ -551,32 +487,12 @@ impl Client {
         self.shared.lock().unwrap().battle_decline.take()
     }
 
-    /// The oldest piece of link data not yet taken.
-    pub fn next_link(&self) -> Option<Vec<u8>> {
-        self.shared.lock().unwrap().link.pop_front()
-    }
-
-    /// Forgets link data not yet taken (a battle ended, or a new one starts).
-    pub fn clear_link(&self) {
-        self.shared.lock().unwrap().link.clear();
-    }
-
     /// The battle start waiting for us, if any (each one is returned once).
-    pub fn take_battle_start(&self) -> Option<BattleStart> {
-        self.shared.lock().unwrap().battle_start.take()
-    }
-
-    /// The battle question waiting for us, if any (each one is returned once).
     ///
     /// Rust note: `Option::take` moves the value out and leaves `None` in its place, so the
-    /// same question isn't handed out twice.
-    pub fn take_battle_ask(&self) -> Option<BattleAsk> {
-        self.shared.lock().unwrap().battle_ask.take()
-    }
-
-    /// The battle answer waiting for us, if any (each one is returned once).
-    pub fn take_battle_choice(&self) -> Option<BattleChoice> {
-        self.shared.lock().unwrap().battle_choice.take()
+    /// same start isn't handed out twice.
+    pub fn take_battle_start(&self) -> Option<BattleStart> {
+        self.shared.lock().unwrap().battle_start.take()
     }
 
     /// The chats that arrived since the last call, oldest first (each one is returned once).
@@ -884,8 +800,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 }
             }
             Message::Chat { player_id, text } => {
-                let name =
-                    s.peers.iter().find(|p| p.id == player_id).map(|p| p.name.clone()).unwrap_or_default();
+                let name = s.peers.iter().find(|p| p.id == player_id).map_or_default(|p| p.name.clone());
                 if s.chats.len() == MAX_WAITING_CHATS {
                     s.chats.pop_front(); // nobody's reading them: forget the oldest
                 }
@@ -905,30 +820,15 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     }
                 }
             }
-            Message::BattleAsk { ask, .. } => s.battle_ask = Some(ask),
-            Message::BattleChoice { choice, .. } => s.battle_choice = Some(choice),
-            Message::Link { data, .. } => {
-                if let Some(bytes) = from_hex(&data) {
-                    s.link.push_back(bytes);
-                }
-            }
-            Message::BattleStart { player_id, battle, kind, foes, trainers, split, engine, level50 } => {
+            Message::BattleStart { player_id, battle, kind, foes, trainer, level50 } => {
                 let foes: Vec<Vec<u8>> = foes
                     .iter()
                     .filter_map(|p| from_hex(p))
                     .filter(|b| b.len() == PARTY_POKEMON_BYTES)
                     .collect();
-                if kind.start_ok_for(engine, foes.len(), &trainers, split) {
-                    s.battle_start = Some(BattleStart {
-                        from: player_id,
-                        battle,
-                        kind,
-                        foes,
-                        trainers,
-                        split,
-                        engine,
-                        level50,
-                    });
+                if kind.start_ok(foes.len(), trainer) {
+                    s.battle_start =
+                        Some(BattleStart { from: player_id, battle, kind, foes, trainer, level50 });
                 }
             }
             Message::Engine { player_id, on, panel, affixes } => {
@@ -946,10 +846,10 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 s.engine.push_back(EngineMessage { from: player_id, battle, body });
             }
             Message::VsAsk { player_id, battle, level50 } => {
-                s.vs_ask = Some(VsMessage { from: player_id, battle, yes: level50 })
+                s.vs_ask = Some(VsMessage { from: player_id, battle, yes: level50 });
             }
             Message::VsAnswer { player_id, battle, accept } => {
-                s.vs_answer = Some(VsMessage { from: player_id, battle, yes: accept })
+                s.vs_answer = Some(VsMessage { from: player_id, battle, yes: accept });
             }
             // hello / welcome / rejected don't come after the start; ignore them
             _ => {}

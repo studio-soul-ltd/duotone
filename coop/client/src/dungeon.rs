@@ -320,7 +320,7 @@ mod tests {
         fn step(&mut self) -> [Answer; 2] {
             self.now += 16;
             let mut out = [Answer::Wait; 2];
-            for i in 0..2 {
+            for (i, slot) in out.iter_mut().enumerate() {
                 // deliver what has arrived (in order)
                 for m in self.wire[i].iter_mut() {
                     m.1 = m.1.saturating_sub(1);
@@ -349,7 +349,7 @@ mod tests {
                 if answer == Answer::Go {
                     self.held[i] = self.ask[i].0;
                 }
-                out[i] = answer;
+                *slot = answer;
             }
             out
         }

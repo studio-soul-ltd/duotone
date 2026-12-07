@@ -34,6 +34,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: imports are `tools.…`
+from tools import melonds_pin  # noqa: E402  (the fork's URL and the pinned commit)
+
 HERE = ROOT / "tools" / "release"
 LICENCES = HERE / "licences"
 COMPONENTS = HERE / "components.json"
@@ -45,7 +48,9 @@ PLATFORMS = {
     "windows": ("Windows (x64)", "x86_64-pc-windows-gnu"),
     "android": ("Android (arm64)", "aarch64-linux-android"),
 }
-LICENCE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE|AUTHORS)([-._].*)?$", re.I)
+LICENCE_FILE = re.compile(
+    r"^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE|AUTHORS)([-._].*)?$", re.IGNORECASE
+)
 # standard texts in licences/texts/ by SPDX id (a crate without its own licence file gets these)
 TEXTS = {
     "MIT": "MIT",
@@ -92,7 +97,7 @@ def component_of(name: str, platform: str, comps: list[dict]) -> dict | None:
 
 def _run(*cmd: str, cwd: Path | None = None) -> str | None:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=120)
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout if r.returncode == 0 else None
@@ -213,7 +218,7 @@ def crates_from_metadata(meta: dict, root: str = "duo-engine-capi") -> tuple[lis
             "dir": str(Path(p["manifest_path"]).parent),
         }
 
-    key = lambda c: (c["name"], c["version"])  # noqa: E731
+    key = lambda c: (c["name"], c["version"])
     return sorted(map(crate, linked), key=key), sorted(map(crate, tools), key=key)
 
 
@@ -251,9 +256,13 @@ def standard_texts(spdx: str) -> list[str]:
 
 def source_line(tag: str) -> str:
     url = os.environ.get(SOURCE_ENV) or load_components()["source_url_default"]
+    # the commit, not a tag: release.sh refuses to build unless it is on the fork's branch, so the
+    # link always holds the exact source (a tag would need someone to remember to push it)
+    rev = melonds_pin.read_pin()["REV"]
     return (
-        f"The complete corresponding source code of this build (melonDS with Duotone's changes, "
-        f"the Rust library linked into it, and the build scripts) is at {url} (tag {tag}). "
+        f"The complete corresponding source code of this build is at {url} (tag {tag}: the Rust "
+        f"library linked into it and the build scripts) and at {melonds_pin.FORK_URL}/tree/{rev} "
+        f"(melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). "
         f"We keep it there for at least three years after this release and for as long as we "
         f"offer this build; if it is ever missing, ask us (the contact on the download page) "
         f"and we will send it."
@@ -271,7 +280,15 @@ def wrap(text: str, indent: str = "  ", width: int = 96) -> str:
     import textwrap
 
     return "\n".join(
-        textwrap.fill(p, width, initial_indent=indent, subsequent_indent=indent, break_on_hyphens=False, break_long_words=False) for p in text.split("\n")
+        textwrap.fill(
+            p,
+            width,
+            initial_indent=indent,
+            subsequent_indent=indent,
+            break_on_hyphens=False,
+            break_long_words=False,
+        )
+        for p in text.split("\n")
     )
 
 
@@ -455,15 +472,15 @@ def credits_for(platform: str) -> dict:
 
 
 def notice_crates(text: str) -> set[tuple[str, str]]:
-    return {(m.group(1), m.group(2)) for m in re.finditer(r"^  crate: (\S+) (\S+)  ", text, re.M)}
+    return {(m.group(1), m.group(2)) for m in re.finditer(r"^  crate: (\S+) (\S+)  ", text, re.MULTILINE)}
 
 
 def notice_ids(text: str) -> set[str]:
-    return set(re.findall(r"^-- .* \[([\w-]+)\]$", text, re.M))
+    return set(re.findall(r"^-- .* \[([\w-]+)\]$", text, re.MULTILINE))
 
 
 def notice_platform(text: str) -> str | None:
-    m = re.search(r"^Platform: .* \(([\w-]+)\)$", text, re.M)
+    m = re.search(r"^Platform: .* \(([\w-]+)\)$", text, re.MULTILINE)
     if not m:
         return None
     return next((k for k, (_t, tgt) in PLATFORMS.items() if tgt == m.group(1)), None)

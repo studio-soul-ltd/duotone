@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 duo-engine = { path = "../core" }
+# the game data reader: the game's Pokémon bytes (PartyBytes, BattleMon), shared with the app
+duo-reader = { path = "../reader" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,3 +31,15 @@ release = ["duo-engine/release"]
 [dev-dependencies]
 coop-client = { path = "../../coop/client" }
 coop-relay = { path = "../../coop/relay" }
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
+# every engine crate: see the workspace's Cargo.toml for why it isn't shared)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

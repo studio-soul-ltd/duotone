@@ -14,6 +14,9 @@ crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 duo-engine = { path = "../core" }
+# the game data reader: the app's screens read Pokémon and battle_data.tsv through it
+# (duo_reader_* / duo_data_*, src/reader.rs)
+duo-reader = { path = "../reader" }
 # the host: one game battle through the relay's mailbox (duo_host_*)
 duo-engine-host = { path = "../host" }
 # The co-op client (coop/client) comes along inside this library: melonDS can link only one
@@ -27,3 +30,15 @@ serde_json = "1"
 # the player build (make release): the host's test switches left out (engine/host's `release`)
 [features]
 release = ["duo-engine-host/release"]
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
+# every engine crate: see the workspace's Cargo.toml for why it isn't shared)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

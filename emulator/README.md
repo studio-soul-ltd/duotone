@@ -1,10 +1,10 @@
 # Duotone melonDS (one big screen + bottom-screen overlay)
 
-melonDS 1.1 with a small change (`melonds-overlay.patch`) for playing on one PC screen:
+Our melonDS: a fork of melonDS 1.1 (https://github.com/studio-soul-ltd/melonDS, branch `duotone`, pinned in `melonds.pin`; until 2026-12-05 it was melonDS 1.1 + `melonds-overlay.patch`) for playing on one PC screen:
 
 - **Top only** (Config → Screen sizing → Top only) makes the top screen fill the window.
 - **The top screen is shown at 16:9** (Config → Top screen aspect ratio → 16:9). The ROM's widescreen
-  patch (`src/patches/widescreen.json`) makes the 3D render a 16:9 view squeezed into the DS's 256 pixels,
+  patch (`src/patches/widescreen.json` until 2026-11-23; now `src/code/field/widescreen.cpp`, which fills any window shape: docs/EMULATOR_PLATFORM.md "Full-screen 3D") makes the 3D render a 16:9 view squeezed into the DS's 256 pixels,
   so at 16:9 the 3D looks correct with more on each side. 2D parts (text boxes, menus) look widened.
 - **The bottom screen appears as an overlay** over the lower part of the top screen
   (60% of its height, at its normal 4:3 shape, centred) and disappears again:
@@ -14,7 +14,7 @@ melonDS 1.1 with a small change (`melonds-overlay.patch`) for playing on one PC 
 - Clicking the overlay works as the touch screen.
 - **Higher resolution:** `make controls` switches melonDS to its OpenGL view and OpenGL 3D renderer at
   4× the DS resolution (change `GL_SCALE` in `tools/configure_melonds.py`, or Config → Video settings).
-- **Battle panel** (`BattlePanel.cpp`): in battle, a panel on the right of the screen follows the game's
+- **Battle panel** (`BattleScreen.cpp`, `BattleRead.cpp`): in battle, a panel on the right of the screen follows the game's
   menus and presses the game's own buttons (click or keys **1–4**):
   - **Fight / Bag / Pokémon / Run**. Bag and Pokémon open the game's touch screens, so the panel shows
     the bottom-screen overlay for them and hides it again afterwards.
@@ -43,14 +43,25 @@ melonDS 1.1 with a small change (`melonds-overlay.patch`) for playing on one PC 
   **M**). It lists Stat training (**T**), Route Pokédex (**P**), Touch screen (**Shift**) and Video
   settings.
 
-Build: `make emulator` (needs `brew install cmake pkg-config sdl2 qt@6 libarchive enet zstd faad2`).
+Build: `make emulator-setup` once (clones / migrates `third_party/melonDS` to the fork, never destroys work), then `make emulator` (needs `brew install cmake pkg-config sdl2 qt@6 libarchive enet zstd faad2`).
+A dev build builds the tree as it is and prints its branch / sha / uncommitted count against the pin; nothing is reset or applied (since 2026-12-05). `--release` builds (Mac, Windows, Android) refuse unless HEAD == `REV` and the tree is clean.
 The app is built in `third_party/melonDS/build/melonDS.app` (gitignored) and `make run` uses it when it exists.
 `make controls` (with melonDS closed) sets "Top only" with the overlay hidden.
 
-melonDS is GPL-3.0. We keep only our patch and the build script here; the source is cloned from
-https://github.com/melonDS-emu/melonDS at tag 1.1.
+**Working on the emulator (the fork rule, since 2026-12-05):**
+1. Duotone: `git switch -c work/<name>`.
+2. In `third_party/melonDS` (or your own tree via `DUOTONE_MELONDS_SRC`): `git switch -c work/<name>`, edit, `make emulator`, commit (setup sets the identity Studio Soul `364579092+studio-soul-ltd@users.noreply.github.com`; never a personal email).
+3. `python tools/release/scan_melonds.py`, then push `work/<name>` to the fork (the studio account's credentials). A public fork's pushes are permanent across GitHub's fork network: the scan must pass first.
+4. Set `REV` in `emulator/melonds.pin` to that commit, commit on Duotone's branch.
+5. When it merges: fast-forward the fork's `duotone` to that commit and push, then merge Duotone. On Duotone `main`, `REV` must be on the fork's `duotone`.
+Several chats share one clone: only one edits it at a time. Details: `docs/EMULATOR_UI.md` "The fork rule".
 
-Changed files: `src/frontend/ScreenLayout.cpp` (overlay placement and touch mapping),
+How each part of our changes works (battle UI, overlays, save screen, platform): `docs/EMULATOR_UI.md`
+is the index.
+
+melonDS is GPL-3.0. The source of our build is the fork https://github.com/studio-soul-ltd/melonDS at the commit named in `emulator/melonds.pin` (tag `duotone-0` = melonDS 1.1 + the old patch, unchanged); Duotone keeps the pin and the build scripts. Upstream: https://github.com/melonDS-emu/melonDS.
+
+Changed files (the fork's changes over melonDS 1.1): `src/frontend/ScreenLayout.cpp` (overlay placement and touch mapping),
 `qt_sdl/Window.cpp` (swap in top-only mode toggles the overlay instead of switching to bottom-only),
 `qt_sdl/EmuThread.cpp` (X press signal, calls the battle panel each frame), `qt_sdl/BattlePanel.{h,cpp}` (new),
 `qt_sdl/Screen.cpp` (draws the panel, routes clicks to it), `qt_sdl/Window.cpp` (1–9 keys),
@@ -105,7 +116,7 @@ the control port, a scripted wild battle on the engine.
   Android stay on 6.8.3), SDL2 (sdl2-compat over SDL3), libarchive, zstd, enet, faad2, and
   Rust's `x86_64-pc-windows-gnu` standard library for the engine's pinned nightly and for stable.
   Also needed: rustup and battler (`sh engine/setup.sh`).
-- **Why MinGW, not MSVC:** melonDS's own Windows route; the patch is written for gcc / clang.
+- **Why MinGW, not MSVC:** melonDS's own Windows route; the fork is written for gcc / clang.
   The Rust libraries are built for the GNU target so MinGW's ld links them (MinGW's `dlltool`
   must be on the PATH for cargo: build.sh puts `C:\msys64\ucrt64\bin` first).
 - **Result:** `third_party/melonDS/build/melonDS.exe` with every DLL it needs beside it
@@ -115,9 +126,8 @@ the control port, a scripted wild battle on the engine.
   from Qt Multimedia's FFmpeg plugin. A portable build: melonDS.toml beside the exe unless
   `IRON_CONFIG_DIR` says otherwise (test windows always do).
 - **Options:** `DUOTONE_MELONDS_SRC=DIR` builds another melonDS clone (an agent's checkout on a
-  PC, whose third_party is the lead's); `DUOTONE_KEEP_SRC=1` builds the tree as it is (working on
-  the patch on Windows). `--release` = the player build (docs/RELEASE.md "The Windows app", installer: "The Windows installer").
-- **Patch changes for Windows** (all in `melonds-overlay.patch`, none change macOS / Android):
+  PC, whose third_party is the lead's); `--release` = the player build (docs/RELEASE.md "The Windows app", installer: "The Windows installer").
+- **Changes for Windows** (in the fork, none change macOS / Android):
   the control port uses Winsock (`IronSocket`, `WSAStartup`, `SO_EXCLUSIVEADDRUSE`) and starts
   on every platform; recordings pipe to ffmpeg through `_popen(..., "wb")` (binary, re-quoted for
   cmd.exe; ffmpeg must be on the PATH); locals named `near` / `far` / `Polygon` renamed
@@ -132,6 +142,15 @@ the control port, a scripted wild battle on the engine.
   emulated frames a second per window; the game's speed is 60): a Ryzen 5 5600X (6c/12t) +
   RTX 2070 SUPER PC 1: 240, 2: 242, 4: 209, 6: 164, 8: 135; a Ryzen 7 3800XT (8c/16t) +
   RX 9070 XT PC 1: 212, 2: 202, 4: 181, 6: 167, 8: 144. Total throughput levels off at ~1,000-1,150
-  frames a second from 6 windows. Recommended at most **6 on the 6-core PC, 8 on the 8-core one**
-  (each still above 2x the game's speed; battles cost the engine a little more). testapp's port
-  leases allow 10 per machine.
+  frames a second from 6 windows. Recommended then: 6 / 8.
+  **Measured again 2026-12-05** (`tools/debug/capacity.py`: windows added step by step, all
+  measured at the same moment; slowest window's fps / total fps / CPU %): PC 1 (6c/12t, 16 GB)
+  4: 178 / 715 / 59, 6: 158 / 950 / 67, 8: 130 / 1,042 / 87, 10: 109 / 1,103 / 99, 12: 89 / 1,114 /
+  100 (0.3 GB of memory left: ~0.7 GB a window, **memory is its limit**), 16: 59 / 1,050; PC 2
+  (8c/16t, 48 GB) 4: 169 / 680 / 52, 8: 125 / 1,006 / 80, 12: 99 / 1,199 / 98, 16: 81 / 1,324 / 100,
+  20: 64 / 1,324, 24: 52 / 1,324 (**the CPU is its limit**: the total is flat from 16; GPU ≤ 43 %).
+  **Recommended at most 8 on PC 1 (10 at a push), 12 on PC 2 (16 for batch runs)**;
+  battles cost more than standing on a route (headroom left for that). testapp's port leases allow
+  30 per machine (7400–7699). Seen on the way: PC 2's `popup-melonds` build (2026-12-05)
+  made 683 fps in total at 8 windows against 1,006 for `winbuild-melonds` (2026-12-04) with the
+  same ROM: not looked into yet.

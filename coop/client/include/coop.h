@@ -133,93 +133,29 @@ void coop_play_states(const CoopClient* client);
 int coop_rtt_ms(const CoopClient* client);
 int coop_peer_smoothing_ms(const CoopClient* client, int index);
 
-/* Battles together (protocol 5): the game running the battle asks the partner what their Pokemon
-   does; the partner answers. A Pokemon on the field: battle position (0-3; a choice's target is
-   one of these), status 0 none, 1 PAR, 2 SLP, 3 FRZ, 4 BRN, 5 PSN; foe = 1 on the other side. */
-typedef struct CoopBattleMon
-{
-    uint16_t species;
-    uint16_t hp;
-    uint16_t max_hp;
-    uint8_t pos;
-    uint8_t level;
-    uint8_t status;
-    uint8_t foe;
-} CoopBattleMon;
-
-/* A move: its number, PP, and usable = 0 when it can't be picked this turn. */
-typedef struct CoopBattleMove
-{
-    uint16_t id;
-    uint8_t pp;
-    uint8_t max_pp;
-    uint8_t usable;
-} CoopBattleMove;
-
-/* The question: `ask` numbers it; the first move_count moves and field_count field Pokemon
-   (the asking side's first) are used. */
-typedef struct CoopBattleAsk
-{
-    uint32_t ask;
-    CoopBattleMon user;
-    uint8_t move_count;
-    uint8_t field_count;
-    CoopBattleMove moves[4];
-    CoopBattleMon field[4];
-} CoopBattleAsk;
-
-/* The answer to question `ask`: move slot 0-3, target battle position. */
-typedef struct CoopBattleChoice
-{
-    uint32_t ask;
-    uint8_t slot;
-    uint8_t target;
-} CoopBattleChoice;
-
-/* Send a question / an answer (1 if sent), or take the one waiting for us (1 if there was one;
-   a newer one replaces an untaken one). */
-int coop_send_battle_ask(const CoopClient* client, const CoopBattleAsk* ask);
-int coop_take_battle_ask(const CoopClient* client, CoopBattleAsk* out);
-int coop_send_battle_choice(const CoopClient* client, const CoopBattleChoice* choice);
-int coop_take_battle_choice(const CoopClient* client, CoopBattleChoice* out);
-
-/* A battle together started here: tell the other players its number, its kind (0 = both
-   players vs wild Pokemon, 1 = vs a trainer) and its `count` foe Pokemon (220 bytes each, one
-   after another: 1-2 wild ones, or the trainers' teams with the first `split` the first
-   trainer's); trainer1 / trainer2 = the trainer IDs (the same one twice for a lone trainer; a
-   wild battle ignores them and split). 1 if sent. Take the one waiting for us: its details into
-   *out, the foe Pokemon into `foes` (`cap` bytes); returns how many, 0 if none is waiting. */
-typedef struct CoopBattleStart {
-    uint32_t battle;
-    uint8_t kind;
-    uint8_t split;
-    uint16_t trainer1;
-    uint16_t trainer2;
-    uint8_t engine;   /* protocol 15: 1 = on the Host's battle engine (a local battle, not a link one) */
-    uint8_t level50;  /* protocol 15: a VS battle at level 50 */
-} CoopBattleStart;
-int coop_send_battle_start(const CoopClient* client, uint32_t battle, uint8_t kind, const uint8_t* foes, int count,
-                           uint16_t trainer1, uint16_t trainer2, uint8_t split);
-int coop_take_battle_start(const CoopClient* client, CoopBattleStart* out, uint8_t* foes, size_t cap);
-
-/* Battles on the Host's battle engine (protocol 15, docs/BATTLE_ENGINE.md "Engine 5").
-   engine_on: whether battles on the engine are on in our game; coop_peer_engine reads another
-   player's (by index, as coop_peer). engine_start: a start on the engine (kind 0 wild: the wild
-   ones in `foes`; 1 a lone trainer, its whole team, `trainer` its ID; 2 VS: no foes, `level50`);
-   take_engine_start returns -1 when there's none, else the foes copied (0 for VS); the
-   CoopBattleStart says `engine`. engine / next_engine: one piece of a battle's traffic (the text
-   duo_host_* / duo_guest_* hand out and take in, <= 12 KB), in order; next returns its length, 0
+/* Battles together and VS battles on the Host's battle engine (protocol 15, docs/BATTLE_ENGINE.md
+   "Engine 5"). engine_on: whether battles on the engine are on in our game; coop_peer_engine reads
+   another player's (by index, as coop_peer). engine_start: a start here (kind 0 wild: the 1-2
+   wild ones in `foes`; 1 a lone trainer, its whole team, `trainer` its ID; 2 VS: no foes,
+   `level50`); take_engine_start returns -1 when there's none, else the foes copied (0 for VS),
+   the rest into *out. engine / next_engine: one piece of a battle's traffic (the text
+   duo_link_next_outgoing hands out and duo_link_receive takes in, <= 12 KB), in order; next returns its length, 0
    none, -1 if it doesn't fit in `cap` with its NUL (it stays waiting). vs_ask / vs_answer: a VS
    challenge and its answer (take: 1 and the values, or 0). */
+typedef struct CoopBattleStart {
+    uint32_t battle;
+    uint8_t kind;      /* 0 wild, 1 a lone trainer, 2 VS */
+    uint8_t level50;   /* 1 = a VS battle at level 50 */
+    uint16_t trainer;  /* a trainer battle's trainer ID (0 otherwise) */
+} CoopBattleStart;
 int coop_send_engine_on(const CoopClient* client, int on);
 int coop_peer_engine(const CoopClient* client, int index);
 /* Engine 12: how a battle together / VS with the player at `index` can run now. Returns 0 no
    partner, 1 on the engine, 2 waiting (the partner hasn't said yet), 3 refused (our game has no
-   engine battles), 4 refused (the partner's game hasn't), 5 the developer's link battle
-   (allow_link = IRON_COOP_LINK_BATTLES=1). `ours` = 1 when our game has engine battles on and
-   ready. When refused, `msg` (cap bytes, may be NULL) gets the player's message ("... update
-   your game"), else an empty string. */
-int coop_together_route(const CoopClient* client, int index, int ours, int allow_link, char* msg, size_t cap);
+   engine battles), 4 refused (the partner's game hasn't). `ours` = 1 when our game has engine
+   battles on and ready. When refused, `msg` (cap bytes, may be NULL) gets the player's message
+   ("... update your game"), else an empty string. */
+int coop_together_route(const CoopClient* client, int index, int ours, char* msg, size_t cap);
 /* Protocol 16: 1 = that player's game takes battle panel numbers from the host's engine (Engine 7). */
 int coop_peer_engine_panel(const CoopClient* client, int index);
 /* Protocol 17: 1 = that player's game takes the host's affix view and wild rolls (Engine 9). */
@@ -233,13 +169,6 @@ int coop_send_vs_ask(const CoopClient* client, uint32_t battle, int level50);
 int coop_send_vs_answer(const CoopClient* client, uint32_t battle, int accept);
 int coop_take_vs_ask(const CoopClient* client, uint32_t* battle, int* level50);
 int coop_take_vs_answer(const CoopClient* client, uint32_t* battle, int* accept);
-
-/* A battle on both games (protocol 7): the battle's own link traffic, carried as is and in order.
-   Send `len` bytes (at most 6 KB; 1 if sent). Take the oldest piece: copied into `out`, returns
-   its length, 0 if none, -1 if it doesn't fit in `cap` (it stays waiting). Clear forgets them. */
-int coop_send_link(const CoopClient* client, const uint8_t* data, size_t len);
-int coop_next_link(const CoopClient* client, uint8_t* out, size_t cap);
-void coop_clear_link(const CoopClient* client);
 
 /* Local co-op, no server (docs/COOP.md "Local co-op"): one game hosts the relay itself and the
    others find it on the same Wi-Fi. Discovery is UDP on port 7778 (broadcast + multicast group

@@ -1,454 +1,19 @@
 //! Whole battles through `Host::step`, with a pretend game on the other side (no emulator).
 //!
-//! `Game` plays the relay and the battle clients: it hands the host a snapshot at every wait,
-//! "plays" each command 8 (follows the HP and the game's party order from the server commands,
-//! as the clients do), and answers command 3 / 5 / 6 / 7 the way the game's screens answer
-//! (BattleActionParam words). Our choices replay the decisions recorded in the in-game runs of
+//! `Game` (tests/pretend/solo.rs) plays the relay and the battle clients. Our choices replay the decisions recorded in the in-game runs of
 //! play_battler.py (build/engine/engine2_battler.log.txt, doubles.log.txt, faint.log.txt): the
 //! host must turn the same game answers into the same engine choices. The engine's own rolls
 //! differ from those runs (another seed), so only the decisions are compared, not the outcome.
 //! Needs `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
-use duo_engine::party::{MoveSlot, PartyMon, Stats, Status};
-use duo_engine_host::gamemon::PartyBytes;
+use duo_engine::party::Status;
 use duo_engine_host::host::*;
 use duo_engine_host::scq::{self, Command, id::*};
 
-/// A Pokémon of the pretend game.
-#[derive(Clone)]
-struct GameMon {
-    id: u8,
-    species: u16,
-    level: u8,
-    max_hp: u16,
-    hp: u16,
-    item: u16,
-    ability: u16,
-    moves: Vec<(u16, u8)>,
-    gender: u8,
-    /// EXP points (0 = the level's least).
-    exp: u32,
-    status: Status,
-    /// EXP banked past the level cap (stored in units of 32: use a multiple of 32).
-    banked: u32,
-}
-
-/// HP from base HP with IVs 31 and no EVs (Gen 5).
-fn hp(base: u32, level: u32) -> u16 {
-    ((2 * base + 31) * level / 100 + level + 10) as u16
-}
-
-fn mon(id: u8, species: u16, base_hp: u32, level: u8, ability: u16, moves: &[u16]) -> GameMon {
-    let max_hp = hp(base_hp, u32::from(level));
-    GameMon {
-        id,
-        species,
-        level,
-        max_hp,
-        hp: max_hp,
-        item: 0,
-        ability,
-        moves: moves.iter().map(|&m| (m, 20)).collect(),
-        gender: 0,
-        exp: 0,
-        status: Status::None,
-        banked: 0,
-    }
-}
-
-impl GameMon {
-    /// Its `BattleMon` bytes (the fields the host reads) and its party Pokémon (220 bytes).
-    fn bytes(&self) -> MonBytes {
-        let mut b = vec![0u8; 0x224];
-        b[0xC..0xE].copy_from_slice(&self.species.to_le_bytes());
-        b[0xE..0x10].copy_from_slice(&self.max_hp.to_le_bytes());
-        b[0x10..0x12].copy_from_slice(&self.hp.to_le_bytes());
-        b[0x12..0x14].copy_from_slice(&self.item.to_le_bytes());
-        b[0x16..0x18].copy_from_slice(&self.ability.to_le_bytes());
-        b[0x18] = self.level;
-        b[0x19] = self.id;
-        for (k, (m, pp)) in self.moves.iter().enumerate() {
-            b[0x104 + 14 * k..0x106 + 14 * k].copy_from_slice(&m.to_le_bytes());
-            b[0x106 + 14 * k] = *pp;
-        }
-        let party = PartyMon {
-            species: self.species,
-            level: self.level,
-            gender: self.gender,
-            ability: self.ability,
-            item: self.item,
-            moves: self.moves.iter().map(|&(id, pp)| MoveSlot { id, pp, pp_ups: 0 }).collect(),
-            ivs: Stats::all(31),
-            hp: self.hp,
-            friendship: 70,
-            experience: self.exp,
-            ball: 4,
-            status: self.status,
-            banked_exp: self.banked,
-            ..Default::default()
-        };
-        let raw = PartyBytes::from_party_mon(0x0102_0304 + u32::from(self.id), &party, self.max_hp).encode();
-        MonBytes { battle_mon: b, party: raw.to_vec() }
-    }
-}
-
-/// What the player does at a command 3, per place.
-#[derive(Clone, Copy, Debug)]
-enum Act {
-    /// The move in slot n, at a battle position (6 = none chosen).
-    Fight(usize, u32),
-    /// The party screen's plate n (the game's party order).
-    Switch(u32),
-    Run,
-    /// An item from the Bag: (item, party plate it's used on, parameter: an Ether's move slot).
-    Item(u16, u32, u32),
-    /// A triple battle's Shift (a side Pokémon to the centre).
-    Shift,
-}
-
-/// The relay and the clients, pretended.
-struct Game {
-    /// Per client (0 us, 1 the foe; a multi battle: 2 our ally, 3 the second foe).
-    mons: Vec<Vec<GameMon>>,
-    /// Each client's party order (the game swaps a Pokémon coming in with the one going out).
-    order: Vec<Vec<usize>>,
-    /// Places per client (a multi battle: 1 each).
-    places: usize,
-    /// Four clients, battle position = client (else position = side + 2 × place).
-    multi: bool,
-    wait_seq: u32,
-    /// The answers to the last command, per client.
-    answers: Vec<Vec<u8>>,
-    /// Every Shift (0x44) played: (client, from, to).
-    shifts: Vec<Vec<u32>>,
-    /// Our plan, one entry a turn (each a list per place); after it: the first move.
-    plan: Vec<Vec<Act>>,
-    turn: usize,
-    /// The answer to "Use next Pokémon?" (0 use next, 1 run).
-    use_next: u8,
-    commands: Vec<u32>,
-    exp_shown: Vec<(u32, u32)>,
-    /// Every `3E` (ID, six EVs) played.
-    evs_shown: Vec<Vec<u32>>,
-    /// The level cap the relay publishes (0 = a v1 relay: none).
-    level_cap: u32,
-    /// The relay says the player has no Key Stone (`levelCap` bit 8).
-    no_key_stone: bool,
-    /// The new-game settings (`levelCap` bits 9 / 12): affixes off, Pick four off.
-    affixes_off: bool,
-    pick_four_off: bool,
-    /// The end request's rewards.
-    rewards: Vec<EndReward>,
-    /// The player's pick in the game's own "forget a move?" screen, made while the client plays
-    /// `45 Experience` for that Pokémon: (ID, slot, new move).
-    learn: Option<(u32, usize, u16)>,
-    /// A glue that hands the clients' Pokémon in only at the set-up (the first version).
-    mons_once: bool,
-    /// Every battle position a command 5 / 6 asked for.
-    replace_asked: Vec<u8>,
-    /// Items the relay took out of the bag (request 3): (item, how many).
-    taken: Vec<(u16, u32)>,
-    /// Items the relay put in the bag (request 3 with the give bit: a dungeon's loot).
-    given: Vec<(u16, u32)>,
-    /// The battle's zone the relay publishes (dungeons; `None` = an older relay).
-    zone: Option<u16>,
-    /// The battle came from shaking grass / a dust cloud (relay `levelCap` bit 14).
-    phenomenon: bool,
-    /// The end request's flags and caught place.
-    end: Option<(u32, u32)>,
-    /// Every ball thrown (0x46's arguments).
-    throws: Vec<Vec<u32>>,
-    /// Per client, how many Pokémon the relay shows (Pick four's arrange; `None` = all).
-    shown: Vec<Option<usize>>,
-    /// The relay's arrange requests (Pick four): the data as sent.
-    arranged: Vec<Vec<u8>>,
-}
-
-impl Game {
-    fn new(ours: Vec<GameMon>, foes: Vec<GameMon>, places: usize, plan: Vec<Vec<Act>>) -> Self {
-        let order = vec![(0..ours.len()).collect(), (0..foes.len()).collect()];
-        Game {
-            mons: vec![ours, foes],
-            order,
-            places,
-            multi: false,
-            wait_seq: 1,
-            answers: vec![vec![], vec![]],
-            shifts: vec![],
-            plan,
-            turn: 0,
-            use_next: 0,
-            commands: vec![],
-            exp_shown: vec![],
-            evs_shown: vec![],
-            level_cap: 0,
-            no_key_stone: false,
-            affixes_off: false,
-            pick_four_off: false,
-            rewards: vec![],
-            learn: None,
-            mons_once: false,
-            replace_asked: vec![],
-            taken: vec![],
-            given: vec![],
-            zone: None,
-            phenomenon: false,
-            end: None,
-            throws: vec![],
-            shown: vec![None; 4],
-            arranged: vec![],
-        }
-    }
-
-    /// A multi battle: us and our ally (client 2) against two trainers (clients 1 and 3).
-    fn multi(
-        ours: Vec<GameMon>,
-        foe: Vec<GameMon>,
-        ally: Vec<GameMon>,
-        foe2: Vec<GameMon>,
-        plan: Vec<Vec<Act>>,
-    ) -> Self {
-        let mut g = Game::new(ours, foe, 1, plan);
-        g.order.push((0..ally.len()).collect());
-        g.order.push((0..foe2.len()).collect());
-        g.mons.push(ally);
-        g.mons.push(foe2);
-        g.answers = vec![vec![]; 4];
-        g.multi = true;
-        g
-    }
-
-    /// The client whose place a battle position is.
-    fn client_of(&self, pos: u8) -> usize {
-        if self.multi { usize::from(pos) } else { usize::from(pos & 1) }
-    }
-
-    fn snapshot(&self) -> Snapshot {
-        let mask = if self.multi { 0b1111 } else { 0b11 };
-        let mut s = Snapshot {
-            state: STATE_WAIT_HOST,
-            wait_seq: self.wait_seq,
-            client_mask: mask,
-            data_max: 3000,
-            level_cap: self.level_cap,
-            no_key_stone: self.no_key_stone,
-            affixes_off: self.affixes_off,
-            pick_four_off: self.pick_four_off,
-            zone: self.zone,
-            phenomenon: self.phenomenon,
-            version: 3,
-            ..Default::default()
-        };
-        for c in 0..self.mons.len() {
-            s.answers[c] = Answer { answered: true, data: self.answers[c].clone() };
-            if !self.mons_once || self.wait_seq == 2 {
-                let shown = self.shown[c].unwrap_or(self.mons[c].len());
-                s.mons[c] = self.mons[c].iter().take(shown).map(GameMon::bytes).collect();
-            }
-        }
-        s
-    }
-
-    fn by_id(&mut self, id: u32) -> Option<&mut GameMon> {
-        self.mons.iter_mut().flatten().find(|m| u32::from(m.id) == id)
-    }
-
-    /// The clients play a command; their answers.
-    fn play(&mut self, cmd: u32, data: &[u8]) {
-        if cmd == RELAY_ARRANGE {
-            // the relay itself (no client sees it): each client's party in the new order, only
-            // `count` shown; the answers stay the last command's
-            for c in 0..self.mons.len() {
-                let at = 8 * c;
-                let count = usize::from(data[at]);
-                if count == 0 {
-                    continue;
-                }
-                let all = self.mons[c].len();
-                let order: Vec<usize> = data[at + 1..at + 1 + all].iter().map(|&k| usize::from(k)).collect();
-                let mut sorted = order.clone();
-                sorted.sort();
-                assert_eq!(sorted, (0..all).collect::<Vec<_>>(), "the order names every member once");
-                self.mons[c] = order.iter().map(|&k| self.mons[c][k].clone()).collect();
-                self.order[c] = (0..count).collect();
-                self.shown[c] = Some(count);
-            }
-            self.arranged.push(data.to_vec());
-            self.wait_seq += 1;
-            return;
-        }
-        self.commands.push(cmd);
-        self.answers = vec![vec![0; 4]; self.mons.len()];
-        match cmd {
-            ACMD_SERVER_COMMANDS => {
-                for (c, args) in scq::decode(data).expect("the clients can read every command") {
-                    match c {
-                        SUBTRACT_HP => {
-                            let m = self.by_id(args[0]).expect("a Pokémon of this battle");
-                            assert!(u32::from(m.hp) >= args[1], "HP below 0: {args:?}");
-                            m.hp -= args[1] as u16;
-                        }
-                        ADD_HP => {
-                            let m = self.by_id(args[0]).unwrap();
-                            m.hp = (m.hp + args[1] as u16).min(m.max_hp);
-                        }
-                        SWITCH_IN => {
-                            let (client, place, member) =
-                                (args[0] as usize, args[1] as usize, args[2] as usize);
-                            self.order[client].swap(place, member);
-                        }
-                        EXPERIENCE => {
-                            self.exp_shown.push((args[0], args[1]));
-                            if let Some((id, slot, mv)) = self.learn.filter(|l| l.0 == args[0]) {
-                                self.by_id(id).unwrap().moves[slot] = (mv, 5);
-                                self.learn = None;
-                            }
-                        }
-                        BALL_THROW => self.throws.push(args),
-                        ACT_3E => self.evs_shown.push(args),
-                        SHIFT => {
-                            // the client swaps the two places (party order) of the Pokémon there
-                            let (client, from, to) =
-                                (args[0] as usize, args[1] as usize / 2, args[2] as usize / 2);
-                            self.order[client].swap(from, to);
-                            self.shifts.push(args);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            ACMD_CHOOSE => {
-                // after the plan: the first move at the foe's first place (a triple: its centre,
-                // which every place reaches)
-                let target = if self.places == 3 { 3 } else { 1 };
-                let step = self
-                    .plan
-                    .get(self.turn)
-                    .cloned()
-                    .unwrap_or_else(|| vec![Act::Fight(0, target); self.places]);
-                self.turn += 1;
-                let mut answer = Vec::new();
-                for p in 0..self.places {
-                    let mon = &self.mons[0][self.order[0][p]];
-                    let act = if mon.hp == 0 {
-                        0
-                    } else {
-                        match step[p.min(step.len() - 1)] {
-                            Act::Fight(slot, target) => 1 | target << 4 | u32::from(mon.moves[slot].0) << 7,
-                            Act::Switch(plate) => 3 | (p as u32) << 4 | plate << 7,
-                            Act::Run => 4,
-                            Act::Shift => 5,
-                            Act::Item(item, plate, param) => {
-                                2 | plate << 4 | u32::from(item) << 7 | param << 23
-                            }
-                        }
-                    };
-                    answer.extend(act.to_le_bytes());
-                }
-                self.answers[0] = answer;
-                // the AI clients' picks: their first move at a foe (the foes' are unused, the
-                // ally's is its choice)
-                for c in 1..self.mons.len() {
-                    let places = if self.multi { 1 } else { self.places };
-                    let target = if c % 2 == 0 { 1 } else { 0 };
-                    let mut answer = Vec::new();
-                    for p in 0..places {
-                        let mv = self.order[c].get(p).map_or(TACKLE, |&k| self.mons[c][k].moves[0].0);
-                        answer.extend((1u32 | target << 4 | u32::from(mv) << 7).to_le_bytes());
-                    }
-                    self.answers[c] = answer;
-                }
-            }
-            ACMD_USE_NEXT => self.answers[0] = vec![self.use_next],
-            ACMD_REPLACE | ACMD_CHANGE => {
-                // the party screen (ours) and the trainer's AI: each client answers the empty
-                // places that are its own (ours 0 / 2, the foe's 1 / 3) with the first plate past
-                // the field that can fight
-                let mut answers = vec![Vec::new(); self.mons.len()];
-                let mut taken: Vec<Vec<usize>> = vec![Vec::new(); self.mons.len()];
-                let places = if self.multi { 1 } else { self.places };
-                for &pos in data {
-                    let c = self.client_of(pos);
-                    let plate = (places..self.order[c].len())
-                        .find(|&k| self.mons[c][self.order[c][k]].hp > 0 && !taken[c].contains(&k));
-                    let act = match plate {
-                        Some(k) => {
-                            taken[c].push(k);
-                            3 | (k as u32) << 7
-                        }
-                        None => SWITCH_NOBODY | 3,
-                    };
-                    answers[c].extend(act.to_le_bytes());
-                    self.replace_asked.push(pos);
-                }
-                for (c, a) in answers.into_iter().enumerate() {
-                    if !a.is_empty() {
-                        self.answers[c] = a;
-                    }
-                }
-            }
-            _ => {}
-        }
-        self.wait_seq += 1;
-    }
-
-    /// Runs the battle to its end request.
-    fn run(&mut self, host: &mut Host<'_>) -> (u32, Vec<EndMon>) {
-        for _ in 0..2000 {
-            if let Some(end) = self.step_once(host) {
-                return end;
-            }
-        }
-        panic!("the battle never ended");
-    }
-
-    /// One wait of the relay: a snapshot in, the request played; `Some` at the end request.
-    fn step_once(&mut self, host: &mut Host<'_>) -> Option<(u32, Vec<EndMon>)> {
-        // a frame of something else first: the host says nothing
-        assert_eq!(host.step(&Snapshot { state: STATE_WAIT_CLIENTS, ..self.snapshot() }), None);
-        let snap = self.snapshot();
-        // the host may wait a few frames for the clients' Pokémon (after a level-up), or
-        // for the Foe AI deciding on its thread (host/think.rs): a millisecond a "frame" then
-        let request = (0..5000)
-            .find_map(|k| {
-                if k >= 5 {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-                host.step(&snap)
-            })
-            .expect("a request at every wait");
-        assert_eq!(host.step(&snap), None, "one request per wait");
-        match request {
-            Request::Send { cmd, data, mask } => {
-                assert_eq!(mask, 0);
-                assert!(data.len() <= 3000);
-                self.play(cmd, &data);
-            }
-            Request::End { result, flags, mons, caught_pos, rewards } => {
-                self.rewards = rewards;
-                assert_eq!(flags & END_COPY_CLIENTS, END_COPY_CLIENTS);
-                self.end = Some((flags, caught_pos));
-                return Some((result, mons));
-            }
-            Request::TakeItem { item, count } => {
-                // the relay takes it out of the bag and waits again (the same answers)
-                self.taken.push((item, count));
-                self.wait_seq += 1;
-            }
-            Request::GiveItem { item, count } => {
-                // the relay puts it in the bag and waits again (the same answers); never after the end
-                assert!(self.end.is_none());
-                self.given.push((item, count));
-                self.wait_seq += 1;
-            }
-            Request::Detach { reason } => {
-                panic!("the host gave up: {reason}\n{}", host.take_log().join("\n"))
-            }
-        }
-        None
-    }
-}
+mod pretend;
+use duo_reader::mon::PartyBytes;
+use pretend::solo::*;
 
 fn host<'e>(engine: &'e Engine, data: &'e HostData, battle_type: u32, rule: u32) -> Host<'e> {
     host_with(engine, data, battle_type, rule, CLIENTS_TWO)
@@ -473,7 +38,6 @@ fn our_choices(h: &Host<'_>) -> Vec<String> {
     h.choices.iter().filter_map(|c| c.strip_prefix("me: ").map(str::to_owned)).collect()
 }
 
-const TACKLE: u16 = 33;
 const GROWL: u16 = 45;
 const EMBER: u16 = 52;
 const PROTECT: u16 = 182;
@@ -544,7 +108,7 @@ fn a_wild_battle_replays_the_recorded_decisions() {
     for m in &mons {
         let shown = game.mons[0].iter().find(|g| g.id == m.id).unwrap();
         assert_eq!(m.hp, shown.hp, "the engine's HP is the HP the clients showed (ID {})", m.id);
-        assert_eq!(m.flags, MON_HP | MON_EXP | MON_PP | MON_ITEM | MON_FORM);
+        assert_eq!(m.flags, END_MON_HP | END_MON_EXP | END_MON_PP | END_MON_ITEM | END_MON_FORM);
     }
     if result == RESULT_WON {
         assert!(!game.exp_shown.is_empty(), "EXP was shown");
@@ -1232,7 +796,7 @@ fn a_master_ball_catches_the_wild_pokemon() {
     );
     // the caught one goes back with the engine's HP; ours as before
     let caught = mons.iter().find(|m| m.id == 12).expect("the caught Pokémon's values");
-    assert_eq!((caught.flags, caught.hp), (MON_HP, game.mons[1][0].max_hp));
+    assert_eq!((caught.flags, caught.hp), (END_MON_HP, game.mons[1][0].max_hp));
     assert!(mons.iter().any(|m| m.id == 0));
 }
 
@@ -1730,7 +1294,7 @@ fn a_pick_four_battle_brings_the_first_four_without_a_screen() {
     assert_eq!(result, RESULT_WON, "{log}");
     // the arrange came first (nothing to the clients), then command 1
     let Request::Send { cmd, data, .. } = &h.sent[0] else { panic!() };
-    assert_eq!(*cmd, RELAY_ARRANGE);
+    assert_eq!(*cmd, ARRANGE_CMD);
     assert_eq!(&data[0..7], &[4, 0, 1, 2, 3, 4, 5], "ours: the first four, then the rest");
     assert_eq!(data[8], 4, "the foe shows four: {data:?}");
     assert_eq!(game.commands[0], ACMD_SETUP);
@@ -1751,7 +1315,7 @@ fn the_team_preview_screen_picks_the_four_and_the_leads() {
     let foes = (12..18).map(|id| patrat(id, 5)).collect();
     let (h, game, result, mons) = pick_four_battle(six(), foes, Some(&[1, 3, 0, 4]));
     assert_eq!(result, RESULT_WON);
-    let Request::Send { cmd: RELAY_ARRANGE, data, .. } = &h.sent[0] else { panic!("{:?}", h.sent[0]) };
+    let Request::Send { cmd: ARRANGE_CMD, data, .. } = &h.sent[0] else { panic!("{:?}", h.sent[0]) };
     assert_eq!(&data[0..7], &[4, 1, 3, 0, 4, 2, 5], "picked first, leads first, then the rest");
     // the game sent out its party's first two = the first picked; the opening places them
     let Request::Send { cmd: 8, data: opening, .. } = &h.sent[2] else {
@@ -1780,14 +1344,14 @@ fn with_four_or_fewer_you_bring_them_all() {
     let (h, _, result, _) =
         pick_four_battle(vec![garchomp(0, 100), garchomp(1, 100), tepig(2, 20)], foes, None);
     assert_eq!(result, RESULT_WON);
-    let Request::Send { cmd: RELAY_ARRANGE, data, .. } = &h.sent[0] else { panic!() };
+    let Request::Send { cmd: ARRANGE_CMD, data, .. } = &h.sent[0] else { panic!() };
     assert_eq!(&data[0..4], &[3, 0, 1, 2]);
     assert_eq!(data[8], 4);
     // nobody above four: no preview, no arrange
     let foes = (12..16).map(|id| patrat(id, 5)).collect();
     let (mut h2, _, result, _) = pick_four_battle(vec![garchomp(0, 100), garchomp(1, 100)], foes, None);
     assert_eq!(result, RESULT_WON);
-    assert!(h2.sent.iter().all(|r| !matches!(r, Request::Send { cmd: RELAY_ARRANGE, .. })));
+    assert!(h2.sent.iter().all(|r| !matches!(r, Request::Send { cmd: ARRANGE_CMD, .. })));
     assert!(h2.take_log().iter().any(|l| l.contains("nobody has more than four")));
 }
 
@@ -1813,10 +1377,7 @@ fn cheren_with_settings(affixes_off: bool, pick_four_off: bool) -> (Host<'static
 fn with_everything_on_cheren_picks_four_and_his_herdier_has_affixes() {
     let (h, _, result, log) = cheren_with_settings(false, false);
     assert_eq!(result, RESULT_WON, "{log}");
-    assert!(
-        h.sent.iter().any(|r| matches!(r, Request::Send { cmd: RELAY_ARRANGE, .. })),
-        "Pick four arranged"
-    );
+    assert!(h.sent.iter().any(|r| matches!(r, Request::Send { cmd: ARRANGE_CMD, .. })), "Pick four arranged");
     assert!(log.contains("affixes: foe 507 rarity 3"), "{log}");
     assert!(!log.contains("new-game settings"), "{log}");
 }
@@ -1826,7 +1387,7 @@ fn the_new_game_settings_turn_pick_four_and_affixes_off() {
     let (h, game, result, log) = cheren_with_settings(true, true);
     assert_eq!(result, RESULT_WON, "{log}");
     // Pick four off: no arrange, no preview, the whole team (every foe Pokémon fought)
-    assert!(h.sent.iter().all(|r| !matches!(r, Request::Send { cmd: RELAY_ARRANGE, .. })), "{log}");
+    assert!(h.sent.iter().all(|r| !matches!(r, Request::Send { cmd: ARRANGE_CMD, .. })), "{log}");
     assert!(game.arranged.is_empty());
     assert!(h.team_preview().is_none());
     assert!(log.contains("new-game settings: Pick four off"), "{log}");
@@ -1849,7 +1410,7 @@ fn a_forced_pick_four_wins_over_the_setting() {
     game.pick_four_off = true;
     let (result, _) = game.run(&mut h);
     assert_eq!(result, RESULT_WON);
-    assert!(h.sent.iter().any(|r| matches!(r, Request::Send { cmd: RELAY_ARRANGE, .. })));
+    assert!(h.sent.iter().any(|r| matches!(r, Request::Send { cmd: ARRANGE_CMD, .. })));
 }
 
 #[test]
@@ -2109,9 +1670,9 @@ fn a_dungeon_patch_pokemon_battles_with_its_hand_set_and_keeps_it_when_caught() 
     assert_eq!(rec.nature, set.nature);
     assert_eq!(rec.evs, Some(set.evs));
     assert_eq!(rec.evs.unwrap()[0], 0, "no HP EVs");
-    // the catch: the relay takes the moves from the party data (MON_MOVES), the PP and item
+    // the catch: the relay takes the moves from the party data (END_MON_MOVES), the PP and item
     let caught = mons.iter().find(|m| m.id == 12).expect("the caught Pokémon's values");
-    assert_eq!(caught.flags, MON_HP | MON_PP | MON_ITEM | MON_MOVES, "{caught:?}");
+    assert_eq!(caught.flags, END_MON_HP | END_MON_PP | END_MON_ITEM | END_MON_MOVES, "{caught:?}");
     assert_eq!(caught.item, rec.item.unwrap(), "it still holds its item");
     assert_eq!(&caught.pp[..ids.len()], &rec.moves.iter().map(|m| m.1).collect::<Vec<_>>()[..], "no PP used");
     assert!(h.take_set_writes().is_empty(), "each set is written once");
@@ -2125,6 +1686,6 @@ fn a_dungeon_patch_pokemon_battles_with_its_hand_set_and_keeps_it_when_caught() 
         game.phenomenon = phenomenon;
         let (_, mons) = game.run(&mut h);
         assert!(h.take_set_writes().is_empty(), "zone {zone:?} bit 14 {phenomenon}");
-        assert_eq!(mons.iter().find(|m| m.id == 12).map(|m| m.flags), Some(MON_HP));
+        assert_eq!(mons.iter().find(|m| m.id == 12).map(|m| m.flags), Some(END_MON_HP));
     }
 }

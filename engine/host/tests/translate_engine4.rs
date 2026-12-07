@@ -1,6 +1,6 @@
 //! The translator in triple and multi battles (docs/BATTLE_ENGINE.md "Engine 4: battle types"),
 //! checked against the game's own server in the Floccesy Woods boss's triple (captured with
-//! `tools/engine/capture.py` on `tools/debug/triple_battle.py`'s state, 2026-11-29).
+//! `tools/engine/capture.py` on `triple_battle.py` (removed 2026-12-07)'s state, 2026-11-29).
 
 use std::sync::Arc;
 

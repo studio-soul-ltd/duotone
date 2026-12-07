@@ -27,9 +27,19 @@ $PY tools/release/check.py rom build/release/Duotone.nds
 $PY tools/make_patch.py
 unset DUOTONE_RELEASE
 bash emulator/build_melonds.sh --release
+# The GPL source of this build is the fork at the commit in emulator/melonds.pin (the players'
+# notices link to that commit): it must be on the fork's branch before anything ships
+# (DUOTONE_RELEASE_OFFLINE=1 = skip, with a warning).
+FORK_SRC="${DUOTONE_MELONDS_SRC:-third_party/melonDS}"
+if [ "${DUOTONE_RELEASE_OFFLINE:-}" = 1 ]; then
+    echo "WARNING: DUOTONE_RELEASE_OFFLINE=1: not checking that the melonDS pin is on the fork's branch" >&2
+elif ! "$PY" tools/melonds_pin.py on-origin; then
+    echo "STOP: the commit in emulator/melonds.pin is not on the melonDS fork's branch (or GitHub can't be reached). Push it, then run make release again." >&2
+    exit 1
+fi
 APP=build/release/Duotone.app
 rm -rf "$APP"
-cp -R "${DUOTONE_MELONDS_SRC:-third_party/melonDS}/build-release/melonDS.app" "$APP"
+cp -R "$FORK_SRC/build-release/melonDS.app" "$APP"
 bash tools/release/bundle.sh "$APP/Contents/Resources/duotone" build/release/Duotone.bps --engine-data --platform mac
 $PY tools/release/mac_bundle.py "$APP"   # last: it signs the whole app
 $PY tools/release/check.py app "$APP" --run

@@ -1,12 +1,12 @@
 Duotone: third-party notices
 
-- melonDS by Arisotura and the melonDS team, GPL-3.0 (https://github.com/melonDS-emu/melonDS). Duotone's emulator is melonDS 1.1 with emulator/melonds-overlay.patch applied.
+- melonDS by Arisotura and the melonDS team, GPL-3.0 (https://github.com/melonDS-emu/melonDS). Duotone's emulator is melonDS 1.1 with Duotone's changes: https://github.com/studio-soul-ltd/melonDS at the commit in emulator/melonds.pin.
 
 - battler battle engine by Jackson Nestelroad, MIT (https://github.com/jackson-nestelroad/battler); fetched by engine/setup.sh from our fork, not included here.
 
 - apicula by scurest, 0BSD (https://github.com/scurest/apicula); a trimmed copy in engine/vendor/apicula.
 
-- SSEQPlayer by Naram Qashat and kode54, WTFPL (https://github.com/kode54/SSEQPlayer); vendored by the melonDS patch in qt_sdl/sseq/.
+- SSEQPlayer by Naram Qashat and kode54, WTFPL (https://github.com/kode54/SSEQPlayer); vendored by the melonDS fork in qt_sdl/sseq/.
 
 - Qt (LGPL-3.0), SDL (zlib), libarchive (BSD-2-Clause), zstd (BSD-3-Clause), ENet (MIT), FAAD2 (GPL-2.0-or-later, desktop builds): linked by the emulator build, not included here.
 

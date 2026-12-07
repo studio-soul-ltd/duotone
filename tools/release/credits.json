@@ -14,7 +14,7 @@
     {
       "heading": "Made with",
       "items": [
-        {"name": "melonDS", "by": "Arisotura and the melonDS team", "licence": "GPL-3.0", "text": "Duotone's app is a modified melonDS. Its full source is public.", "link": "https://github.com/melonDS-emu/melonDS"},
+        {"name": "melonDS", "by": "Arisotura and the melonDS team", "licence": "GPL-3.0", "text": "Duotone's app is a modified melonDS: 1.1 + Duotone's changes (studio-soul-ltd/melonDS). Its full source is public.", "link": "https://github.com/melonDS-emu/melonDS"},
         {"name": "battler", "by": "Jackson Nestelroad", "licence": "MIT", "text": "The battle engine.", "link": "https://github.com/jackson-nestelroad/battler"},
         {"name": "Pixelbasel", "by": "GGBotNet", "licence": "SIL Open Font License 1.1", "text": "The pixel font.", "link": "https://ggbot.itch.io/pixelbasel-font"},
         {"name": "Qt", "by": "The Qt Company", "licence": "LGPL-3.0", "link": "https://www.qt.io/"},

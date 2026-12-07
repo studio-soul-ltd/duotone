@@ -30,12 +30,9 @@ fn texts() -> &'static TextNumbers {
     T.get_or_init(|| {
         let v: serde_json::Value = serde_json::from_str(BATTLE_TEXTS).expect("src/text/battle.json");
         let read = |part: &str| -> HashMap<String, u32> {
-            v[part]
-                .as_object()
-                .map(|m| {
-                    m.iter().filter_map(|(k, e)| Some((k.clone(), e["line"].as_u64()? as u32))).collect()
-                })
-                .unwrap_or_default()
+            v[part].as_object().map_or_default(|m| {
+                m.iter().filter_map(|(k, e)| Some((k.clone(), e["line"].as_u64()? as u32))).collect()
+            })
         };
         (read("set"), read("std"))
     })

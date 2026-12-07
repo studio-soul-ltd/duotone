@@ -25,13 +25,12 @@ fn repo() -> PathBuf {
 }
 
 fn env_path(key: &str, default: PathBuf) -> PathBuf {
-    std::env::var_os(key).map(PathBuf::from).unwrap_or(default)
+    std::env::var_os(key).map_or(default, PathBuf::from)
 }
 
 fn files(dir: &Path) -> BTreeSet<String> {
     std::fs::read_dir(dir)
-        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
-        .unwrap_or_default()
+        .map_or_default(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
 }
 
 fn same_pixels(dir: &str, ours: &Path, theirs: &Path) -> usize {
@@ -89,13 +88,12 @@ fn layout_free(mut g: Value) -> Value {
 fn same_gltf(name: &str, ours: &Path, theirs: &Path) {
     let read = |dir: &Path| -> (Value, Vec<u8>) {
         let g: Value = serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap();
-        let bin =
-            g["buffers"][0]["uri"].as_str().map(|u| std::fs::read(dir.join(u)).unwrap()).unwrap_or_default();
+        let bin = g["buffers"][0]["uri"].as_str().map_or_default(|u| std::fs::read(dir.join(u)).unwrap());
         (g, bin)
     };
     let ((g1, b1), (g2, b2)) = (read(ours), read(theirs));
     assert_eq!(b1.len(), b2.len(), "{name}: .bin sizes differ");
-    let count = g1["accessors"].as_array().map_or(0, |a| a.len());
+    let count = g1["accessors"].as_array().map_or(0, std::vec::Vec::len);
     for i in 0..count {
         assert!(accessor(&g1, &b1, i) == accessor(&g2, &b2, i), "{name}: accessor {i} differs");
     }

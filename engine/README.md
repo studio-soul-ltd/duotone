@@ -29,8 +29,10 @@ three speed fixes (a turn ~14.4 → ~8.9 ms in our bench). Rules are unchanged.
 | `core/src/party.rs` | One game Pokémon as plain numbers (`PartyMon`), into battler (`to_battler`) and back out after the battle (`Battle::party_after` → `MonAfter`, `apply_to`) | `src/party.rs`, then `tests/parties.rs` |
 | `core/src/record.rs` + `host/src/recorder.rs` | **Battle logs and replays** (Engine 11): every battle's record (setup with its seed, every choice, the log), the recorder that keeps the last few for debug reports, `Engine::replay` (and `examples/replay.rs`, `make replay R=<report>`) | `core/src/record.rs`, then `tests/replay.rs`, `host/src/recorder.rs`, `host/src/host/record.rs` |
 | `core/src/ai/` | **The Foe AI** (Engine 6): each foe's AI level (Wild random, Route rules of thumb, Gym one turn ahead on fair copies of the battle, Leader Gym + switching); `view.rs` makes the fair copy (the other side's unseen moves / item / ability / EVs guessed, new dice), `seen.rs` reads what the log showed | `src/ai/mod.rs`, then `src/ai/view.rs`, `tests/ai.rs` |
-| `host/` | The host: one game battle run on the engine through the game's relay module (mailbox `IRONENGN`). The server command codec (`scq.rs`), **the translator** (`translate.rs`: the engine's log lines → the game's server commands; the authoritative one, ported from tools/engine/translate.py), the game's party Pokémon bytes (`gamemon.rs`), the mailbox (`mailbox.rs`), the rewards (`rewards.rs`: EXP with the level cap and its bank, EVs, the Amulet Coin: Engine 3) and the state machine (`host.rs`: `Host::step`, a snapshot in, a request out) | `src/lib.rs`, then `src/scq.rs`, `src/gamemon.rs`, `src/translate.rs`, `src/rewards.rs`, `src/host.rs`; tests `tests/translate.rs`, `tests/translate_round3.rs`, `tests/host.rs` |
-| `capi/` | The C API melonDS calls (`libduo_engine_c.a`, declared in `include/duo_engine.h`): battles as JSON text across the border, and the host (`duo_host_*`: mailbox bytes in, a request struct out) | `src/lib.rs` (after coop/client/src/ffi.rs), then `tests/capi.rs` |
+| `host/` | The host: one game battle run on the engine through the game's relay module (mailbox `IRONENGN`). The server command codec (`scq.rs`), **the translator** (`translate.rs`: the engine's log lines → the game's server commands; the authoritative one, ported from tools/engine/translate.py), the mailbox (`mailbox.rs`: its constants made from the Mailbox description `src/mailboxes/IRONENGN.json`, taken in with `include!`), the rewards (`rewards.rs`: EXP with the level cap and its bank, EVs, the Amulet Coin: Engine 3) and the state machine (`host.rs`: `Host::step`, a snapshot in, a request out) | `src/lib.rs`, then `src/scq.rs`, `src/translate.rs`, `src/rewards.rs`, `src/host.rs`; tests `tests/translate.rs`, `tests/translate_round3.rs`, `tests/host.rs` |
+| `host/src/link.rs`, `host/src/link/` | **The Battle link** (Refactor 5, docs/BATTLE_ENGINE.md "The Battle link"): everything the app does for a battle, as one type, `Link`, one per running game. The app reads and writes Game memory, passes co-op messages and calls `Link::frame` once a frame with the time; the link finds the mailbox, answers the game's question, runs the battle as Host or Guest (the app never knows which), writes each request back and keeps the rules that were the app glue's (refusals, give-ups, the late Guest, the team preview screen) | `src/link.rs` (`Link::frame` first), `link/battle.rs`, `link/state.rs`, `link/game.rs`; tests `tests/link.rs`, `tests/link_together.rs`, and the Pretend game they play against, `tests/pretend/ds.rs` |
+| `reader/` | **The game data reader** (Refactor 3, docs/GAME_DATA_READER.md): finds the game's Pokémon in its memory and decodes them for the engine's host and every screen of the app. Given only "read the game's memory" (`memory.rs`: the `GameMemory` trait; adapters `Ram`, a slice of main RAM, and `RamDump`, a saved dump), the record (`mon.rs`: `PartyBytes`, moved here from the host's gamemon.rs, and `Mon`, everything a screen shows), the battle's `BattleMon` (`battle.rs`), where Pokémon are (`save.rs`: a party, the save in RAM, boxes, badges; `heap.rs`: the game's heap blocks by name), box levels and stats (`growth.rs`), changes to a record's bytes the caller holds and writes back (`edit.rs`: EVs, level, the summary's move swap and markings; the memory side stays read-only), battle_data.tsv (`tables.rs`) and the store every screen shares, hot-reloaded when the file or the icon folders change (`store.rs`) | `src/lib.rs`, then `src/memory.rs`, `src/mon.rs`, `src/save.rs`, `src/tables.rs`, `src/store.rs`; tests `tests/reading.rs` (also real memory dumps, when `build/reader-dumps/` has them) |
+| `capi/` | The C API melonDS calls (`libduo_engine_c.a`, declared in `include/duo_engine.h`): battles as JSON text across the border, the Battle link (`duo_link_*`, `src/link.rs`: Game memory through two functions, one call a frame), and the game data reader (`duo_reader_*`: Pokémon through a read function; `duo_record_*`: record edits; `duo_data_*`: battle_data.tsv's names and numbers; `src/reader.rs`) | `src/lib.rs` (after coop/client/src/ffi.rs), then `src/reader.rs`, `tests/capi.rs`, `tests/reader.rs`, `tests/link.rs` |
 | `ondevice/` | The app's ROM-made files (battle_data.tsv, icons, the save screen's Kyurem + cry) made on the player's device from their own ROM, the same as the Mac's tools make them; C API `duo_ondevice_*` in `capi/src/ondevice.rs` (docs/ON_DEVICE_FILES.md) | `src/lib.rs`, then `nds.rs`, `text.rs`, `battle_data.rs`, `icons.rs`, `kyurem.rs`, `check.rs`, `tests/mac_identity.rs` |
 | `vendor/apicula/` | apicula (0BSD), trimmed to a library: Nitro models to glTF in memory (for `ondevice`); not held to our style | `src/lib.rs` (what changed from upstream) |
 
@@ -47,7 +49,7 @@ make engine-test      # the quick loop (~4 s rebuild after a one-line edit, ~10 
 make engine-test-full # everything as the game builds it (--release), incl. the slow Gym AI check
                       # (~80 s): run it before committing engine / AI changes (~2.5 min in all)
 make engine-bench     # times 200 random double battles
-make engine-play      # builds examples/play.rs: a battle from another program, JSON lines in and out
+cargo run --release --example play   # a battle from another program, JSON lines in and out
 ```
 
 battler needs a **nightly** Rust compiler (one of its own small crates, zone-alloc, uses
@@ -114,20 +116,18 @@ form, move, ability or item (`src/items.json`):
 control port has `engine_selftest`: it runs a Mega Charizard X battle on the engine and reports
 the load time, battle time, turns and whether the Mega Evolution happened.
 
-A game battle on the engine (what the emulator's C++ does every frame; docs/BATTLE_ENGINE.md
-"Engine 2: the host (Rust)"):
+A game battle on the engine through the Battle link (Refactor 5: what the emulator's C++ does
+every frame; docs/BATTLE_ENGINE.md "The Battle link"):
 
 ```c
-DuoHost* h = duo_host_new(engine, type, rule, client_mask, 0, 1);   // at the mailbox's Ask; NULL = not hosted
-duo_host_set_take_items(h, 1);                                     // this glue writes kind 4
-if (duo_host_wants_mons(h)) duo_host_add_mon(h, client, battle_mon, 0x224, party, 220);   // each Pokémon
-DuoHostRequest r;
-switch (duo_host_step(h, mailbox, 0x1EC, &r)) {   // the mailbox copied from RAM
-case 1: /* r.data[r.size] → dataAddr; request 1, cmd, size, sendMask; hostSeq = waitSeq last */ break;
-case 2: /* result, endFlags, caughtPos, monCount, mons; request 2; hostSeq = waitSeq */ break;
-case 3: case -1: /* attach = 2 */ break;
-case 4: /* take an item: request 3, cmd = r.cmd (item), size = r.size (count), sendMask 0; hostSeq = waitSeq last */ break;
-}
+DuoLink* link = duo_link_new(&settings);                  // once per game; the switches, given once
+DuoGameMemory mem = {nds, ReadRam, WriteRam};             // the app's two jobs with Game memory
+DuoLinkFrame in = {now_ms, frame_number, mode, engine /* NULL while it loads */, loading};
+duo_link_frame(link, &mem, &in);                          // everything happens in here
+char* log = duo_link_take_log(link);                      // "[engine f=…] …" lines, or NULL
+if (log) { fprintf(stderr, "%s\n", log); duo_string_free(log); }
+// co-op messages: duo_link_receive(link, body); duo_link_next_outgoing(link, &battle, buf, cap)
+// screens: duo_link_state(link, &mem, &state); duo_link_panel(link); duo_link_team_preview(link, &p)
 ```
 
 ## What we measured (Engine 1, 2026-11-29)

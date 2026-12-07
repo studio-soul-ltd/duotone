@@ -166,7 +166,7 @@ pub fn items(rom: &Rom, dir: &Path) -> Result<usize, Error> {
     if item == VANILLA_ITEMS && files.len() > VANILLA_ICONS {
         let ours: Value =
             serde_json::from_str(ITEMS_JSON).map_err(|e| Error::new(format!("src/items.json: {e}")))?;
-        let n = ours["items"].as_array().map_or(0, |a| a.len());
+        let n = ours["items"].as_array().map_or(0, std::vec::Vec::len);
         for k in 0..n {
             let (g, p) = (VANILLA_ICONS + 2 * k, VANILLA_ICONS + 2 * k + 1);
             if let Some(icon) = item_icon(&files, g, p) {

@@ -10,7 +10,7 @@
 //! same list docs/BATTLE_ENGINE.md prints (id:format), checked against the running game when it
 //! was captured. The Python codec reads it from the game each time; the host can't read RAM, so
 //! it carries the table, and the emulator can compare it with the game's own 0x60 bytes once
-//! per battle ([`check_table`], `duo_host_check_formats` in the C API). A different table (a
+//! per battle ([`check_table`], by the Battle link at each Ask). A different table (a
 //! changed ROM) is a reason not to attach the engine.
 
 use anyhow::{Result, bail};

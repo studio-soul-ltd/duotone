@@ -1,0 +1,28 @@
+[package]
+name = "duo-reader"
+description = "The game data reader: finds the game's Pokémon and battle data in its memory and decodes them, and reads battle_data.tsv (shared by the engine and the app)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# core's plain-number Pokémon (PartyMon) and the affix table (src/affixes.json, compiled in)
+duo-engine = { path = "../core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+
+# tests only: the shared fixture and the dumps' facts are JSON
+[dev-dependencies]
+serde_json = "1"
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
+# every engine crate: see the workspace's Cargo.toml for why it isn't shared)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

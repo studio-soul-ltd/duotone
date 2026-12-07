@@ -159,7 +159,7 @@ pub fn make(rom: &Rom) -> Result<String, Error> {
         out.push(format!("Y\t{i}\t{} {}", rec[6], rec[7]));
     }
     for (a, row) in type_chart()?.iter().enumerate() {
-        let row: Vec<String> = row.iter().map(|v| v.to_string()).collect();
+        let row: Vec<String> = row.iter().map(std::string::ToString::to_string).collect();
         out.push(format!("C\t{a}\t{}", row.join(" ")));
     }
     item_lines(rom, &game, &mut out)?;
@@ -190,8 +190,9 @@ fn move_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Error
             2 => "special".to_string(),
             n => n.to_string(),
         };
-        let target = TARGETS.get(m[20] as usize).map(|t| t.to_string()).unwrap_or_else(|| m[20].to_string());
-        let desc = descs.get(i).map(|d| squash(&d.replace('\t', " "))).unwrap_or_default();
+        let target =
+            TARGETS.get(m[20] as usize).map_or_else(|| m[20].to_string(), std::string::ToString::to_string);
+        let desc = descs.get(i).map_or_default(|d| squash(&d.replace('\t', " ")));
         out.push(format!(
             "M\t{i}\t{}\t{}\t{category}\t{}\t{target}\t{}\t{}\t{}\t{desc}",
             name(&names, i).replace('\t', " "),
@@ -213,9 +214,9 @@ fn mega_lines(game: &Game, out: &mut Vec<String>) -> Result<(), Error> {
     let find = |s: &str| game.species.iter().rposition(|n| n.to_lowercase() == s);
     for (k, e) in data["items"].as_array().into_iter().flatten().enumerate() {
         let Some(m) = e.get("mega").filter(|m| truthy(Some(m))) else { continue };
-        let species = m.get("species").map(py).unwrap_or_default().to_lowercase();
+        let species = m.get("species").map_or_default(py).to_lowercase();
         if let Some(sp) = find(&species) {
-            let form = m.get("form").map(py).unwrap_or_else(|| "1".into());
+            let form = m.get("form").map_or_else(|| "1".into(), py);
             out.push(format!("G\t{}\t{sp}\t{form}", first + k as i64));
         }
     }
@@ -227,7 +228,7 @@ fn item_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Error
     let descs = text::lines(game.system.get(ITEM_DESCRIPTIONS));
     let data = rom.narc("a/0/2/4")?;
     for (i, n) in game.items.iter().enumerate() {
-        let d = descs.get(i).map(|d| squash(&d.replace('\t', " "))).unwrap_or_default();
+        let d = descs.get(i).map_or_default(|d| squash(&d.replace('\t', " ")));
         let rec = data.get(i);
         let price = if rec.len() >= 2 { le16(rec, 0) as u32 * 10 } else { 0 };
         let pockets = if rec.len() >= 10 { le16(rec, 8) >> 11 } else { 0 };
@@ -264,7 +265,7 @@ fn route_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Erro
     for (zone, h) in headers.iter().enumerate() {
         let trainers = zone_trainers(events.get(le16(h, 22) as usize), trainer_count);
         if !trainers.is_empty() {
-            let ids: Vec<String> = trainers.iter().map(|t| t.to_string()).collect();
+            let ids: Vec<String> = trainers.iter().map(std::string::ToString::to_string).collect();
             out.push(format!("R\t{zone}\t{}", ids.join(",")));
         }
     }
@@ -358,13 +359,13 @@ fn summary_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Er
             continue;
         }
         let clean = |v: Option<&Value>, default: &str| {
-            squash(&v.map(py).unwrap_or_else(|| default.into()).replace('\t', " "))
+            squash(&v.map_or_else(|| default.into(), py).replace('\t', " "))
         };
         out.push(format!(
             "A\t{}\t{}\t{}\t{}\t{}",
             py(&a["id"]),
             py(&a["kind"]),
-            a.get("weight").map(py).unwrap_or_else(|| "common".into()),
+            a.get("weight").map_or_else(|| "common".into(), py),
             clean(a.get("name"), ""),
             clean(a.get("text"), "")
         ));

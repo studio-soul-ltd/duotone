@@ -209,10 +209,10 @@ def main(argv: list[str]) -> int:
         return 2
     if ART.exists():
         art = read_png(ART)
-        draw = lambda s: render_art(s, art)  # noqa: E731
+        draw = lambda s: render_art(s, art)
     elif ROM.exists() and dev:
         icon = banner_icon()
-        draw = lambda s: render(s, icon)  # noqa: E731
+        draw = lambda s: render(s, icon)
     else:
         print(
             f"error: {ART} not found"

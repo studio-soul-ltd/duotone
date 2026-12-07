@@ -6,6 +6,8 @@
 #
 #   core/   our wrapper round `battler` (the Rust battle engine we build on): load the battle
 #           data, start a battle, send choices, read what happened
+#   reader/ the game data reader: finds and decodes the game's Pokémon and battle data in its
+#           memory (shared by the host and the app's screens) and reads battle_data.tsv
 #   host/   the host: one game battle run on the engine through the game's relay module
 #           (server command codec, translator, the game's party data, the state machine)
 #   capi/   the C API melonDS (C++) calls: libduo_engine_c.a + include/duo_engine.h
@@ -19,7 +21,7 @@
 # Build and test:  cargo test         (from this folder; needs `make engine-setup` first)
 
 [workspace]
-members = ["core", "host", "capi", "ondevice", "vendor/apicula"]
+members = ["core", "reader", "host", "capi", "ondevice", "vendor/apicula"]
 resolver = "2"
 
 [workspace.package]
@@ -34,3 +36,7 @@ license = "GPL-3.0-or-later"
 inherits = "release"
 incremental = true
 codegen-units = 256
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"): set in each member's
+# own [lints.clippy], not here. A [workspace.lints] table makes cargo warn about battler's crates
+# (third_party, its own repository), which don't inherit it.

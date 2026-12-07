@@ -21,7 +21,7 @@
       "platforms": ["mac", "windows", "android"],
       "how": "static",
       "files": {"mac": ["melonDS"], "windows": ["Duotone.exe"], "android": ["libmelonDS_arm64-v8a.so"]},
-      "version": {"all": "1.1 + Duotone's changes"},
+      "version": {"all": "1.1 + Duotone's changes (studio-soul-ltd/melonDS)"},
       "texts": ["GPL-3.0"],
       "notice": "Copyright 2016-2025 melonDS team (Arisotura and contributors). Duotone's app is a modified melonDS. melonDS is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version."
     },

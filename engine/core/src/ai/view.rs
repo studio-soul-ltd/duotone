@@ -331,7 +331,7 @@ fn move_info(core: &CoreBattle, id: &Id, pp: u8, disabled: bool) -> Option<MoveI
     let hit = d.hit_effect.as_ref();
     let user = d.user_effect.as_ref();
     let boost_sum = |b: Option<&BoostTable>| {
-        b.map(|b| (b.atk + b.def + b.spa + b.spd + b.spe + b.acc + b.eva) as i32).unwrap_or(0)
+        b.map_or(0, |b| (b.atk + b.def + b.spa + b.spd + b.spe + b.acc + b.eva) as i32)
     };
     let on_user = matches!(d.target, MoveTarget::User | MoveTarget::AllySide | MoveTarget::AllyTeam);
     let (self_boost, target_boost) = if on_user {
@@ -339,7 +339,7 @@ fn move_info(core: &CoreBattle, id: &Id, pp: u8, disabled: bool) -> Option<MoveI
     } else {
         (boost_sum(user.and_then(|h| h.boosts.as_ref())), boost_sum(hit.and_then(|h| h.boosts.as_ref())))
     };
-    let heal = if on_user { hit.and_then(|h| h.heal_percent).map(frac).unwrap_or(0.0) } else { 0.0 };
+    let heal = if on_user { hit.and_then(|h| h.heal_percent).map_or(0.0, frac) } else { 0.0 };
     let field = hit.and_then(|h| {
         h.weather.clone().or(h.pseudo_weather.clone()).or(h.side_condition.clone()).or(h.terrain.clone())
     });
@@ -365,7 +365,7 @@ fn move_info(core: &CoreBattle, id: &Id, pp: u8, disabled: bool) -> Option<MoveI
         heal,
         field: field.map(|f| super::seen::to_id(&f)),
         fixed_damage: d.damage,
-        drain: d.drain_percent.map(frac).unwrap_or(0.0),
+        drain: d.drain_percent.map_or(0.0, frac),
     })
 }
 
@@ -386,7 +386,7 @@ pub fn read_state(copy: &mut Battle, me: &str, other: &str, seen: &Seen) -> Resu
     for (side, handle) in plan {
         let mut mc = ctx.mon_context(handle)?;
         let types = mon_states::effective_types(&mut mc);
-        let ability = mon_states::effective_ability(&mut mc).map(|a| a.id.to_string()).unwrap_or_default();
+        let ability = mon_states::effective_ability(&mut mc).map_or_default(|a| a.id.to_string());
         let item = mon_states::effective_item(&mut mc).map(|i| i.to_string());
         let mon = mc.mon();
         let name = mon.name.clone();
@@ -407,7 +407,7 @@ pub fn read_state(copy: &mut Battle, me: &str, other: &str, seen: &Seen) -> Resu
             active: if mon.active { mon.active_position } else { None },
             hp: mon.hp,
             max_hp: mon.max_hp,
-            status: mon.status.as_ref().map(|s| s.to_string()),
+            status: mon.status.as_ref().map(std::string::ToString::to_string),
             types,
             stats: mon.volatile_state.stats.clone(),
             boosts: mon.volatile_state.boosts.clone(),
@@ -417,7 +417,7 @@ pub fn read_state(copy: &mut Battle, me: &str, other: &str, seen: &Seen) -> Resu
             moves,
             seen: seen_it,
             active_turns: mon.active_turns,
-            volatiles: mon.volatile_state.volatiles.keys().map(|k| k.to_string()).collect(),
+            volatiles: mon.volatile_state.volatiles.keys().map(std::string::ToString::to_string).collect(),
         });
     }
     let core = ctx.battle();
@@ -425,13 +425,14 @@ pub fn read_state(copy: &mut Battle, me: &str, other: &str, seen: &Seen) -> Resu
     for (s, id) in ids.iter().enumerate() {
         let p = core.player_index_by_id(id)?;
         let side = core.player(p)?.side;
-        side_conditions[s] = core.side(side)?.conditions.keys().map(|k| k.to_string()).collect();
+        side_conditions[s] =
+            core.side(side)?.conditions.keys().map(std::string::ToString::to_string).collect();
     }
     Ok(State {
         mons,
-        weather: core.field.weather.as_ref().map(|w| w.to_string()),
-        terrain: core.field.terrain.as_ref().map(|w| w.to_string()),
-        pseudo_weather: core.field.pseudo_weathers.keys().map(|k| k.to_string()).collect(),
+        weather: core.field.weather.as_ref().map(std::string::ToString::to_string),
+        terrain: core.field.terrain.as_ref().map(std::string::ToString::to_string),
+        pseudo_weather: core.field.pseudo_weathers.keys().map(std::string::ToString::to_string).collect(),
         side_conditions,
         turn: core.turn(),
         places: match core.format.battle_type {

@@ -37,7 +37,7 @@ pub struct Seen {
 
 /// battler's id for a name: lower case, letters and digits only ("Sitrus Berry" → "sitrusberry").
 pub fn to_id(name: &str) -> String {
-    name.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// A log line's fields: `kind|key:value|flag|…` → ("kind", [(key, value)]).
@@ -166,7 +166,7 @@ mod tests {
             "ability|mon:Tepig,me,1|ability:Blaze",
         ]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
         seen.observe(&lines);
         let tepig = seen.get("me", "Tepig");
@@ -186,7 +186,7 @@ mod tests {
             "heal|mon:Patrat,foe,2|from:condition:Affix cresselia|health:10/20",
         ]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
         seen.observe(&lines);
         assert_eq!(seen.get("foe", "Lillipup").affixes, HashSet::from(["dialga".to_owned()]));

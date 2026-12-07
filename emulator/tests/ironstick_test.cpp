@@ -1,4 +1,4 @@
-// Unit tests of the analog stick / grid movement logic (IronStick.h, in the melonDS patch;
+// Unit tests of the analog stick / grid movement logic (IronStick.h, in the melonDS fork;
 // docs/CONTROLLER.md). Built and run by tests/test_ironstick.py:
 //   c++ -std=c++17 -I third_party/melonDS/src/frontend/qt_sdl emulator/tests/ironstick_test.cpp
 #include "IronStick.h"

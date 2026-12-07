@@ -134,7 +134,7 @@ impl WildSet {
 
     /// Is this the set for a species of this name (battler's spelling rules)?
     pub fn is_for(&self, name: &str) -> bool {
-        let id = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+        let id = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
         id(&self.species) == id(name)
     }
 }

@@ -1,0 +1,9 @@
+# Which melonDS Duotone builds on (read by emulator/setup_melonds.sh and tools/melonds_pin.py).
+# Plain KEY=value lines; comments only on their own lines.
+URL=https://github.com/studio-soul-ltd/melonDS.git
+UPSTREAM=https://github.com/melonDS-emu/melonDS.git
+BRANCH=duotone
+# upstream melonDS 1.1
+BASE=b86390e4428bf38ce4c1ce0e9ca446d6d25955e8
+# the commit of our fork that Duotone builds
+REV=e7c9e1c32a86c3da37ae31960e64d052181e7198

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build our melonDS (emulator/melonds-overlay.patch, same source as the PC build) for Android
+# Build our melonDS fork (emulator/melonds.pin, same source as the PC build) for Android
 # arm64 with Qt for Android and sign it (the debug key; the player's APK: the release keystore,
 # below): build/Duotone.apk.
 #
@@ -91,29 +91,14 @@ dep archive https://github.com/libarchive/libarchive/releases/download/v3.7.7/li
     -DENABLE_LIBGCC=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF
 dep enet https://github.com/lsalzman/enet/archive/refs/tags/v1.3.18.tar.gz
 
-# 3. melonDS source with our patch (the same as make emulator)
-SRC=${DUOTONE_MELONDS_SRC:-$TP/melonDS}   # (an agent's own tree: build_melonds.sh)
-if [ ! -e "$SRC/.git" ]; then   # (-e: a git worktree has a .git file)
-    git clone --depth 1 --branch 1.1 https://github.com/melonDS-emu/melonDS.git "$SRC"
-    git -C "$SRC" apply "$ROOT/emulator/melonds-overlay.patch"
-fi
-# The tree must carry the committed patch in full: this script builds what's there and never resets
-# it (make emulator does). 2026-12-03 a stale tree shipped a phone app without three features.
-# The reverse check passes only when every hunk of the patch is applied as committed.
-if ! git -C "$SRC" apply --reverse --check "$ROOT/emulator/melonds-overlay.patch" 2>/dev/null; then
-    if [ "${DUOTONE_ANDROID_STALE_OK:-0}" = 1 ]; then
-        echo "warning: third_party/melonDS doesn't match emulator/melonds-overlay.patch (building anyway)" >&2
-    else
-        echo "error: third_party/melonDS doesn't match emulator/melonds-overlay.patch." >&2
-        echo "       Run 'make emulator' first (it resets the tree and applies the patch)," >&2
-        echo "       or DUOTONE_ANDROID_STALE_OK=1 to build the tree as it is." >&2
-        exit 1
-    fi
-fi
+# 3. melonDS source: our fork at the pinned commit (the same as make emulator). Built as it is, never
+# reset; --release needs the tree clean at the pin (emulator/setup_melonds.sh --release).
+SRC=${DUOTONE_MELONDS_SRC:-$TP/melonDS}   # (an agent's own clone: build_melonds.sh)
+DUOTONE_MELONDS_SRC="$SRC" bash "$ROOT/emulator/setup_melonds.sh" $([ $RELEASE = 1 ] && echo --release)
 
 # 4. Build the APK
 # the launcher icon: our emblem (art/logo/app_icon.png; tools/app_icon.py; never committed: kept
-# out of the patch by the clone's git exclude). The ROM's icon is a developer's fallback only.
+# untracked by the clone's git exclude). The ROM's icon is a developer's fallback only.
 RES=$SRC/src/frontend/qt_sdl/android/package/res
 EXCLUDE=$(git -C "$SRC" rev-parse --path-format=absolute --git-path info/exclude)   # (a git worktree: .git is a file)
 grep -qx 'src/frontend/qt_sdl/android/package/res/mipmap-\*/' "$EXCLUDE" 2>/dev/null \
@@ -125,7 +110,7 @@ else
 fi
 # Duotone from the player's own game (FirstStart.cpp, IronPatch.cpp): the APK carries the patch and
 # our own files in assets/duotone/ (tools/release/bundle.sh: laid out like the data folder), never a
-# ROM-made file. Kept out of the patch by the clone's git exclude, like the icon.
+# ROM-made file. Kept untracked by the clone's git exclude, like the icon.
 BUNDLE=$SRC/src/frontend/qt_sdl/android/package/assets/duotone
 grep -qx 'src/frontend/qt_sdl/android/package/assets/' "$EXCLUDE" 2>/dev/null \
     || echo 'src/frontend/qt_sdl/android/package/assets/' >> "$EXCLUDE"
@@ -152,7 +137,8 @@ if [ -x "$RUSTUP" ] && "$RUSTUP" target list --toolchain stable --installed 2>/d
 else
     echo "note: no rustup with the aarch64-linux-android target: the app is built without co-op" >&2
 fi
-# the battle engine (engine/, docs/BATTLE_ENGINE.md): built with the nightly engine/rust-toolchain.toml
+# the engine library (engine/, docs/BATTLE_ENGINE.md: the battle engine and the game data reader;
+# the app needs it): built with the nightly engine/rust-toolchain.toml
 # pins (make engine-setup installs it, with the Android target). Its library carries the co-op
 # client too (only one Rust library can be linked), so with it melonDS links that one alone.
 ENGINE_ARGS=()
@@ -179,8 +165,8 @@ if [ -x "$RUSTUP" ] && [ -d "$ROOT/third_party/battler/battler" ]; then
     (cd "$EDATA" && find . -type f ! -name VERSION | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16) > "$EDATA/VERSION"
     echo "bundled: the battle engine's data ($(du -sh "$EDATA" | cut -f1), version $(cat "$EDATA/VERSION"))"
 else
-    rm -rf "$SRC/src/frontend/qt_sdl/android/package/assets/engine-data"
-    echo "note: rustup or third_party/battler missing: the app is built without the battle engine (make engine-setup)" >&2
+    echo "error: the app needs the engine library: rustup or third_party/battler missing (make engine-setup)" >&2
+    exit 1
 fi
 B=$SRC/build-android
 [ $RELEASE = 1 ] && B=$SRC/build-android-release
@@ -188,7 +174,7 @@ VERSION=${DUOTONE_VERSION:-0.1.0}
 IFS=. read -r VMAJ VMIN VPAT <<< "$VERSION"
 case "$VMAJ.$VMIN.$VPAT" in *[!0-9.]*|.*|*..*|*.) echo "error: DUOTONE_VERSION must be X.Y.Z (got $VERSION)" >&2; exit 1 ;; esac
 VCODE=$((10#$VMAJ * 10000 + 10#$VMIN * 100 + 10#$VPAT))
-cmake -S "$SRC" -B "$B" -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_VERSION_CODE="$VCODE" "${COOP_ARGS[@]}" "${ENGINE_ARGS[@]}" -DIRON_RELEASE=$([ $RELEASE = 1 ] && echo ON || echo OFF) -G Ninja -DCMAKE_MAKE_PROGRAM=$CM/ninja \
+cmake -S "$SRC" -B "$B" -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_VERSION_CODE="$VCODE" -DIRON_MAILBOX_DIR="$ROOT/src/mailboxes" "${COOP_ARGS[@]}" "${ENGINE_ARGS[@]}" -DIRON_RELEASE=$([ $RELEASE = 1 ] && echo ON || echo OFF) -G Ninja -DCMAKE_MAKE_PROGRAM=$CM/ninja \
     -DCMAKE_TOOLCHAIN_FILE=$QT/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake \
     -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QT/macos -DANDROID_SDK_ROOT=$SDK -DANDROID_NDK_ROOT=$NDK \
     -DANDROID_DEPS=$DEPS/arm64 -DENABLE_GDBSTUB=OFF -DENABLE_JIT=ON -DENABLE_LTO_RELEASE=OFF -Wno-dev >/dev/null

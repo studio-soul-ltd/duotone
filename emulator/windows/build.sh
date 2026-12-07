@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Builds our melonDS (melonDS 1.1 + emulator/melonds-overlay.patch) for Windows x64, from Git Bash.
+# Builds our melonDS fork (emulator/melonds.pin) for Windows x64, from Git Bash.
 # Run through emulator/build_melonds.sh (make emulator); emulator/windows/setup.sh installs the
 # tools first. Result: third_party/melonDS/build/melonDS.exe with every DLL it needs beside it
 # (Qt and its plugins, SDL2, MinGW's runtime ...), so it starts from anywhere.
-#   DUOTONE_KEEP_SRC=1   build third_party/melonDS as it is (no reset + patch: for working on the
-#                        patch on Windows; then make the patch with git diff there)
 #   DUOTONE_MELONDS_SRC=DIR  the melonDS clone to use (default third_party/melonDS; an agent's
 #                        checkout, whose third_party is the lead's, builds its own elsewhere)
 #   --release            the player build (docs/RELEASE.md "The Windows app"): $SRC/build-release with
@@ -19,7 +17,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
-TAG=1.1
 SRC=${DUOTONE_MELONDS_SRC:-third_party/melonDS}
 RELEASE=0
 for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
@@ -37,21 +34,18 @@ done
 # rustup's cargo after them
 export PATH="$UCRT/bin:$HOME/.cargo/bin:$PATH"
 
-if [ ! -e "$SRC/.git" ]; then   # (-e: a git worktree has a .git file)
-  git clone --depth 1 --branch "$TAG" https://github.com/melonDS-emu/melonDS.git "$SRC"
-  DUOTONE_KEEP_SRC=0
-fi
-if [ "${DUOTONE_KEEP_SRC:-0}" != 1 ]; then
-  # start from clean upstream source (our scratch clone; the build/ folder is kept)
-  git -C "$SRC" reset -q --hard
-  git -C "$SRC" clean -fdq -- src
-  git -C "$SRC" apply "$ROOT/emulator/melonds-overlay.patch"
-fi
+# our fork at the pinned commit (clones / migrates if needed; never resets). --release: the tree must
+# be clean at the pin; this check runs BEFORE the icon files below are written into it.
+DUOTONE_MELONDS_SRC="$SRC" bash emulator/setup_melonds.sh $([ $RELEASE = 1 ] && echo --release)
 if [ $RELEASE = 1 ]; then
   # the player exe's icon and properties: our emblem (tools/app_icon.py; never the game's icon) for
   # the exe (res/melon.ico, the .rc's ICON 100) and the window (":/melon-icon" = res/icon/
   # melon_256x256.png, main.cpp setWindowIcon); the .rc's version strings say Duotone (melonDS is
-  # credited in them and in About). These files are restored by the reset above on every build.
+  # credited in them and in About). They are tracked upstream files rewritten in place: restored
+  # with git checkout before writing and again when the script ends, so the tree is clean after.
+  RESTORE=(res/melon.ico res/icon/melon_256x256.png res/melon.rc.in res/xp.manifest.in)
+  git -C "$SRC" checkout -- "${RESTORE[@]}"
+  trap 'git -C "$SRC" checkout -- "${RESTORE[@]}"' EXIT
   "$PY" tools/app_icon.py ico "$SRC/res/melon.ico"
   "$PY" tools/app_icon.py png 256 "$SRC/res/icon/melon_256x256.png"
   RCV=$(echo "$VERSION" | sed 's/[^0-9.]//g; s/\./,/g')
@@ -94,8 +88,8 @@ MANIFEST
 fi
 
 has_target() { rustup target list --toolchain "$1" --installed 2>/dev/null | grep -qx "$RUST_TARGET"; }
-# the battle engine (engine/, docs/BATTLE_ENGINE.md; it carries the co-op client too: only one
-# Rust library can be linked), else co-op alone (coop/), else neither
+# the engine library (engine/, docs/BATTLE_ENGINE.md: the battle engine and the game data reader;
+# it carries the co-op client too: only one Rust library can be linked). The app needs it.
 RUST_ARGS=()
 NIGHTLY=$(sed -n 's/^channel = "\(.*\)"/\1/p' engine/rust-toolchain.toml)
 if command -v rustup >/dev/null 2>&1 && has_target "$NIGHTLY" && [ -d third_party/battler/battler ] && [ $RELEASE = 1 ]; then
@@ -121,15 +115,11 @@ if command -v rustup >/dev/null 2>&1 && has_target "$NIGHTLY" && [ -d third_part
 elif command -v rustup >/dev/null 2>&1 && has_target "$NIGHTLY" && [ -d third_party/battler/battler ]; then
   (cd engine && cargo build --release --target "$RUST_TARGET" -p duo-engine-capi)
   RUST_ARGS=(-DIRON_ENGINE_DIR="$(cygpath -m "$ROOT/engine")" -DIRON_COOP_DIR="$(cygpath -m "$ROOT/coop")")
-elif command -v rustup >/dev/null 2>&1 && has_target stable; then
-  echo "note: no battler or no $RUST_TARGET for $NIGHTLY: building without the battle engine" >&2
-  (cd coop && cargo +stable build --release --target "$RUST_TARGET" -p coop-client)
-  RUST_ARGS=(-DIRON_COOP_DIR="$(cygpath -m "$ROOT/coop")")
 else
-  echo "note: no rustup with $RUST_TARGET (emulator/windows/setup.sh): building without the engine and co-op" >&2
+  echo "error: the app needs the engine library: rustup with $RUST_TARGET for $NIGHTLY and third_party/battler (sh engine/setup.sh, emulator/windows/setup.sh)" >&2
+  exit 1
 fi
 
-[ $RELEASE = 1 ] && ! printf '%s\n' "${RUST_ARGS[@]}" | grep -q IRON_RELEASE=ON && { echo "error: the player build needs the battle engine (sh engine/setup.sh, emulator/windows/setup.sh)" >&2; exit 1; }
 # the player build: C / C++ __FILE__ paths without this PC's folders (as the engine's Rust above)
 FLAG_ARGS=()
 if [ $RELEASE = 1 ]; then
@@ -137,7 +127,8 @@ if [ $RELEASE = 1 ]; then
   FLAG_ARGS=(-DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map")
 fi
 cmake -S "$(cygpath -m "$SRC")" -B "$(cygpath -m "$OUT")" -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_QT6=ON \
-  -DCMAKE_PREFIX_PATH="$(cygpath -m "$UCRT")" "${RUST_ARGS[@]}" ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"}
+  -DCMAKE_PREFIX_PATH="$(cygpath -m "$UCRT")" -DIRON_MAILBOX_DIR="$(cygpath -m "$ROOT/src/mailboxes")" \
+  "${RUST_ARGS[@]}" ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"}
 cmake --build "$(cygpath -m "$OUT")" -j"$(nproc)"
 
 # Next to the exe: Qt's DLLs and plugins, then every other DLL it or they load from MinGW's folder

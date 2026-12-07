@@ -20,3 +20,15 @@ battler-prng = { path = "../../third_party/battler/battler-prng" }
 # the player build (make release, through engine/host's and engine/capi's `release`): no build
 # machine path compiled in (Engine::load_default)
 release = []
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
+# every engine crate: see the workspace's Cargo.toml for why it isn't shared)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

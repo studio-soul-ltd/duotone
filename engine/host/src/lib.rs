@@ -6,11 +6,12 @@
 //! the C++ glue stays thin (copy the mailbox in, the request out):
 //!
 //! - [`scq`]: the server command codec (the byte stream adapter command 8 carries);
-//! - [`translate`]: the engine's log lines → server commands (the authoritative translator,
-//!   ported from `tools/engine/translate.py`);
+//! - [`translate`]: the engine's log lines → server commands (the translator, first
+//!   ported from the Python `tools/engine/translate.py`, now removed);
 //! - [`lookup`]: the game's numbers the translator needs (moves' types, forms' stats);
-//! - [`gamemon`]: the game's own Pokémon bytes (the encrypted 220-byte party Pokémon, the
-//!   battle's `BattleMon`) into core's [`duo_engine::party::PartyMon`] and back;
+//! - the game's own Pokémon bytes (the encrypted 220-byte party Pokémon, the battle's
+//!   `BattleMon`) come from the game data reader ([`duo_reader::mon`], [`duo_reader::battle`]),
+//!   shared with the app's screens;
 //! - [`mailbox`]: the relay's mailbox bytes (`IRONENGN`) → a [`Snapshot`];
 //! - [`ai_levels`]: each trainer's Foe AI level and archetype (src/vgc/ai_levels.json);
 //! - [`rewards`]: what a battle gives (EXP with the level cap, banked EXP, EVs, the Amulet
@@ -19,6 +20,9 @@
 //!   [`Host::new_remote`] it also runs a **Battle together** / **VS battle** for the guest's game
 //!   (Engine 5);
 //! - [`guest`]: the guest's side of such a battle: its relay driven by the host's requests;
+//! - [`link`]: a battle on the engine as the app holds it ([`Link`]): the whole Battle link of one
+//!   game (finds the mailbox, answers the game, reads and writes Game memory, runs the Host or
+//!   the Guest), given only "read and write Game memory" and one call a frame;
 //! - [`wire`]: what travels between the two (the text the co-op relay carries).
 //!
 //! Why a crate of its own (not modules in `core`): `core` is our wrapper round battler and
@@ -27,9 +31,9 @@
 
 pub mod ai_levels;
 pub mod dungeons;
-pub mod gamemon;
 pub mod guest;
 pub mod host;
+pub mod link;
 pub mod lookup;
 pub mod mailbox;
 pub mod panel;
@@ -43,3 +47,4 @@ pub use guest::Guest;
 pub use host::{
     Answer, EndMon, Host, HostData, HostSetup, MonBytes, RemoteKind, RemoteSetup, Request, Snapshot,
 };
+pub use link::Link;

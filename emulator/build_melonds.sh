@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Build melonDS 1.1 with the Duotone bottom-screen overlay (macOS, or Windows from Git Bash).
+# Build our melonDS fork (macOS, or Windows from Git Bash).
 # Windows: emulator/windows/build.sh does it (MSYS2's MinGW-w64 UCRT64 gcc + Qt 6, Rust's
 # x86_64-pc-windows-gnu target; emulator/windows/setup.sh installs them once; emulator/README.md
 # "Windows build"): a folder with melonDS.exe and every DLL it needs.
-# Source goes in third_party/melonDS (gitignored); our change is emulator/melonds-overlay.patch.
-# melonDS is GPL-3.0: the patch and this script are what we distribute, not the binary.
+# Source = our fork studio-soul-ltd/melonDS at the commit in emulator/melonds.pin, cloned by
+# emulator/setup_melonds.sh into third_party/melonDS (gitignored) or $DUOTONE_MELONDS_SRC. The
+# tree is built as it is (a developer's edits count); --release refuses a tree that isn't exactly
+# the pin (emulator/setup_melonds.sh --release). melonDS is GPL-3.0: the fork's source is what we distribute.
 #   bash emulator/build_melonds.sh             the developer's build (third_party/melonDS/build)
 #   bash emulator/build_melonds.sh --release   the player build (third_party/melonDS/build-release:
 #       -DIRON_RELEASE=ON, no control port / test tools / save states / cheats, the engine library
 #       built with --features release; docs/RELEASE.md). make release packages it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TAG=1.1
-# DUOTONE_MELONDS_SRC = another melonDS tree (an agent's own clone / git worktree of
-# third_party/melonDS): the tree is reset below, which wipes anyone's work in progress in the shared one
+# DUOTONE_MELONDS_SRC = another melonDS clone (an agent's own): nothing here ever resets a tree
 SRC="${DUOTONE_MELONDS_SRC:-third_party/melonDS}"
 # DUOTONE_JOBS = compile jobs (default: every core; a busy Mac: 4)
 JOBS="${DUOTONE_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"   # (Windows: no sysctl; set -e stopped the build)
@@ -25,13 +25,8 @@ for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
 OUT=$SRC/build
 [ "$RELEASE" = 1 ] && OUT=$SRC/build-release
 
-if [ ! -e "$SRC/.git" ]; then   # (-e: a git worktree has a .git file)
-  git clone --depth 1 --branch "$TAG" https://github.com/melonDS-emu/melonDS.git "$SRC"
-fi
-# start from clean upstream source (our scratch clone; the build/ folder is kept)
-git -C "$SRC" reset -q --hard
-git -C "$SRC" clean -fdq -- src
-git -C "$SRC" apply "$PWD/emulator/melonds-overlay.patch"
+# our fork at the pinned commit (clones / migrates if needed; never resets); --release: clean pin only
+DUOTONE_MELONDS_SRC="$SRC" bash emulator/setup_melonds.sh $([ "$RELEASE" = 1 ] && echo --release)
 
 for p in cmake pkg-config sdl2 qt@6 libarchive enet zstd faad2; do
   brew list --versions "$p" >/dev/null 2>&1 || { echo "missing: brew install $p" >&2; exit 1; }
@@ -47,8 +42,8 @@ else
   echo "cargo not found: building without co-op (brew install rust)" >&2
 fi
 
-# the battle engine: the Rust engine library (engine/, docs/BATTLE_ENGINE.md); it needs rustup's
-# nightly (engine/rust-toolchain.toml) and battler (make engine-setup); without them, no engine
+# the engine library (engine/, docs/BATTLE_ENGINE.md: the battle engine and the game data reader):
+# the app needs it; it needs rustup's nightly (engine/rust-toolchain.toml) and battler (make engine-setup)
 ENGINE_ARGS=()
 RUSTUP_BIN=/opt/homebrew/opt/rustup/bin
 if [ -x "$RUSTUP_BIN/cargo" ] && [ -d third_party/battler/battler ] && [ "$RELEASE" = 1 ]; then
@@ -65,10 +60,9 @@ elif [ -x "$RUSTUP_BIN/cargo" ] && [ -d third_party/battler/battler ]; then
   (cd engine && PATH="$RUSTUP_BIN:$PATH" cargo build --release -p duo-engine-capi)
   ENGINE_ARGS=(-DIRON_ENGINE_DIR="$PWD/engine" -DIRON_RELEASE=OFF -DENABLE_GDBSTUB=ON)
 else
-  echo "rustup or third_party/battler missing: building without the battle engine (make engine-setup)" >&2
+  echo "error: the app needs the engine library: rustup or third_party/battler missing (make engine-setup)" >&2
+  exit 1
 fi
-
-[ "$RELEASE" = 1 ] && [ ${#ENGINE_ARGS[@]} = 0 ] && { echo "error: the player build needs the battle engine (make engine-setup)" >&2; exit 1; }
 # the player build: C / C++ __FILE__ paths (slirp's warnings, asserts) without the build machine's
 # folder, as the engine's Rust above
 FLAG_ARGS=()
@@ -77,7 +71,8 @@ FLAG_ARGS=()
 # MACOS_BUNDLE_LIBS stays OFF (melonDS's own bundling script crashed): the player's app gets its
 # libraries from tools/release/mac_bundle.py (make release), the developer's links Homebrew's
 cmake -S "$SRC" -B "$OUT" -DCMAKE_BUILD_TYPE=Release -DMACOS_BUNDLE_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-  -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6);$(brew --prefix libarchive)" "${COOP_ARGS[@]}" "${ENGINE_ARGS[@]}" ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"}
+  -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6);$(brew --prefix libarchive)" -DIRON_MAILBOX_DIR="$PWD/src/mailboxes" \
+  "${COOP_ARGS[@]}" "${ENGINE_ARGS[@]}" ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"}
 cmake --build "$OUT" -j"$JOBS"
 # the app icon: our emblem (art/logo/app_icon.png); a developer's build without it falls back to the
 # game's own icon from the ROM (never committed), a player's never does (tools/app_icon.py --dev)

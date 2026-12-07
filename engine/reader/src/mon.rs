@@ -1,6 +1,8 @@
-//! The game's own Pokémon data, read from the bytes the emulator copies out of RAM.
+//! A Pokémon's record: the game's own Pokémon data, from the bytes read out of its memory.
 //!
-//! Two layouts:
+//! Moved here from engine/host's gamemon.rs in Refactor 3 (docs/GAME_DATA_READER.md), so the
+//! engine and every screen of the app read Pokémon with the same code. The battle's own copy of
+//! a Pokémon (`BattleMon`) is in [`crate::battle`].
 //!
 //! - **The party Pokémon** (220 bytes, Gen 5; the save's and the party's form): u32 PID, u16
 //!   flags, u16 checksum, four 32-byte blocks A–D in an order chosen by the PID
@@ -9,16 +11,21 @@
 //!   PID. The checksum is the sum of the 64 decrypted u16 of the blocks. (See the stat
 //!   training notes and `tools/engine/party_ram.py`.) [`PartyBytes`] decrypts, reads into core's
 //!   [`PartyMon`], writes the write-back fields and encrypts again.
-//! - **The battle's `BattleMon`** (the clients' copy of a Pokémon in battle, 0x224 bytes; the
-//!   emulator copies at least [`BATTLE_MON_MIN`]): what the battle panel and play_battler.py read
-//!   ([`BattleMon::parse`]).
+//! - **The box Pokémon** (136 bytes: the party form without its battle stats; the PC's boxes):
+//!   [`PartyBytes::decode_record`] takes either.
+//! - **[`Mon`]**: everything a screen shows about one Pokémon, as plain numbers
+//!   ([`PartyBytes::to_mon`]).
 
 use anyhow::{Result, bail};
 use duo_engine::affixes::Affixes;
 use duo_engine::party::{MoveSlot, PartyMon, Stats, Status, ball_item};
 
+use crate::bytes::{put16, put32, u16_at, u32_at};
+
 /// Bytes of a party Pokémon.
 pub const PARTY_SIZE: usize = 220;
+/// Bytes of a box Pokémon (the party form's first 136 bytes: no battle stats part).
+pub const BOX_SIZE: usize = 136;
 
 /// Banked EXP is stored in units of this many EXP (16 bits: two spare bytes of the record).
 /// A write rounds down, so up to 31 EXP are lost each time a battle stores the bank.
@@ -60,22 +67,6 @@ fn crypt(data: &mut [u8], mut seed: u32) {
         let v = u16::from_le_bytes([pair[0], pair[1]]) ^ key;
         pair.copy_from_slice(&v.to_le_bytes());
     }
-}
-
-fn u16_at(b: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([b[off], b[off + 1]])
-}
-
-fn u32_at(b: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
-
-fn put16(b: &mut [u8], off: usize, v: u16) {
-    b[off..off + 2].copy_from_slice(&v.to_le_bytes());
-}
-
-fn put32(b: &mut [u8], off: usize, v: u32) {
-    b[off..off + 4].copy_from_slice(&v.to_le_bytes());
 }
 
 /// One party Pokémon, decrypted. `blocks` are A, B, C, D in that order (whatever order the PID
@@ -138,6 +129,22 @@ impl PartyBytes {
             crypt(&mut stats, pid);
         }
         Ok(PartyBytes { pid, flags, checksum, blocks, stats, plain: box_plain })
+    }
+
+    /// Decrypts a record in either form: 220 bytes (the party's) or 136 (a box's: the battle
+    /// stats part then reads as zeros). The bool says whether the record had its stats part.
+    pub fn decode_record(raw: &[u8]) -> Result<(Self, bool)> {
+        if raw.len() >= PARTY_SIZE {
+            return Ok((PartyBytes::decode(raw)?, true));
+        }
+        if raw.len() < BOX_SIZE {
+            bail!("a Pokémon record is at least {BOX_SIZE} bytes, got {}", raw.len());
+        }
+        let mut full = [0u8; PARTY_SIZE];
+        full[..BOX_SIZE].copy_from_slice(&raw[..BOX_SIZE]);
+        let mut p = PartyBytes::decode(&full)?;
+        p.stats = [0; 84];
+        Ok((p, false))
     }
 
     /// The bytes are kept decrypted by the game right now ("fast mode": flags bits 0 / 1).
@@ -368,6 +375,177 @@ impl PartyBytes {
     }
 }
 
+/// Everything a screen shows about one Pokémon, as plain numbers ([`PartyBytes::to_mon`]). Stats,
+/// IVs and EVs are in the game's order: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def. Names are the
+/// game's text units (mostly Unicode; 0x246D / 0x246E are its own ♂ / ♀), without the 0xFFFF end.
+///
+/// Record offsets (blocks A–D after decrypting, 32 bytes each; docs/SAVE_BLOCK.md):
+/// A +0 species, +2 item, +4 trainer ID, +6 secret ID, +8 EXP, +0xC friendship, +0xD ability,
+/// +0xE markings (bits 0–5), +0x10 EVs, +0x1C ribbons; B +0 moves, +8 PP, +0xC PP Ups, +0x10 IVs
+/// (bit 30 Egg, bit 31 nicknamed), +0x14 ribbons, +0x18 bit 0 fateful, bit 1 female, bit 2
+/// genderless, bits 3–7 form, +0x19 nature, +0x1A bit 0 hidden ability (bits 2–3: ability bits
+/// 8–9), +0x1B rarity / Veteran, +0x1C prefixes; C +0 nickname, +0x16 banked EXP (low), +0x18
+/// ribbons, +0x1C suffixes; D +0 OT name, +0x10 egg date, +0x13 met date, +0x16 egg place, +0x18
+/// met place, +0x1A Pokérus, +0x1B ball, +0x1C met level (bit 7: the OT is female), +0x1E banked
+/// EXP (high). Stats part: +0 status, +4 level, +6 HP, +8 max HP, +0xA Atk, Def, Spe, SpA, SpD.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mon {
+    pub pid: u32,
+    pub species: u16,
+    pub form: u8,
+    pub item: u16,
+    pub ability: u16,
+    pub hidden_ability: bool,
+    /// 0–24 (Hardy … Quirky).
+    pub nature: u8,
+    /// 0 male, 1 female, 2 genderless.
+    pub gender: u8,
+    pub egg: bool,
+    pub nicknamed: bool,
+    pub shiny: bool,
+    pub fateful: bool,
+    /// The nickname (the species' name when not nicknamed: the game writes it there too).
+    pub nickname: Vec<u16>,
+    pub ot_name: Vec<u16>,
+    pub ot_female: bool,
+    pub tid: u16,
+    pub sid: u16,
+    pub experience: u32,
+    pub banked_exp: u32,
+    pub friendship: u8,
+    pub markings: u8,
+    pub pokerus: u8,
+    /// The ball as an item number (Poké Ball 4, Dream Ball 576 …).
+    pub ball: u16,
+    pub moves: [u16; 4],
+    pub pp: [u8; 4],
+    pub pp_ups: [u8; 4],
+    pub ivs: [u8; 6],
+    pub evs: [u8; 6],
+    /// 0 plain … 4 Legendary (a number past 4 reads as 0).
+    pub rarity: u8,
+    pub veteran_type: Option<u8>,
+    /// Affix ids this build knows (src/affixes.json), each kind in its slots' order.
+    pub prefixes: Vec<u8>,
+    pub suffixes: Vec<u8>,
+    pub met_place: u16,
+    pub met_level: u8,
+    /// Year (from 2000), month, day.
+    pub met_date: [u8; 3],
+    pub egg_place: u16,
+    pub egg_date: [u8; 3],
+    /// How many ribbons (the bits set in its three ribbon words).
+    pub ribbons: u8,
+    /// The record had its battle stats part (a party Pokémon). Without it (a box Pokémon) `level`,
+    /// `hp`, `status` and `stats` are 0 until [`crate::growth`] fills them from the species' data.
+    pub party: bool,
+    pub level: u8,
+    /// The game's status word (party.rs `Status::from_game`).
+    pub status: u32,
+    pub hp: u16,
+    /// Max HP, Attack, Defense, Speed, Sp. Atk, Sp. Def.
+    pub stats: [u16; 6],
+}
+
+impl Mon {
+    /// A real Pokémon (not an empty slot: species 0).
+    pub fn is_some(&self) -> bool {
+        self.species != 0
+    }
+}
+
+/// A record (220 or 136 bytes) as a [`Mon`]: an empty slot (all zeros: the game clears a slot
+/// that way) is an empty `Mon` (species 0); None when it isn't a record (too short, or it doesn't
+/// decrypt: stale memory).
+pub fn read_mon(raw: &[u8]) -> Option<Mon> {
+    if raw.len() >= BOX_SIZE && raw[..BOX_SIZE].iter().all(|&b| b == 0) {
+        return Some(Mon::default());
+    }
+    let (bytes, had_stats) = PartyBytes::decode_record(raw).ok()?;
+    Some(bytes.to_mon(had_stats))
+}
+
+/// The text units of a name field: up to `max` u16, ended by 0xFFFF (or 0).
+fn name_units(block: &[u8], max: usize) -> Vec<u16> {
+    (0..max).map(|k| u16_at(block, 2 * k)).take_while(|&u| u != 0xFFFF && u != 0).collect()
+}
+
+impl PartyBytes {
+    /// Everything a screen shows ([`Mon`]). `party` = the record had its stats part
+    /// ([`PartyBytes::decode_record`]).
+    pub fn to_mon(&self, party: bool) -> Mon {
+        let (a, b, c, d) = (&self.blocks[A], &self.blocks[B], &self.blocks[C], &self.blocks[D]);
+        let (tid, sid) = (u16_at(a, 4), u16_at(a, 6));
+        let iv_word = u32_at(b, 0x10);
+        let mut ivs = [0u8; 6];
+        for (n, iv) in ivs.iter_mut().enumerate() {
+            *iv = ((iv_word >> (5 * n)) & 31) as u8;
+        }
+        let mut evs = [0u8; 6];
+        evs.copy_from_slice(&a[0x10..0x16]);
+        let known = |id: &u8| *id != 0 && duo_engine::affixes::table().get(*id).is_some();
+        let rarity = b[0x1B] & 7;
+        let vet = b[0x1B] >> 3;
+        let ribbons =
+            [u32_at(a, 0x1C), u32_at(b, 0x14), u32_at(c, 0x18)].iter().map(|w| w.count_ones()).sum::<u32>();
+        let mut stats = [0u16; 6];
+        for (k, s) in stats.iter_mut().enumerate() {
+            *s = u16_at(&self.stats, 8 + 2 * k);
+        }
+        Mon {
+            pid: self.pid,
+            species: self.species(),
+            form: b[0x18] >> 3,
+            item: self.item(),
+            ability: self.ability(),
+            hidden_ability: b[0x1A] & 1 != 0,
+            nature: b[0x19] % 25,
+            gender: if b[0x18] & 4 != 0 {
+                2
+            } else if b[0x18] & 2 != 0 {
+                1
+            } else {
+                0
+            },
+            egg: iv_word & 0x4000_0000 != 0,
+            nicknamed: iv_word & 0x8000_0000 != 0,
+            shiny: (tid ^ sid ^ (self.pid >> 16) as u16 ^ self.pid as u16) < 8,
+            fateful: b[0x18] & 1 != 0,
+            nickname: name_units(c, 11),
+            ot_name: name_units(d, 8),
+            ot_female: d[0x1C] & 0x80 != 0,
+            tid,
+            sid,
+            experience: u32_at(a, 8),
+            banked_exp: self.banked_exp(),
+            friendship: a[0xC],
+            markings: a[0xE] & 0x3F,
+            pokerus: d[0x1A],
+            ball: ball_item(d[0x1B]),
+            moves: [u16_at(b, 0), u16_at(b, 2), u16_at(b, 4), u16_at(b, 6)],
+            pp: [b[8], b[9], b[10], b[11]],
+            pp_ups: [b[0xC], b[0xD], b[0xE], b[0xF]],
+            ivs,
+            evs,
+            rarity: if rarity > 4 { 0 } else { rarity },
+            veteran_type: (vet != 0).then(|| vet - 1),
+            prefixes: b[0x1C..0x20].iter().copied().filter(known).collect(),
+            suffixes: c[0x1C..0x20].iter().copied().filter(known).collect(),
+            met_place: u16_at(d, 0x18),
+            met_level: d[0x1C] & 0x7F,
+            met_date: [d[0x13], d[0x14], d[0x15]],
+            egg_place: u16_at(d, 0x16),
+            egg_date: [d[0x10], d[0x11], d[0x12]],
+            ribbons: ribbons.min(255) as u8,
+            party,
+            level: if party { self.stats[4] } else { 0 },
+            status: if party { u32_at(&self.stats, 0) } else { 0 },
+            hp: if party { u16_at(&self.stats, 6) } else { 0 },
+            stats: if party { stats } else { [0; 6] },
+        }
+    }
+}
+
 /// Writes `affixes` into a Pokémon's record in place: the 220-byte party form or the 136-byte
 /// box form (the first 136 bytes are the same in both; the battle stats after them don't
 /// change). Fails (and changes nothing) when the bytes aren't a Pokémon or have another PID: the
@@ -473,57 +651,6 @@ pub fn set_wild_set_in_record(raw: &mut [u8], pid: u32, set: &RecordSet) -> Resu
     p.set_wild_set(set);
     raw[..BOX].copy_from_slice(&p.encode()[..BOX]);
     Ok(())
-}
-
-/// The least of a `BattleMon` the emulator must copy (up to and including the form byte).
-pub const BATTLE_MON_MIN: usize = 0x148;
-
-/// The fields of a `BattleMon` the host reads (offsets: docs/BATTLE_ENGINE.md "The pieces",
-/// play_battler.py `MON_*`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BattleMon {
-    /// +0x19: its ID in this battle (client 0: 0–5, client 1: 12–17 …).
-    pub id: u8,
-    pub species: u16,
-    pub max_hp: u16,
-    pub hp: u16,
-    /// +0x12: held item as the battle has it (a Mega Stone shows 0 here: take the party's).
-    pub item: u16,
-    pub ability: u16,
-    pub level: u8,
-    /// 0 none, 1 PAR, 2 SLP, 3 FRZ, 4 BRN, 5 PSN: the first of the condition slots +0x1C + 4k
-    /// (k = 1–5, the cont word: bits 0–2 its kind, 0 = unused) in use, as the game reads it.
-    pub status: u8,
-    /// +0x104: (move, PP), 14 bytes each, empty slots left out.
-    pub moves: Vec<(u16, u8)>,
-    /// +0x141: its form.
-    pub form: u8,
-}
-
-impl BattleMon {
-    pub fn parse(raw: &[u8]) -> Result<Self> {
-        if raw.len() < BATTLE_MON_MIN {
-            bail!("a BattleMon needs at least {BATTLE_MON_MIN:#x} bytes, got {:#x}", raw.len());
-        }
-        let moves = (0..4)
-            .map(|k| (u16_at(raw, 0x104 + 14 * k), raw[0x104 + 14 * k + 2]))
-            .filter(|m| m.0 != 0)
-            .collect();
-        Ok(BattleMon {
-            id: raw[0x19],
-            species: u16_at(raw, 0xC),
-            max_hp: u16_at(raw, 0xE),
-            hp: u16_at(raw, 0x10),
-            item: u16_at(raw, 0x12),
-            ability: u16_at(raw, 0x16),
-            level: raw[0x18],
-            // the index of the first condition slot in use, as the game's own
-            // `BattleMon_GetPokeSick` (ov167 0x21BBAA8) finds it
-            status: (1..=5u8).find(|&k| u32_at(raw, 0x1C + 4 * usize::from(k)) & 7 != 0).unwrap_or(0),
-            moves,
-            form: raw[0x141],
-        })
-    }
 }
 
 #[cfg(test)]

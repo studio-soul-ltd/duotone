@@ -1,0 +1,567 @@
+//! A battle on the engine, for C: `duo_link_*` (duo_engine_host::link, docs/BATTLE_ENGINE.md
+//! "The Battle link (Refactor 5)").
+//!
+//! The app keeps one `DuoLink` per running game and does four jobs for it: read Game memory and
+//! write it (a [`DuoGameMemory`] with both functions), pass co-op messages (`duo_link_receive`,
+//! `duo_link_next_outgoing`), and call `duo_link_frame` once a frame with the time. It never
+//! learns whether a battle is hosted here or by the other player's game.
+//!
+//! A link isn't used from two threads at once: the app holds one lock round every call.
+
+use std::ffi::{c_char, c_int};
+use std::ptr;
+
+use duo_engine_host::host::Host;
+use duo_engine_host::link::{
+    EngineState, FrameInput, Link, LinkSettings, LinkState, Mode, PartnerEvent, Preview, PreviewMon, Shared,
+};
+use duo_reader::memory::GameMemoryWrite;
+
+use crate::reader::DuoGameMemory;
+use crate::{DuoEngine, arg, to_c};
+
+/// One game's Battle link as C sees it (an opaque pointer).
+pub struct DuoLink {
+    link: Link<'static>,
+}
+
+/// The link's settings, given once (each 1 = on, 0 = off).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct DuoLinkSettings {
+    /// The developer switch IRON_ENGINE_FALLBACK=1: a battle the engine can't take goes to the
+    /// game's own code (off: it ends as "ran away").
+    pub fallback: c_int,
+    /// Test switches IRON_ENGINE_TEST_REFUSE=1 / IRON_ENGINE_TEST_GIVEUP=1.
+    pub test_refuse: c_int,
+    pub test_give_up: c_int,
+    /// The app shows Pick four's team preview screen (IRON_NO_TEAM_PREVIEW=1 = 0).
+    pub preview_screen: c_int,
+}
+
+/// What the app hands `duo_link_frame` each frame.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct DuoLinkFrame {
+    /// A clock that only goes forward, in milliseconds.
+    pub now_ms: u64,
+    /// The emulated frame's number (for the log's lines).
+    pub frame: u32,
+    /// 0 the game's own battle code, 1 a test script drives the relay, 2 battles on the engine.
+    pub mode: c_int,
+    /// The app's engine once it has loaded, else null.
+    pub engine: *const DuoEngine,
+    /// 1 = the engine is still loading (null and 0 = it failed to load).
+    pub loading: c_int,
+}
+
+/// The next battle is shared with the other player's game (`duo_link_set_shared`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct DuoShared {
+    /// The co-op session's number for it (not 0).
+    pub battle: u32,
+    /// 1 = we run the engine for it; 0 = the other game does.
+    pub host: c_int,
+    /// 0 a Battle together, 1 a VS battle.
+    pub kind: u32,
+    pub level50: c_int,
+    /// The other game takes / sends battle panel numbers (coop protocol 16) / the affix view and
+    /// wild rolls (coop protocol 17).
+    pub partner_panel: c_int,
+    pub partner_affixes: c_int,
+    /// The other player's name (UTF-8; may be null).
+    pub partner: *const c_char,
+}
+
+/// One of our Pokémon in the battle's own party list (battle order: the first ones are out).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DuoOurMon {
+    pub species: u16,
+    /// The list has a Pokémon here / its party record could be found.
+    pub present: u8,
+    pub valid: u8,
+    /// Its held item (-1 = its record doesn't read).
+    pub item: i32,
+}
+
+/// Everything about a link a screen may ask (`duo_link_state`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DuoLinkState {
+    /// The live mailbox (0 = not found).
+    pub mailbox: u32,
+    pub in_battle: u8,
+    pub asked: u8,
+    /// Our own engine plays this game's battle / a battle on the engine (here or the other game's).
+    pub hosting: u8,
+    pub on_engine: u8,
+    pub key_stone: u8,
+    pub waiting_for_partner: u8,
+    /// From Game memory (0 without it): the game is in its closing / the engine plays this
+    /// battle (poke_con, my_client, style, bag are good).
+    pub ending: u8,
+    pub attached: u8,
+    /// A VS battle's winner from our side: 1 we won, 0 lost, -1 a draw, -2 not known.
+    pub winner: i32,
+    /// The shared battle running, lingering or pending here: its number (0 none), role (1 host,
+    /// 2 guest), kind (0 together, 1 VS).
+    pub shared_battle: u32,
+    pub shared_role: u32,
+    pub shared_kind: u32,
+    /// The control port's report of a shared battle.
+    pub report_role: u32,
+    pub report_battle: u32,
+    pub report_pending: u8,
+    pub report_running: u8,
+    pub report_versus: u8,
+    pub report_waiting: u8,
+    pub inbox: u32,
+    pub outbox: u32,
+    pub received: u32,
+    pub sent: u32,
+    pub report_winner: i32,
+    /// From Game memory: the clients' PokeCon, the player's client, the battle style, the bag.
+    pub poke_con: u32,
+    pub my_client: u32,
+    pub style: u32,
+    pub bag: u32,
+    pub our_count: u32,
+    pub ours: [DuoOurMon; 6],
+}
+
+impl From<&LinkState> for DuoLinkState {
+    fn from(s: &LinkState) -> Self {
+        let mut ours = [DuoOurMon::default(); 6];
+        for (slot, m) in ours.iter_mut().zip(&s.view.ours) {
+            *slot = DuoOurMon {
+                species: m.species,
+                present: u8::from(m.present),
+                valid: u8::from(m.valid),
+                item: m.item,
+            };
+        }
+        DuoLinkState {
+            mailbox: s.mailbox,
+            in_battle: u8::from(s.in_battle),
+            asked: u8::from(s.asked),
+            hosting: u8::from(s.hosting),
+            on_engine: u8::from(s.on_engine),
+            key_stone: u8::from(s.key_stone),
+            waiting_for_partner: u8::from(s.waiting_for_partner),
+            ending: u8::from(s.view.ending),
+            attached: u8::from(s.view.attached),
+            winner: s.winner,
+            shared_battle: s.shared.battle,
+            shared_role: s.shared.role,
+            shared_kind: s.shared.kind,
+            report_role: s.report.role,
+            report_battle: s.report.battle,
+            report_pending: u8::from(s.report.pending),
+            report_running: u8::from(s.report.running),
+            report_versus: u8::from(s.report.versus),
+            report_waiting: u8::from(s.report.waiting),
+            inbox: s.report.inbox,
+            outbox: s.report.outbox,
+            received: s.report.received,
+            sent: s.report.sent,
+            report_winner: s.report.winner,
+            poke_con: s.view.poke_con,
+            my_client: s.view.my_client,
+            style: s.view.style,
+            bag: s.view.bag,
+            our_count: s.view.our_count,
+            ours,
+        }
+    }
+}
+
+/// One Pokémon on the team preview screen.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct DuoLinkPreviewMon {
+    pub species: u32,
+    pub form: u32,
+    pub level: u32,
+    /// 0 male, 1 female, 2 none.
+    pub gender: u32,
+    /// Ours only (0 for the foe's).
+    pub item: u32,
+    pub hp: u32,
+    pub max_hp: u32,
+    /// Ours: the nickname in the game's text units (0 = none).
+    pub nick: [u16; 11],
+    pub pad: u16,
+}
+
+impl From<&PreviewMon> for DuoLinkPreviewMon {
+    fn from(m: &PreviewMon) -> Self {
+        DuoLinkPreviewMon {
+            species: m.species,
+            form: m.form,
+            level: m.level,
+            gender: m.gender,
+            item: m.item,
+            hp: m.hp,
+            max_hp: m.max_hp,
+            nick: m.nick,
+            pad: 0,
+        }
+    }
+}
+
+/// How much text the preview's two strings hold (UTF-8, 0-ended, cut to fit).
+pub const DUO_PREVIEW_ERROR: usize = 192;
+pub const DUO_PREVIEW_TITLE: usize = 96;
+
+/// Pick four's team preview screen (`duo_link_team_preview`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct DuoLinkPreview {
+    /// 1 = show the screen (the battle waits for the picks), 2 = the picks are in, 0 = none.
+    pub status: i32,
+    /// The foe's trainer id (0xFFFFFFFF = none).
+    pub trainer: u32,
+    /// 0 single (one lead), 1 double (two).
+    pub style: u32,
+    pub pick: u32,
+    pub our_count: u32,
+    pub their_count: u32,
+    pub ours: [DuoLinkPreviewMon; 6],
+    pub theirs: [DuoLinkPreviewMon; 6],
+    /// The last picks' answer: 1 taken, 0 refused, -1 none yet.
+    pub last_send: i32,
+    /// Why they were refused.
+    pub error: [c_char; DUO_PREVIEW_ERROR],
+    /// A VS battle: the other player's name, in place of the trainer's.
+    pub title: [c_char; DUO_PREVIEW_TITLE],
+}
+
+/// `text` as a 0-ended C string in a fixed array, cut (between characters) to fit.
+fn fixed<const N: usize>(text: &str) -> [c_char; N] {
+    let mut out = [0 as c_char; N];
+    let mut end = text.len().min(N - 1);
+    // Rust note: a `&str` can only be cut where a character starts; `is_char_boundary` says
+    // whether a byte position is such a place.
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    for (slot, byte) in out.iter_mut().zip(&text.as_bytes()[..end]) {
+        *slot = *byte as c_char;
+    }
+    out
+}
+
+impl From<&Preview> for DuoLinkPreview {
+    fn from(p: &Preview) -> Self {
+        // Rust note: `each_ref().map(..)` turns an array into another of the same length.
+        DuoLinkPreview {
+            status: p.status,
+            trainer: p.trainer,
+            style: p.style,
+            pick: p.pick,
+            our_count: p.our_count,
+            their_count: p.their_count,
+            ours: p.ours.each_ref().map(DuoLinkPreviewMon::from),
+            theirs: p.theirs.each_ref().map(DuoLinkPreviewMon::from),
+            last_send: p.last_send,
+            error: fixed(&p.error),
+            title: fixed(&p.title),
+        }
+    }
+}
+
+impl GameMemoryWrite for DuoGameMemory {
+    fn write(&mut self, addr: u32, bytes: &[u8]) -> bool {
+        let (Some(write), Ok(len)) = (self.write, u32::try_from(bytes.len())) else { return false };
+        // SAFETY: `bytes` is a live buffer of `len` readable bytes, and the C caller promised
+        // (the `# Safety` of duo_link_frame) that `write` is safe to call with its own `user`.
+        unsafe { write(self.user, addr, bytes.as_ptr(), len) == 1 }
+    }
+}
+
+/// A link for one game. `settings` null = every switch off, the team preview screen on.
+///
+/// # Safety
+/// `settings` is null or points at a DuoLinkSettings. Free the link with [`duo_link_free`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_new(settings: *const DuoLinkSettings) -> *mut DuoLink {
+    let mut s = LinkSettings {
+        // the Foe AI decides on a thread of its own while the player chooses, so a Gym / Leader
+        // decision never holds up the emulator's frame (host/think.rs)
+        on_new_host: Some(Host::<'static>::think_on_threads),
+        ..LinkSettings::default()
+    };
+    // SAFETY: the caller's promise.
+    if let Some(c) = unsafe { settings.as_ref() } {
+        s.fallback = c.fallback != 0;
+        s.test_refuse = c.test_refuse != 0;
+        s.test_give_up = c.test_give_up != 0;
+        s.preview_screen = c.preview_screen != 0;
+    }
+    Box::into_raw(Box::new(DuoLink { link: Link::new(s) }))
+}
+
+/// Frees a link (null is ignored), and its battle with it.
+///
+/// # Safety
+/// `link` is null or came from [`duo_link_new`] and wasn't freed; its engine is still alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_free(link: *mut DuoLink) {
+    if !link.is_null() {
+        // SAFETY: it came from Box::into_raw in duo_link_new and is freed only once.
+        drop(unsafe { Box::from_raw(link) });
+    }
+}
+
+/// One emulated frame of this game: everything the Battle link does happens in here. Returns the
+/// mailbox's address when this frame's search found it (0 otherwise).
+///
+/// # Safety
+/// `link` is null or alive; `mem` points at a DuoGameMemory whose `read` and `write` may be
+/// called now with its `user`; `input` at a DuoLinkFrame whose `engine` is null or an engine
+/// that outlives the link.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_frame(
+    link: *mut DuoLink,
+    mem: *const DuoGameMemory,
+    input: *const DuoLinkFrame,
+) -> u32 {
+    // SAFETY: the caller's promises.
+    let (Some(l), Some(mem), Some(input)) =
+        (unsafe { link.as_mut() }, unsafe { mem.as_ref() }, unsafe { input.as_ref() })
+    else {
+        return 0;
+    };
+    // SAFETY: the caller promises the engine outlives the link (as for duo_battle_start).
+    let engine: Option<&'static DuoEngine> = unsafe { input.engine.as_ref() };
+    let engine = match engine {
+        Some(e) => EngineState::Ready(&e.engine, &e.host_data),
+        None if input.loading != 0 => EngineState::Loading,
+        None => EngineState::Failed,
+    };
+    let mode = match input.mode {
+        2 => Mode::Engine,
+        1 => Mode::Script,
+        _ => Mode::GameRules,
+    };
+    // (our own copy of the two function pointers: the link writes through it)
+    let mut mem = DuoGameMemory { user: mem.user, read: mem.read, write: mem.write };
+    l.link.frame(&mut mem, &FrameInput { now_ms: input.now_ms, frame: input.frame, mode, engine })
+}
+
+/// What the screens ask: `mem` null = without the parts read from Game memory.
+///
+/// # Safety
+/// `link` is null or alive; `mem` is null or as for [`duo_link_frame`] (only `read` is called);
+/// `out` points at a writable DuoLinkState.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_state(
+    link: *const DuoLink,
+    mem: *const DuoGameMemory,
+    out: *mut DuoLinkState,
+) {
+    // SAFETY: the caller's promises.
+    let (Some(l), Some(out)) = (unsafe { link.as_ref() }, unsafe { out.as_mut() }) else { return };
+    // SAFETY: the caller's promise.
+    *out = DuoLinkState::from(&l.link.state(unsafe { mem.as_ref() }));
+}
+
+/// The lines for the app's log since the last call ("[engine f=…] …", one a line), or null when
+/// there are none. Free with duo_string_free.
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_take_log(link: *mut DuoLink) -> *mut c_char {
+    // SAFETY: the caller's promise.
+    let Some(l) = (unsafe { link.as_mut() }) else { return ptr::null_mut() };
+    let notes = l.link.take_notes();
+    if notes.is_empty() { ptr::null_mut() } else { to_c(notes.join("\n")) }
+}
+
+/// The co-op session: the next battle this game asks about is shared with the other player's.
+///
+/// # Safety
+/// `link` is null or alive; `shared` points at a DuoShared whose `partner` is null or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_set_shared(link: *mut DuoLink, shared: *const DuoShared) {
+    // SAFETY: the caller's promises.
+    let (Some(l), Some(s)) = (unsafe { link.as_mut() }, unsafe { shared.as_ref() }) else { return };
+    let partner = if s.partner.is_null() {
+        String::new()
+    } else {
+        // SAFETY: not null, and the caller promises a NUL-terminated string.
+        unsafe { std::ffi::CStr::from_ptr(s.partner) }.to_string_lossy().into_owned()
+    };
+    l.link.set_shared(Shared {
+        battle: s.battle,
+        host: s.host != 0,
+        kind: s.kind,
+        level50: s.level50 != 0,
+        partner,
+        partner_panel: s.partner_panel != 0,
+        partner_affixes: s.partner_affixes != 0,
+    });
+}
+
+/// One co-op message from the other game (handed to the battle on the next frame).
+///
+/// # Safety
+/// `link` is null or alive; `body` is null or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_receive(link: *mut DuoLink, body: *const c_char) {
+    // SAFETY: the caller's promises.
+    if let (Some(l), Some(text)) = (unsafe { link.as_mut() }, unsafe { arg(body, "body") }) {
+        l.link.receive(text);
+    }
+}
+
+/// The next co-op message for the other game into `out` (0-ended) and its battle's number into
+/// `battle`: its length, 0 = none. Negative = it doesn't fit `cap`: minus the room it needs (its
+/// length + 1); it stays queued, so the caller grows `out` to that and asks again.
+///
+/// # Safety
+/// `link` is null or alive; `battle` is null or writable; `out` has room for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_next_outgoing(
+    link: *mut DuoLink,
+    battle: *mut u32,
+    out: *mut c_char,
+    cap: usize,
+) -> c_int {
+    // SAFETY: the caller's promise.
+    let Some(l) = (unsafe { link.as_mut() }) else { return 0 };
+    let Some(len) = l.link.peek_outgoing() else { return 0 };
+    if out.is_null() || len + 1 > cap {
+        // (a piece is at most the co-op relay's 12 KB: never near c_int's limit)
+        return -c_int::try_from(len + 1).unwrap_or(c_int::MAX);
+    }
+    let Some((number, text)) = l.link.next_outgoing() else { return 0 };
+    // SAFETY: `out` has room for `cap` >= len + 1 bytes (checked above); `battle` is null or
+    // writable (the caller's promise).
+    unsafe {
+        ptr::copy_nonoverlapping(text.as_ptr(), out.cast::<u8>(), text.len());
+        *out.add(text.len()) = 0;
+        if let Some(b) = battle.as_mut() {
+            *b = number;
+        }
+    }
+    text.len() as c_int
+}
+
+/// The co-op session tells the link about the other player's game: 1 the Guest's connection
+/// dropped, 2 it is back, 3 the Guest left for good, 4 our own game left the room (ran away on
+/// both), 5 (a Guest's game) our connection is back, 6 the Host left (ran away here).
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_partner_event(link: *mut DuoLink, event: c_int) {
+    let event = match event {
+        1 => PartnerEvent::GuestAway,
+        2 => PartnerEvent::GuestBack,
+        3 => PartnerEvent::GuestGone,
+        4 => PartnerEvent::Abandon,
+        5 => PartnerEvent::Resume,
+        6 => PartnerEvent::HostGone,
+        _ => return,
+    };
+    // SAFETY: the caller's promise.
+    if let Some(l) = unsafe { link.as_mut() } {
+        l.link.partner_event(event);
+    }
+}
+
+/// The battle panel's Mega button for our place 0 / 1. `panel_only` 0: it Mega Evolves with its
+/// next move. 1: the button as it is now, while the player picks (the panel's numbers are worked
+/// out again for the Mega form; cheap every frame).
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_set_mega(link: *mut DuoLink, place: u32, on: c_int, panel_only: c_int) {
+    // SAFETY: the caller's promise.
+    let Some(l) = (unsafe { link.as_mut() }) else { return };
+    if panel_only != 0 {
+        l.link.set_panel_mega(place as usize, on != 0);
+    } else {
+        l.link.set_mega(place as usize, on != 0);
+    }
+}
+
+/// The battle panel's numbers (JSON: the Pokémon on the field, each of our moves against each
+/// target, the field), or null (no battle on the engine, or still being worked out). Free with
+/// duo_string_free.
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_panel(link: *mut DuoLink) -> *mut c_char {
+    // SAFETY: the caller's promise.
+    unsafe { link.as_mut() }.and_then(|l| l.link.panel_json()).map_or(ptr::null_mut(), to_c)
+}
+
+/// The battle's Pokémon rarity and affixes as the player may see them (JSON array of {id, rarity
+/// 0-4, affixes: [names]}), or null. Free with duo_string_free.
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_affixes(link: *mut DuoLink) -> *mut c_char {
+    // SAFETY: the caller's promise.
+    unsafe { link.as_mut() }.and_then(|l| l.link.affix_json()).map_or(ptr::null_mut(), to_c)
+}
+
+/// Pick four's team preview screen as it is now, into `out`: 1 = show it (the battle waits for
+/// the picks), 0 = don't.
+///
+/// # Safety
+/// `link` is null or alive; `out` points at a writable DuoLinkPreview.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_team_preview(link: *const DuoLink, out: *mut DuoLinkPreview) -> c_int {
+    // SAFETY: the caller's promises.
+    let (Some(l), Some(out)) = (unsafe { link.as_ref() }, unsafe { out.as_mut() }) else { return 0 };
+    let preview = l.link.team_preview();
+    *out = DuoLinkPreview::from(&preview);
+    c_int::from(preview.status == 1)
+}
+
+/// The team preview screen's picks: party places 0-5 in pick order, leads first (handed to the
+/// battle on the next frame; `duo_link_team_preview`'s last_send says how it went).
+///
+/// # Safety
+/// `link` is null or alive; `picks` is null or points at `count` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_send_team_preview(link: *mut DuoLink, picks: *const u8, count: usize) {
+    // SAFETY: the caller's promise.
+    let Some(l) = (unsafe { link.as_mut() }) else { return };
+    let picks = if picks.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: the caller promises `count` readable bytes at `picks`.
+        unsafe { std::slice::from_raw_parts(picks, count) }
+    };
+    l.link.send_team_preview(picks);
+}
+
+/// The Pokémon IDs of the ability pop-ups in the server commands handed to the game since the
+/// last call, in order, into `out[0..cap]`: how many were written (at most 32 are kept).
+///
+/// # Safety
+/// `link` is null or alive; `out` has room for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_take_popups(link: *mut DuoLink, out: *mut u8, cap: usize) -> usize {
+    // SAFETY: the caller's promise.
+    let Some(l) = (unsafe { link.as_mut() }) else { return 0 };
+    if out.is_null() {
+        return 0;
+    }
+    let ids = l.link.take_popups();
+    let n = ids.len().min(cap);
+    // SAFETY: `out` has room for `cap` >= n bytes.
+    unsafe { ptr::copy_nonoverlapping(ids.as_ptr(), out, n) };
+    n
+}

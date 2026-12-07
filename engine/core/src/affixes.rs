@@ -251,7 +251,7 @@ impl Affixes {
     /// Into the game's bytes (the other bytes of the blocks untouched).
     pub fn write_blocks(&self, b: &mut [u8; 32], c: &mut [u8; 32]) {
         let t = table();
-        let vet = self.veteran_type.map(|v| v.min(30) + 1).unwrap_or(0);
+        let vet = self.veteran_type.map_or(0, |v| v.min(30) + 1);
         b[BYTE_RARITY] = (self.rarity & 7) | (vet << 3);
         b[BYTES_IDS..BYTES_IDS + 4].fill(0);
         c[BYTES_IDS..BYTES_IDS + 4].fill(0);
@@ -290,7 +290,7 @@ impl Affixes {
     /// An affix's shown name ("the Fire Veteran").
     pub fn name_of(&self, id: u8, names: &Names) -> Option<String> {
         let d = table().get(id)?;
-        let typ = self.veteran_type.and_then(|v| names.type_of(v)).map(type_word).unwrap_or_default();
+        let typ = self.veteran_type.and_then(|v| names.type_of(v)).map_or_default(type_word);
         Some(d.name.replace("%type%", &typ))
     }
 }
@@ -432,7 +432,7 @@ pub fn from_keys(rarity: &str, keys: &[String], names: &Names) -> Result<Affixes
     };
     let mut out = Affixes { rarity: tier, ..Default::default() };
     for k in keys {
-        let (key, param) = k.split_once(':').map(|(a, b)| (a, Some(b))).unwrap_or((k.as_str(), None));
+        let (key, param) = k.split_once(':').map_or((k.as_str(), None), |(a, b)| (a, Some(b)));
         let d = t.by_key(key).with_context(|| format!("no affix {key:?}"))?;
         out.ids.push(d.id);
         if let Some(p) = param {

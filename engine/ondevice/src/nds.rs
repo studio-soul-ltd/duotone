@@ -58,7 +58,7 @@ impl Rom {
     pub fn open(path: &Path) -> Result<Rom, Error> {
         let mut file =
             File::open(path).map_err(|e| Error::new(format!("can't open {}: {e}", path.display())))?;
-        let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let size = file.metadata().map_or(0, |m| m.len());
         let mut header = [0u8; 0x200];
         file.read_exact(&mut header).map_err(|_| Error::new("the ROM is too short to be a DS game"))?;
         let rom = |o: usize| u32_at(&header, o);
@@ -92,7 +92,7 @@ impl Rom {
         let mut buf = vec![0u8; len];
         // Rust note: `lock()` fails only if another thread panicked while holding it; then the
         // file is still fine to use, so `unwrap_or_else(|e| e.into_inner())` takes it anyway.
-        let mut f = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let mut f = self.file.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         f.seek(SeekFrom::Start(off)).map_err(Error::io)?;
         f.read_exact(&mut buf).map_err(Error::io)?;
         Ok(buf)

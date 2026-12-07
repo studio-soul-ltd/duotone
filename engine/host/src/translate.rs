@@ -7,11 +7,9 @@
 //! and numbered messages. This module turns the first into the second, so the game's own battle
 //! screens play the engine's battle.
 //!
-//! **This is the authoritative translator now.** It is a line-for-line port of
-//! `tools/engine/translate.py` (kept for the Python test tools): the same mapping, the same
-//! message numbers, the same commands, and `tests/translate.rs` carries every one of the Python
-//! tests' line → command pairs, so both agree. A change goes here first (and into the Python
-//! copy while the Python tools use it). The table of every log line kind and how each sequence
+//! **This is the only translator.** It began as a line-for-line port of the Python one
+//! (`tools/engine/translate.py`, removed in Refactor 7), and `tests/translate.rs` still carries
+//! every one of that copy's line → command pairs. The table of every log line kind and how each sequence
 //! was found (captured from the game's own server) is docs/BATTLE_ENGINE.md "Engine 2: log lines
 //! → server commands".
 //!

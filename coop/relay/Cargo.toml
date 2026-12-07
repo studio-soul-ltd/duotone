@@ -7,3 +7,7 @@ license.workspace = true
 
 [dependencies]
 coop-protocol = { path = "../protocol" }
+
+# the workspace's clippy checks (its Cargo.toml)
+[lints]
+workspace = true

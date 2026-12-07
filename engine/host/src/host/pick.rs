@@ -12,7 +12,7 @@
 //!             battle starts with Team preview, the foe's AI picks its four from what the
 //!             preview shows; the player's four come from the team preview screen (the glue
 //!             said it has one: `set_preview_wait`) or are the first four
-//!          ── request: RELAY_ARRANGE (the relay puts both parties in pick order, shows four)
+//!          ── request: ARRANGE_CMD (the relay puts both parties in pick order, shows four)
 //!  wait 2  ── adapter command 1 (the clients load and send out the first picked)
 //!  wait 3  ── (the four are read again: round 2) command 8: the opening … as every battle
 //! ```
@@ -28,7 +28,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Host, PICK_FOUR, Purpose, RELAY_ARRANGE, RELAY_VERSION_ARRANGE, Read, Request, SETUP_TRAINER, Snapshot,
+    ARRANGE_CMD, ARRANGE_CMD_SINCE, Host, PICK_FOUR, Purpose, Read, Request, SETUP_TRAINER, Snapshot,
 };
 
 /// The team preview's state, from the battle's first wait until the set-up's answers.
@@ -197,7 +197,7 @@ impl Host<'_> {
             });
             Ok(())
         };
-        if snap.version < RELAY_VERSION_ARRANGE {
+        if snap.version < ARRANGE_CMD_SINCE {
             return everything(
                 self,
                 &format!("the relay (version {}) can't arrange the parties", snap.version),
@@ -274,7 +274,7 @@ impl Host<'_> {
         }
         // the engine: each seat's `team a b c d` (the foe's refused = the first ones)
         for (n, seat) in self.seats.clone().iter().enumerate() {
-            let words: Vec<String> = picks[n].iter().map(|k| k.to_string()).collect();
+            let words: Vec<String> = picks[n].iter().map(std::string::ToString::to_string).collect();
             let choice = format!("team {}", words.join(" "));
             if self.choose(seat.ident, &choice, false).is_err() {
                 self.choose(seat.ident, "team", false)?;
@@ -298,7 +298,7 @@ impl Host<'_> {
         if let Some(p) = self.pick.as_mut() {
             p.picks = picks;
         }
-        self.outbox.push_back((Request::Send { cmd: RELAY_ARRANGE, data, mask: 0 }, Purpose::Arrange));
+        self.outbox.push_back((Request::Send { cmd: ARRANGE_CMD, data, mask: 0 }, Purpose::Arrange));
         if let Some(p) = self.pick.as_ref() {
             let picks = p.picks.clone();
             self.remote_arrange(&picks, &sizes); // the guest's game: the same, its client numbers

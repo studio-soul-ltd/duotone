@@ -121,7 +121,7 @@ pub unsafe extern "C" fn duo_ondevice_start(
     let (p, r) = (progress.clone(), result.clone());
     let thread = std::thread::Builder::new().name("duo-ondevice".into()).spawn(move || {
         let made = duo_ondevice::make_all(&rom, &out, &p).map_err(|e| e.0);
-        *r.lock().unwrap_or_else(|e| e.into_inner()) = Some(made);
+        *r.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(made);
     });
     match thread {
         Ok(t) => Box::into_raw(Box::new(DuoOnDevice { progress, result, thread: Some(t) })),
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn duo_ondevice_progress(j: *const DuoOnDevice) -> c_int {
 pub unsafe extern "C" fn duo_ondevice_state(j: *const DuoOnDevice) -> c_int {
     // SAFETY: passed on.
     let Some(j) = (unsafe { job(j) }) else { return -1 };
-    match &*j.result.lock().unwrap_or_else(|e| e.into_inner()) {
+    match &*j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
         None => 0,
         Some(Ok(_)) => 1,
         Some(Err(_)) => -1,
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn duo_ondevice_step(j: *const DuoOnDevice) -> *mut c_char
 pub unsafe extern "C" fn duo_ondevice_error(j: *const DuoOnDevice) -> *mut c_char {
     // SAFETY: passed on.
     let Some(j) = (unsafe { job(j) }) else { return ptr::null_mut() };
-    match &*j.result.lock().unwrap_or_else(|e| e.into_inner()) {
+    match &*j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
         Some(Err(e)) => to_c(e.clone()),
         _ => ptr::null_mut(),
     }
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn duo_ondevice_error(j: *const DuoOnDevice) -> *mut c_cha
 pub unsafe extern "C" fn duo_ondevice_summary(j: *const DuoOnDevice) -> *mut c_char {
     // SAFETY: passed on.
     let Some(j) = (unsafe { job(j) }) else { return ptr::null_mut() };
-    match &*j.result.lock().unwrap_or_else(|e| e.into_inner()) {
+    match &*j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
         Some(Ok(s)) => to_c(
             serde_json::json!({
                 "tsv_lines": s.tsv_lines, "pokemon_icons": s.pokemon_icons, "item_icons": s.item_icons,

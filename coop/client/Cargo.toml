@@ -16,3 +16,7 @@ crate-type = ["rlib", "staticlib"]
 coop-protocol = { path = "../protocol" }
 # the relay itself, run inside the game when it hosts on the local network (src/lan.rs)
 coop-relay = { path = "../relay" }
+
+# the workspace's clippy checks (its Cargo.toml)
+[lints]
+workspace = true

@@ -1,9 +1,9 @@
 //! The translator: the engine's log lines → the game's server commands.
 //!
-//! Every test of `tests/test_engine_translate.py` (the Python spec), line for line: the log
-//! lines are battler's own (from real runs), the expected commands are what the game's own
-//! server sent for the same thing (captured with tools/engine/capture.py; docs/BATTLE_ENGINE.md
-//! "Engine 2"). The Rust translator must give exactly what the Python one does.
+//! Every test of the old Python spec (`tests/test_engine_translate.py`, removed in Refactor 7 with
+//! the Python translator), line for line: the log lines are battler's own (from real runs), the
+//! expected commands are what the game's own server sent for the same thing (captured with
+//! tools/engine/capture.py; docs/BATTLE_ENGINE.md "Engine 2").
 
 use std::sync::Arc;
 
@@ -866,7 +866,9 @@ fn a_recall_message_names_the_leaving_pokemon_by_its_id() {
     };
     // Cottonee (ID 1, our right place) out, Charizard (ID 2) in
     let out = t.translate(
-        &lines(&["switch|player:me|position:2|name:Charizard|health:40/40|species:Charizard|level:9|gender:M"]),
+        &lines(&[
+            "switch|player:me|position:2|name:Charizard|health:40/40|species:Charizard|level:9|gender:M",
+        ]),
         true,
     );
     assert_eq!(out_msgs(&out), vec![c(SWITCH_OUT_MESSAGE, &[0, 1])]);

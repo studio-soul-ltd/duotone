@@ -17,11 +17,16 @@ beat it, and you can play the whole thing with a friend.
 
 <p align="center"><img src=".github/readme/media/kyurem_roar.gif" alt="Black Kyurem roaring with lightning and a blizzard as a save is picked" width="100%"></p>
 
-<table>
-  <tr><td width="50%"><img src=".github/readme/card-doubles.svg" alt="Every battle a double" width="100%"></td><td width="50%"><img src=".github/readme/card-damage.svg" alt="See the damage" width="100%"></td></tr>
-  <tr><td width="50%"><img src=".github/readme/card-rarity.svg" alt="Rare Pokémon" width="100%"></td><td width="50%"><img src=".github/readme/card-clues.svg" alt="Gyms that teach you" width="100%"></td></tr>
-  <tr><td width="50%"><img src=".github/readme/card-coop.svg" alt="Play it together" width="100%"></td><td width="50%"><img src=".github/readme/card-devices.svg" alt="Phone and computer" width="100%"></td></tr>
-</table>
+<p align="center">
+  <img src=".github/readme/cards/card-battles.png" width="49%" alt="Battle Changes: every trainer battle is a VGC double. Every Gym has an archetype, and trainers drop clues. Pick 4 against Gym Leaders. Our own engine with a smarter AI and damage ranges. Mega Evolution.">
+  <img src=".github/readme/cards/card-pokemon.png" width="49%" alt="Pokémon: wild Pokémon roll a rarity, up to Legendary. Up to 8 affixes: your Pokémon are the gear. Gen 1 to 6, Fairy type, max IVs. A second partner from Bianca.">
+  <img src=".github/readme/cards/card-progress.png" width="49%" alt="Progress: a level cap per badge, extra EXP banked. Training items from the start. Every trainer gives an item. Shaking grass from the first route.">
+  <img src=".github/readme/cards/card-world.png" width="49%" alt="World Changes: two dungeons before Cheren. Loot and a boss in each.">
+  <img src=".github/readme/cards/card-coop.png" width="49%" alt="Co-op: two players, two saves, one world. Fight together, or against each other. Room code online, or the same Wi-Fi. Phone and PC play together.">
+  <img src=".github/readme/cards/card-qol.png" width="49%" alt="Quality of life: every menu redrawn. Touch, controller or keyboard. Instant text, fast forward. Presets: skip the intro, turn the extras off.">
+  <img src=".github/readme/cards/card-coming.png" width="49%" alt="Coming: the other 7 Gyms, Roxie next. iPhone and iPad through AltStore.">
+</p>
+
 
 ## What it is
 
@@ -40,7 +45,7 @@ Not monetising this at all.
 > hard feelings. If you want to give it a chance, read on.
 > ([How it's made](#how-its-made-and-where-ai-comes-in))
 
-<p align="center"><img src=".github/readme/how-it-works.svg" alt="How it works: your Black 2, the Duotone app, play" width="100%"></p>
+<p align="center"><img src=".github/readme/cards/card-how-it-works.png" alt="How it works: 1. Your Black 2: a dump of your own cartridge. 2. The Duotone app: checks it and builds the game. 3. Play: on your phone or computer." width="100%"></p>
 
 ### Every battle is a double
 
@@ -73,9 +78,9 @@ Some are Trained, some Gifted, a few Champion, and one in a thousand is Legendar
 
 A foe's affixes stay hidden until it shows them to you in battle.
 
-<p align="center"><img src=".github/readme/affixes.svg" alt="Example affixes: everyday ones like the Swift, rare ones like Touched by Dialga" width="100%"></p>
+<p align="center"><img src=".github/readme/cards/card-affixes.png" alt="A name with two affixes reads like Touched by Dialga Riolu the Swift. Everyday: the Swift, Kissed by Zekrom, the Medic. Rare: Touched by Dialga, Dreamt by Darkrai, the Trickster." width="100%"></p>
 
-<p align="center"><img src=".github/readme/rarity.svg" alt="The four rarity tiers: Trained, Gifted, Champion, Legendary" width="100%"></p>
+<p align="center"><img src=".github/readme/cards/card-rarities.png" alt="Rarities: Basic, Trained, Gifted, Champion, Legendary." width="60%"></p>
 
 <p align="center"><img src=".github/readme/media/rare_glow.gif" alt="A Legendary-tier Riolu appearing with an amber shower of light" width="100%"></p>
 
@@ -155,12 +160,13 @@ Ideas and questions are welcome there too, or on the [Discord](https://discord.g
 ## What this repository is
 
 The Duotone app is a modified melonDS, which is licensed under the GPL-3.0. This repository is the
-**complete corresponding source of the app** we ship, as the GPL requires. It holds the melonDS
-patch, the scripts that build each app, and the Rust library linked into it: our battle engine and
-the co-op networking, with the data files they compile in. It also holds the player pages in
-`docs/`. The rest of the project (the game patch's tools, data and DS code) stays private.
+**complete corresponding source of the app** we ship, as the GPL requires. The melonDS part is our
+public fork, github.com/studio-soul-ltd/melonDS, at the commit named in `emulator/melonds.pin`. This
+repository holds that pin, the scripts that build each app, and the Rust library linked into it: our
+battle engine and the co-op networking, with the data files they compile in. It also holds the
+player pages in `docs/`. The rest of the project (the game patch's tools, data and DS code) stays private.
 
-- `emulator/`, `shaders/`: the emulator: our patch to melonDS 1.1 and its build scripts (Mac, Windows, Android), and the shaders the app loads
+- `emulator/`, `shaders/`: the emulator: the pin naming our melonDS fork's commit (studio-soul-ltd/melonDS), its build scripts (Mac, Windows, Android), and the shaders the app loads
 - `engine/`: the battle engine (Rust): the library the app links (`engine/capi`), with its core, host and on-device file maker
 - `src/`: the data files the battle engine compiles in (affixes, items, types, level cap, species settings, AI levels, our battle messages, the dungeons' wild settings, the sprite credits)
 - `coop/`: co-op networking (Rust): the client in the app, its protocol, and the relay it can host
@@ -171,9 +177,9 @@ the co-op networking, with the data files they compile in. It also holds the pla
 <details>
 <summary><b>Building the app</b></summary>
 
-1. **melonDS.** `emulator/build_melonds.sh` (Mac, or Windows from Git Bash) fetches melonDS 1.1 from
-   github.com/melonDS-emu/melonDS, applies `emulator/melonds-overlay.patch` and builds it with our
-   Rust library. `emulator/android/build.sh` builds the Android app. `emulator/windows/` builds
+1. **melonDS.** `emulator/build_melonds.sh` (Mac, or Windows from Git Bash) fetches our fork
+   studio-soul-ltd/melonDS (melonDS 1.1 with Duotone's changes) at the commit in
+   `emulator/melonds.pin` and builds it with our Rust library. `emulator/android/build.sh` builds the Android app. `emulator/windows/` builds
    the Windows one.
 2. **The Rust library.** `engine/setup.sh` fetches the battler battle engine (MIT, our fork, pinned
    to a commit). Then `cargo build --release` in `engine/capi` makes `libduo_engine_c.a`, which

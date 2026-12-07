@@ -6,8 +6,8 @@
 //! what the relay published into a [`Snapshot`], calls [`Host::step`], and writes the
 //! [`Request`] it gets back into the mailbox. Everything in between is here: what to ask the
 //! clients, the engine's battle, the translation of its log into server commands, the end and
-//! what goes back to the party. It does what `tools/engine/relay_driver.py` +
-//! `play_battler.py` did from outside, in one place (docs/BATTLE_ENGINE.md "Engine 2: the host").
+//! what goes back to the party. It does what the first test drivers (`relay_driver.py`, deleted
+//! since, and `play_battler.py`) did from outside, in one place (docs/BATTLE_ENGINE.md "Engine 2: the host").
 //!
 //! ```text
 //!  wait 1  ── adapter command 1 (set up: the clients load, "A wild X appeared! Go! Y!")
@@ -22,7 +22,7 @@
 //! starts differently: at wait 1 the parties are read, the engine's battle starts with Team
 //! preview, the foe's AI picks its four, the player's four come from the team preview screen
 //! (or the first four), and the relay puts both parties in pick order with only the four shown
-//! (`RELAY_ARRANGE`) before command 1, so the game sends out the right leads (`host/pick.rs`).
+//! (`ARRANGE_CMD`) before command 1, so the game sends out the right leads (`host/pick.rs`).
 
 mod pick;
 mod record;
@@ -32,9 +32,7 @@ mod think;
 pub use think::StepTimes;
 
 pub use pick::{PreviewMon, TeamPreview};
-pub use remote::{
-    CLIENTS_TOGETHER, RELAY_MONS, RELAY_VERSION_MONS, RemoteKind, RemoteSetup, TOGETHER_TEAM, VS_LEVEL,
-};
+pub use remote::{CLIENTS_TOGETHER, RemoteKind, RemoteSetup, TOGETHER_TEAM, VS_LEVEL};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -47,18 +45,24 @@ use duo_engine::{Battle, Engine, Format, Kind, Player as SetupPlayer, Setup};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::gamemon::{BattleMon, PartyBytes};
 use crate::lookup::Lookup;
 use crate::rewards::{self, Earner, Rewards};
 use crate::scq::{self, Command};
 use crate::translate::{Caught, Mon, Output, Player, SE_RUN, STD_GOT_AWAY, Translator};
+use duo_reader::battle::BattleMon;
+use duo_reader::mon::PartyBytes;
 
-// --- the relay's numbers (EngineMailbox in relay.cpp, version 1: keep equal) -------------------
+// --- the relay's numbers --------------------------------------------------------------------
+// The mailbox's own (states, requests, results, end flags, command numbers: `STATE_WAIT_HOST`,
+// `ARRANGE_CMD`, `END_MON_HP`, ...) come from its Mailbox description, src/mailboxes/IRONENGN.json,
+// through crate::mailbox (re-exported here for the host's users).
+pub use crate::mailbox::{
+    ARRANGE_CMD, ARRANGE_CMD_SINCE, END_CAUGHT, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP,
+    END_MON_ITEM, END_MON_MOVES, END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, ERR_REQUEST, MONS_CMD,
+    MONS_CMD_SINCE, REQUEST_TAKE_ITEM, RESULT_CAUGHT, RESULT_DRAW, RESULT_LOST, RESULT_RAN, RESULT_WON,
+    REWARD_BANK, REWARD_EVS, STATE_WAIT_CLIENTS, STATE_WAIT_HOST,
+};
 
-/// `state`: the answers are published, the game waits for request number `wait_seq`.
-pub const STATE_WAIT_HOST: u32 = 1;
-/// `state`: a command is with the clients.
-pub const STATE_WAIT_CLIENTS: u32 = 2;
 /// Adapter commands (server → client; docs/BATTLE_ENGINE.md "Adapter commands").
 pub const ACMD_SETUP: u32 = 1;
 pub const ACMD_CHOOSE: u32 = 3;
@@ -66,25 +70,8 @@ pub const ACMD_REPLACE: u32 = 5;
 pub const ACMD_CHANGE: u32 = 6;
 pub const ACMD_USE_NEXT: u32 = 7;
 pub const ACMD_SERVER_COMMANDS: u32 = 8;
-/// Relay v3: a request-1 "command" the relay carries out itself, no client sees it (Pick four):
-/// data = 4 × 8 bytes, per client u8 count (0 = leave it) + u8 order[6] (party members, the
-/// picked ones first) + 1 pad. The relay puts both PokeCons' party of that client in that order
-/// and shows only `count` of them; at the end it shows all again, so the game writes every
-/// Pokémon back (the ones that sat out unchanged).
-pub const RELAY_ARRANGE: u32 = 0x80;
-/// The first relay version that knows [`RELAY_ARRANGE`] (the mailbox's `version`).
-pub const RELAY_VERSION_ARRANGE: u32 = 3;
 /// How many Pokémon each side brings to a Pick four battle.
 pub const PICK_FOUR: usize = 4;
-/// The battle's result (main module +0x444).
-pub const RESULT_LOST: u32 = 0;
-pub const RESULT_WON: u32 = 1;
-pub const RESULT_DRAW: u32 = 2;
-pub const RESULT_RAN: u32 = 3;
-/// A wild Pokémon was caught (with `END_CAUGHT` and its party place in `caught_pos`).
-pub const RESULT_CAUGHT: u32 = 5;
-/// End flags: copy the clients' Pokémon over the server's first.
-pub const END_COPY_CLIENTS: u32 = 1;
 
 /// The end of a battle nobody played (Engine 12's give-up): ran away, the Pokémon as the clients
 /// show them (as they came in), nothing changed or earned.
@@ -97,34 +84,6 @@ fn ran_away() -> Request {
         rewards: Vec::new(),
     }
 }
-/// End flags: BtlSetup +0xAC (the caught Pokémon's place in the foe's party) = `caught_pos`;
-/// the game then adds it to the party / PC, asks for a nickname and fills in the Pokédex.
-pub const END_CAUGHT: u32 = 2;
-/// End flags (relay v2): write the [`EndReward`]s (EVs, banked EXP) into the party.
-pub const END_REWARDS: u32 = 4;
-/// End flags (relay v2): the prize money doubles (an Amulet Coin / Luck Incense holder took
-/// the field: what the game's server marks when it comes in, `MainModule_SetMoneyDblUp`).
-pub const END_MONEY_DOUBLE: u32 = 8;
-/// Relay request 3 (not in relay v1 before 2026-11-29: an older ROM refuses it with error 1):
-/// take an item out of the player's bag, the game's way.
-pub const RELAY_TAKE_ITEM: u32 = 3;
-/// The relay's `error` for a request it doesn't know.
-pub const ERR_REQUEST: u32 = 1;
-/// End mon flags (`EngineEndMon.flags`).
-pub const MON_HP: u8 = 1;
-pub const MON_EXP: u8 = 2;
-pub const MON_ITEM: u8 = 4;
-pub const MON_PP: u8 = 8;
-/// The form to give back (`EngineEndMon.pad[0]`). **Not in relay v1**: the relay must learn it,
-/// or the glue writes the form into the client's `BattleMon` +0x141 before the end request
-/// (else a Mega Evolution stays in the party).
-pub const MON_FORM: u8 = 16;
-/// The moves from the Pokémon's party data (2026-12-02, a dungeon's hand set: docs/BATTLE_ENGINE.md
-/// "Patch Pokémon with hand sets"): the relay writes the party data's four moves and their
-/// maximum PP into the server's `BattleMon` (both copies), so the game's write-back keeps them;
-/// the PP then come from [`MON_PP`]. An older relay ignores the flag (the moves the game made it
-/// with come back).
-pub const MON_MOVES: u8 = 32;
 /// BattleActionParam kinds (bits 0–3).
 pub const ACTION_FIGHT: u32 = 1;
 /// An item from the Bag: bits 4–6 the party member it's used on (the game's party order),
@@ -270,7 +229,7 @@ pub struct Snapshot {
     /// This wild battle came from shaking grass / a dust cloud in a dungeon (relay `levelCap`
     /// bit 14): the dungeon's `rustling_rarity` odds. `false` from an older relay.
     pub phenomenon: bool,
-    /// The mailbox's `version` (0 = not known): Pick four needs [`RELAY_VERSION_ARRANGE`].
+    /// The mailbox's `version` (0 = not known): Pick four needs [`ARRANGE_CMD_SINCE`].
     pub version: u32,
 }
 
@@ -298,7 +257,7 @@ pub struct EndMon {
     pub exp: u32,
     pub item: u16,
     pub pp: [u8; 4],
-    /// With [`MON_FORM`]: the form to give back (`pad[0]`; not in relay v1).
+    /// With [`END_MON_FORM`]: the form to give back (`pad[0]`; not in relay v1).
     pub form: u8,
 }
 
@@ -311,14 +270,10 @@ pub struct EndReward {
     pub flags: u8,
     /// EVs after the battle, the game's order (HP, Atk, Def, Spe, SpA, SpD).
     pub evs: [u8; 6],
-    /// EXP banked past the level cap (exact; the relay stores it rounded down to 32s: gamemon.rs
+    /// EXP banked past the level cap (exact; the relay stores it rounded down to 32s: duo_reader::mon
     /// `bank_units`).
     pub banked: u32,
 }
-
-/// `EndReward.flags`.
-pub const REWARD_EVS: u8 = 1;
-pub const REWARD_BANK: u8 = 2;
 
 /// What the glue writes into the mailbox (then `hostSeq` = the snapshot's `wait_seq`, last).
 /// (It also travels to a guest's game in a shared battle: `wire.rs`.)
@@ -336,7 +291,7 @@ pub enum Request {
     /// request 2: the end.
     /// `rewards` go to the mailbox's `rewards` (relay v2; a v1 relay ignores them).
     End { result: u32, flags: u32, caught_pos: u32, mons: Vec<EndMon>, rewards: Vec<EndReward> },
-    /// request 3 (`RELAY_TAKE_ITEM`): the relay takes `count` of `item` out of the player's bag
+    /// request 3 (`REQUEST_TAKE_ITEM`): the relay takes `count` of `item` out of the player's bag
     /// with the game's own function, then waits again with the same answers (nothing is sent to
     /// the clients). The glue writes `request` = 3, `cmd` = item, `size` = count, `sendMask` = 0.
     TakeItem { item: u16, count: u32 },
@@ -528,8 +483,8 @@ pub struct Host<'e> {
     /// Hand sets given to a dungeon's shaking grass / dust cloud Pokémon (`wild.rustling_sets`):
     /// by PID, the ones the emulator still has to write into the game's copies
     /// ([`Host::take_set_writes`]), and by battle ID the ones that have a set (a caught one's
-    /// moves then come from its party data at the end: [`MON_MOVES`]).
-    set_writes: Vec<(u32, crate::gamemon::RecordSet)>,
+    /// moves then come from its party data at the end: [`END_MON_MOVES`]).
+    set_writes: Vec<(u32, duo_reader::mon::RecordSet)>,
     set_written: HashSet<u32>,
     set_mons: HashSet<u32>,
     /// Every request sent (for tests and the debug report).
@@ -720,7 +675,7 @@ impl<'e> Host<'e> {
     /// requests (Pick four's arrange, VS's level-50 stats) don't count: nothing shows on the
     /// screens yet, so before that the battle can still end quietly or go to the game's code.
     pub fn clients_sent(&self) -> bool {
-        self.sent.iter().any(|r| matches!(r, Request::Send { cmd, .. } if *cmd < RELAY_ARRANGE))
+        self.sent.iter().any(|r| matches!(r, Request::Send { cmd, .. } if *cmd < ARRANGE_CMD))
     }
 
     /// Frames the clients may take to play a command no player answers (0 = never give up).
@@ -730,7 +685,7 @@ impl<'e> Host<'e> {
 
     /// The glue writes `Request::TakeItem` (relay request 3). Off by default: a glue that doesn't
     /// know the request would write nothing and the relay would wait for ever, so the host only
-    /// asks for it once the glue says it can (`duo_host_set_take_items`). Off, a used item stays
+    /// asks for it once the glue says it can (the Battle link always does). Off, a used item stays
     /// in the bag (noted in the log).
     pub fn set_take_items(&mut self, on: bool) {
         self.take_items = on;
@@ -744,7 +699,7 @@ impl<'e> Host<'e> {
 
     /// Which time the clients' Pokémon are wanted (0 = not now): 1 at the set-up, 2, 3 … after a
     /// level-up's move screens (the game's choice is read from them). The glue copies them in
-    /// once per new number (`duo_host_wants_mons`); a glue that gives them only once still
+    /// once per new number (the Battle link does); a glue that gives them only once still
     /// works: the host then takes the move as not learned after a few frames (`learn_answer`).
     pub fn mons_round(&self) -> u32 {
         if self.finished {
@@ -1166,8 +1121,9 @@ impl<'e> Host<'e> {
                         .form_data
                         .get(&(r.party.species, r.party.form))
                         .or_else(|| self.data.lookup.form_data.get(&(r.party.species, 0)))
-                        .map(|d| if d.types[0] == d.types[1] { vec![d.types[0]] } else { d.types.to_vec() })
-                        .unwrap_or_default();
+                        .map_or_default(|d| {
+                            if d.types[0] == d.types[1] { vec![d.types[0]] } else { d.types.to_vec() }
+                        });
                     let seed = self.setup.seed.unwrap_or(self.roll_seed())
                         ^ u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15);
                     // tests: IRON_AFFIX_TEST="gifted:dialga,cresselia" gives every wild Pokémon that set;
@@ -1246,7 +1202,7 @@ impl<'e> Host<'e> {
     /// hand sets"): each wild Pokémon whose species has a `wild.rustling_sets` entry battles with
     /// that set (moves with full PP, held item, ability, nature, IVs 31, EVs), and the set is
     /// queued for the emulator to write into the game's copies of it, so a caught one keeps it
-    /// (the moves at the end through [`MON_MOVES`]: the game writes the party back from its
+    /// (the moves at the end through [`END_MON_MOVES`]: the game writes the party back from its
     /// own `BattleMon`, which still has the moves it was made with). Called at every party read:
     /// the game's `BattleMon` keeps its own moves, so the set goes on again each time.
     fn apply_dungeon_sets(&mut self, parties: &mut [Vec<Read>]) {
@@ -1273,7 +1229,7 @@ impl<'e> Host<'e> {
                 // maximum HP, which the engine's must match; wild IVs are 31 anyway: max_ivs.json)
                 let hp_iv = r.party.ivs.hp.min(31) as u8;
                 let ivs = [hp_iv, 31, 31, 31, 31, 31];
-                let mut rec = crate::gamemon::RecordSet {
+                let mut rec = duo_reader::mon::RecordSet {
                     ivs: Some(ivs),
                     evs: Some(set.evs),
                     nature: set.nature,
@@ -1367,8 +1323,8 @@ impl<'e> Host<'e> {
     }
 
     /// Hand sets the emulator must still write into the game's copies of those Pokémon (PID,
-    /// set: [`crate::gamemon::set_wild_set_in_record`]); taken once.
-    pub fn take_set_writes(&mut self) -> Vec<(u32, crate::gamemon::RecordSet)> {
+    /// set: [`duo_reader::mon::set_wild_set_in_record`]); taken once.
+    pub fn take_set_writes(&mut self) -> Vec<(u32, duo_reader::mon::RecordSet)> {
         std::mem::take(&mut self.set_writes)
     }
 
@@ -1604,7 +1560,7 @@ impl<'e> Host<'e> {
         } else {
             None
         };
-        let raw_head = bytes.party.get(..8).map(|b| b.to_vec()).unwrap_or_default();
+        let raw_head = bytes.party.get(..8).map_or_default(<[u8]>::to_vec);
         Ok(Read { party: pm, mon, pid, raw_head })
     }
 
@@ -1906,7 +1862,7 @@ impl<'e> Host<'e> {
             return self.remote_turn(snap);
         }
         // the foes decide first: their AI never sees what we chose this turn
-        let waiting = self.battle.as_ref().map(Battle::waiting_for).unwrap_or_default();
+        let waiting = self.battle.as_ref().map_or_default(Battle::waiting_for);
         let foes: Vec<&'static str> = self.seats.iter().filter(|s| s.side == 1).map(|s| s.ident).collect();
         let mut foe_choices = Vec::new();
         for foe in foes {
@@ -2188,7 +2144,7 @@ impl<'e> Host<'e> {
             })?;
             return Ok(false);
         }
-        let waiting = self.battle.as_ref().map(Battle::waiting_for).unwrap_or_default();
+        let waiting = self.battle.as_ref().map_or_default(Battle::waiting_for);
         // per seat, the engine's switch request (a replacement to send in)
         let mut waits: Vec<Option<Value>> = vec![None; self.seats.len()];
         let mut others_chose = false;
@@ -2228,7 +2184,7 @@ impl<'e> Host<'e> {
             }
         }
         if waits.iter().any(Option::is_some) {
-            self.pending = waits.iter().map(|w| w.as_ref().map(needs_switch).unwrap_or_default()).collect();
+            self.pending = waits.iter().map(|w| w.as_ref().map_or_default(needs_switch)).collect();
             let mid_turn = self.mid_turn();
             let ours = !self.pending[0].is_empty();
             if self.wild() && !self.doubles() && !mid_turn && ours {
@@ -2440,7 +2396,7 @@ impl<'e> Host<'e> {
             let exp = rewards.and_then(|r| r.mon(mon.ident)).map_or(a.experience, |e| e.exp);
             mons.push(EndMon {
                 id: mon.ident as u8,
-                flags: MON_HP | MON_EXP | MON_PP | MON_ITEM | MON_FORM,
+                flags: END_MON_HP | END_MON_EXP | END_MON_PP | END_MON_ITEM | END_MON_FORM,
                 hp: a.hp,
                 exp,
                 item,
@@ -2506,12 +2462,12 @@ impl Host<'_> {
         let a = after.iter().find(|a| a.slot == c.mon);
         let hp = a.map_or(tracked as u16, |a| a.hp);
         if !self.set_mons.contains(&c.ident) {
-            return Ok(EndMon { id: c.ident as u8, flags: MON_HP, hp, ..Default::default() });
+            return Ok(EndMon { id: c.ident as u8, flags: END_MON_HP, hp, ..Default::default() });
         }
         // a dungeon's patch Pokémon with a hand set: its moves (in the party data since the
         // first wait) into the server's BattleMon, the engine's PP, and the item it ends with
         let mut pp = [0u8; 4];
-        for (k, v) in a.map(|a| a.pp.as_slice()).unwrap_or_default().iter().take(4).enumerate() {
+        for (k, v) in a.map_or_default(|a| a.pp.as_slice()).iter().take(4).enumerate() {
             pp[k] = *v;
         }
         let item = a.and_then(|a| a.item).unwrap_or(0);
@@ -2521,7 +2477,7 @@ impl Host<'_> {
         ));
         Ok(EndMon {
             id: c.ident as u8,
-            flags: MON_HP | MON_PP | MON_ITEM | MON_MOVES,
+            flags: END_MON_HP | END_MON_PP | END_MON_ITEM | END_MON_MOVES,
             hp,
             item,
             pp,
@@ -2557,8 +2513,7 @@ fn needs_switch(request: &Value) -> Vec<u32> {
     request
         .get("needs_switch")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_u64).map(|v| v as u32).collect())
-        .unwrap_or_default()
+        .map_or_default(|a| a.iter().filter_map(Value::as_u64).map(|v| v as u32).collect())
 }
 
 /// Who stands at a battle position: (player index, place 0-based).

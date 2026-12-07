@@ -7,11 +7,13 @@ Freak, Creatures and The Pokémon Company. Duotone contains none of the original
 builds the game from your own copy on your device.
 
 SOURCE CODE (GNU GPL version 3)
-  The complete corresponding source code of this build (melonDS with Duotone's changes, the Rust
-  library linked into it, and the build scripts) is at
-  https://github.com/studio-soul-ltd/duotone (tag v0.1.0). We keep it there for at least three
-  years after this release and for as long as we offer this build; if it is ever missing, ask us
-  (the contact on the download page) and we will send it.
+  The complete corresponding source code of this build is at
+  https://github.com/studio-soul-ltd/duotone (tag v0.1.0: the Rust library linked into it and
+  the build scripts) and at
+  https://github.com/studio-soul-ltd/melonDS/tree/e7c9e1c32a86c3da37ae31960e64d052181e7198
+  (melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). We keep it
+  there for at least three years after this release and for as long as we offer this build; if
+  it is ever missing, ask us (the contact on the download page) and we will send it.
 
 Full licence texts are in the LICENSES folder next to this file: LICENSES/texts/ (the GPL, LGPL,
 Apache and other standard texts), LICENSES/<component>/ (each component's own licence and
@@ -31,7 +33,7 @@ copyright files) and LICENSES/rust/<crate>-<version>/.
   with ABSOLUTELY NO WARRANTY.
 
 -- melonDS [melonds]
-  Licence: GPL-3.0-or-later    Version: 1.1 + Duotone's changes
+  Licence: GPL-3.0-or-later    Version: 1.1 + Duotone's changes (studio-soul-ltd/melonDS)
   Home: https://github.com/melonDS-emu/melonDS
   In this app: built into the program
   Licence text: LICENSES/texts/GPL-3.0.txt
@@ -356,6 +358,7 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: duo-engine-capi 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-engine-host 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-ondevice 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-reader 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: either 1.19.0  [MIT OR Apache-2.0]  LICENSES/rust/either-1.19.0/
   crate: equivalent 1.0.3  [Apache-2.0 OR MIT]  LICENSES/rust/equivalent-1.0.3/
   crate: fdeflate 0.3.4  [MIT OR Apache-2.0]  LICENSES/rust/fdeflate-0.3.4/
@@ -389,7 +392,7 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: scopeguard 1.2.0  [MIT OR Apache-2.0]  LICENSES/rust/scopeguard-1.2.0/
   crate: serde 1.0.229  [MIT OR Apache-2.0]  LICENSES/rust/serde-1.0.229/
   crate: serde_core 1.0.229  [MIT OR Apache-2.0]  LICENSES/rust/serde_core-1.0.229/
-  crate: serde_json 1.0.154  [MIT OR Apache-2.0]  LICENSES/rust/serde_json-1.0.154/
+  crate: serde_json 1.0.157  [MIT OR Apache-2.0]  LICENSES/rust/serde_json-1.0.157/
   crate: sha1_smol 1.0.1  [BSD-3-Clause]  LICENSES/rust/sha1_smol-1.0.1/
   crate: simd-adler32 0.3.10  [MIT]  LICENSES/rust/simd-adler32-0.3.10/
   crate: thiserror 2.0.21  [MIT OR Apache-2.0]  LICENSES/rust/thiserror-2.0.21/

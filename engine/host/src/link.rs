@@ -1,0 +1,896 @@
+//! A battle on the engine: the whole **Battle link** of one game, run from here.
+//!
+//! The Duotone app keeps one [`Link`] per running game and does four jobs for it: read Game
+//! memory, write Game memory, pass co-op messages to and from the relay, and call
+//! [`Link::frame`] once a frame with the time. Everything else is decided here:
+//!
+//! - finding the relay's mailbox (`IRONENGN`) while the battle code is loaded;
+//! - answering the game's "is an engine attached?" at each battle's start: the engine plays it
+//!   (as the **Host**, or as the **Guest** of the other player's game), or it is refused and ends
+//!   as "ran away", or (a developer's switch) it goes to the game's own rules;
+//! - reading the clients' Pokémon out of memory when the battle wants them;
+//! - writing each request back into the mailbox, `hostSeq` last;
+//! - what a give-up becomes; waiting for an engine that is still loading;
+//! - keeping a finished Host for a Guest that is behind (the late Guest, 130 s);
+//! - the team preview screen's contents, the ability pop-ups, a wild Pokémon's rolled affixes.
+//!
+//! The app never knows whether a battle is hosted here or by the other game: [`Side`] is private.
+//! Settings are given once, at [`Link::new`].
+//!
+//! These rules were the app glue's (the fork's `IronEngine.cpp`) until Refactor 5 (2026-12): they
+//! moved here as they behaved, each with a test that plays it against the Pretend game
+//! (`tests/link.rs`, `tests/link_together.rs`). docs/BATTLE_ENGINE.md "The Battle link (Refactor 5)".
+//!
+//! Reading order: this file ([`Link::frame`] first), then `link/battle.rs` (one frame of a running
+//! battle), `link/state.rs` (what screens may ask), `link/game.rs` (where things are in memory).
+
+use std::collections::VecDeque;
+
+use duo_engine::Engine;
+use duo_reader::memory::{GameMemory, GameMemoryWrite};
+
+use crate::host::{Host, HostData, HostSetup, MonBytes, RemoteKind, RemoteSetup};
+use crate::mailbox::*;
+use crate::{Guest, scq};
+
+mod battle;
+pub mod game;
+pub mod popups;
+mod state;
+
+pub use state::{BattleView, LinkState, OurMon, Preview, PreviewMon, SharedNow, SharedReport, WAITING_AFTER};
+
+use game::{u32_at, write_u32};
+
+/// Frames a new battle's mailbox is looked for after the battle code appears (2 s).
+pub const SCAN_FRAMES: u32 = 120;
+/// Frames a pending shared battle waits for this game's battle before it is forgotten (30 s).
+pub const SHARED_WAIT_FRAMES: u32 = 1800;
+/// Frames a refused battle waits for the engine to finish loading (10 s).
+pub const REFUSE_WAIT_FRAMES: u32 = 600;
+/// How long a finished Host is kept for a Guest that is behind (the co-op relay keeps a dropped
+/// player's place 120 s).
+pub const LINGER_MS: u64 = 130 * 1000;
+
+/// What the app is set to do with battles (its Settings page, `IRON_ENGINE_BATTLES`, the control
+/// port's `engine_relay`). It can change while the app runs, so it comes with every frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Answer "no" at once: the game's own battle code runs (developers only).
+    GameRules,
+    /// Don't answer: a test script on the control port drives the relay itself.
+    Script,
+    /// Battles on the engine (players: always).
+    Engine,
+}
+
+/// The app's one engine, which loads on a thread of its own (about 2.5 s).
+///
+/// Rust note: an enum's variants can carry values. `Ready` carries two borrowed references; `'e`
+/// says how long they are borrowed for (as long as the engine lives).
+#[derive(Clone, Copy)]
+pub enum EngineState<'e> {
+    Loading,
+    /// It didn't load: no battle can be hosted here.
+    Failed,
+    Ready(&'e Engine, &'e HostData),
+}
+
+/// What the app hands [`Link::frame`] each frame.
+#[derive(Clone, Copy)]
+pub struct FrameInput<'e> {
+    /// A clock that only goes forward, in milliseconds (tests set it).
+    pub now_ms: u64,
+    /// The emulated frame's number, for the notes.
+    pub frame: u32,
+    pub mode: Mode,
+    pub engine: EngineState<'e>,
+}
+
+/// The settings of a [`Link`], given once.
+///
+/// Rust note: `fn(&mut Host<'e>)` is a *function pointer*: a plain function kept in a field, to
+/// be called later.
+#[derive(Clone, Copy)]
+pub struct LinkSettings<'e> {
+    /// The developer switch `IRON_ENGINE_FALLBACK=1`: a battle the engine can't take goes to the
+    /// game's own code. Off (players): it ends as "ran away".
+    pub fallback: bool,
+    /// Test switch `IRON_ENGINE_TEST_REFUSE=1`: as if no battle's layout were one the Host takes.
+    pub test_refuse: bool,
+    /// Test switch `IRON_ENGINE_TEST_GIVEUP=1`: every Host gives up at its first wait.
+    pub test_give_up: bool,
+    /// The app shows Pick four's team preview screen, so a Host waits for the picks
+    /// (`IRON_NO_TEAM_PREVIEW=1` = off: the first four, no screen).
+    pub preview_screen: bool,
+    /// The engine's dice (None = random: the app; tests fix it).
+    pub seed: Option<u64>,
+    /// Called on every new Host before its battle starts (the app: [`Host::think_on_threads`]).
+    pub on_new_host: Option<fn(&mut Host<'e>)>,
+}
+
+impl Default for LinkSettings<'_> {
+    fn default() -> Self {
+        LinkSettings {
+            fallback: false,
+            test_refuse: false,
+            test_give_up: false,
+            preview_screen: true,
+            seed: None,
+            on_new_host: None,
+        }
+    }
+}
+
+/// The next battle this game asks about is one shared with the other player's game (the co-op
+/// session decides: [`Link::set_shared`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shared {
+    /// The co-op session's number for it (not 0).
+    pub battle: u32,
+    /// We run the engine for it (else the other game does and we're its Guest).
+    pub host: bool,
+    /// 0 a Battle together, 1 a VS battle.
+    pub kind: u32,
+    pub level50: bool,
+    /// The other player's name (the VS team preview's title).
+    pub partner: String,
+    /// The other game takes / sends battle panel numbers (coop protocol 16).
+    pub partner_panel: bool,
+    /// The other game takes the Host's affix view and wild rolls (coop protocol 17).
+    pub partner_affixes: bool,
+}
+
+/// What the co-op session tells the link about the other player's game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartnerEvent {
+    /// Host: the Guest's connection dropped / is back.
+    GuestAway,
+    GuestBack,
+    /// Host: the Guest left for good (its Pokémon idle).
+    GuestGone,
+    /// Our game left the room: the battle ends as "ran away" on both.
+    Abandon,
+    /// Guest: our connection is back.
+    Resume,
+    /// Guest: the Host left: "ran away" here.
+    HostGone,
+}
+
+/// Which side of a shared battle this game is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum Role {
+    /// An ordinary battle (or none).
+    None = 0,
+    Host = 1,
+    Guest = 2,
+}
+
+/// The battle on the engine: run here, or by the other player's game.
+///
+/// Rust note: `Box<T>` keeps the value on the heap, so this enum itself stays small (a Host is
+/// several kilobytes; without the boxes every `Side` would be as big as the bigger one).
+enum Side<'e> {
+    Host(Box<Host<'e>>),
+    Guest(Box<Guest>),
+}
+
+/// Why a battle the engine doesn't play still has it attached (Engine 12: no Game rules for players).
+///
+/// Rust note: an enum variant can carry data, as `Loading` does here. Because `Shared` holds a
+/// `String`, this enum can't be `Copy` (copied bit for bit) any more: it is moved, or `Clone`d.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Refuse {
+    No,
+    /// It ends as "ran away" at the relay's first wait.
+    Ran,
+    /// The engine was still loading: wait for it, then host the battle after all, or end it as
+    /// ran. Carries the shared battle it was (None = our own), so it is hosted as that one.
+    Loading(Option<Shared>),
+}
+
+/// One game's Battle link (see the module notes).
+pub struct Link<'e> {
+    settings: LinkSettings<'e>,
+    battle: Option<Side<'e>>,
+    /// The clients' Pokémon read for the battle, not taken by a step yet.
+    mons: [Vec<MonBytes>; 4],
+    /// The last "wants the Pokémon" round handed in (1 = the set-up, then after level-ups).
+    mons_round: u32,
+    /// The live mailbox (0 = not found).
+    mailbox: u32,
+    /// The battle stamp last answered (each battle is answered once).
+    answered_battle: u32,
+    /// Frames left to look for the mailbox in this battle.
+    scan_budget: u32,
+    in_battle: bool,
+    /// This battle's Ask was seen (before it the mailbox still holds the last battle's state).
+    asked: bool,
+    key_stone: bool,
+    preview: Preview,
+    /// The team preview screen's picks, not handed to the battle yet.
+    pending_picks: Option<Vec<u8>>,
+    /// Ability pop-ups not taken by the battle panel yet (Pokémon IDs, in order).
+    popups: Vec<u8>,
+    // --- a shared battle: `shared_*` = the pending one, `running*` = the one being played ---
+    shared_battle: u32,
+    shared_host: bool,
+    shared_kind: u32,
+    shared_level50: bool,
+    shared_partner: String,
+    shared_panel: bool,
+    shared_affixes: bool,
+    /// Frames the pending one has waited for a battle.
+    shared_age: u32,
+    running: u32,
+    running_role: Role,
+    running_kind: u32,
+    /// 1 we won, 0 lost, -1 a draw, -2 not known (kept after the battle).
+    winner: i32,
+    /// Frames our relay has waited for a request (the other game's pace).
+    wait_frames: u32,
+    /// The late Guest: the shared battle that is over here while its Guest hasn't caught up (0 =
+    /// none), and when that began.
+    linger_battle: u32,
+    linger_since: u64,
+    /// The Host's end request is written but its Guest is behind: the Host is kept through the
+    /// game's closing (fed and drained, never stepped) until the map, where the late Guest's
+    /// rule takes over.
+    host_over: bool,
+    refuse: Refuse,
+    refuse_frames: u32,
+    /// Pieces from the other game, not handed in yet.
+    inbox: VecDeque<String>,
+    /// Pieces for the other game, each with its battle's number.
+    outbox: VecDeque<(u32, String)>,
+    received: u32,
+    sent: u32,
+    /// Lines for the app's log (`[engine f=…] …`), not taken yet.
+    notes: Vec<String>,
+}
+
+/// A live mailbox: the magic, and its own address in `self` (the module file's stale image
+/// elsewhere in memory has 0 there).
+fn live(mem: &impl GameMemory, addr: u32) -> bool {
+    addr != 0 && game::bytes(mem, addr, MAGIC.len()) == MAGIC && u32_at(mem, addr + OFF_SELF as u32) == addr
+}
+
+/// The engine's winner (0 the Host's side, 1 the other, -1 a tie) as the Host's player sees it.
+fn our_view_of(winner: i32) -> i32 {
+    match winner {
+        0 => 1,
+        1 => 0,
+        _ => -1,
+    }
+}
+
+/// A Guest's winner (`None` = a draw) as a number.
+fn guest_winner(won: Option<bool>) -> i32 {
+    match won {
+        Some(true) => 1,
+        Some(false) => 0,
+        None => -1,
+    }
+}
+
+fn kind_words(kind: u32) -> &'static str {
+    if kind == 1 { "VS" } else { "together" }
+}
+
+impl<'e> Link<'e> {
+    pub fn new(settings: LinkSettings<'e>) -> Self {
+        Link {
+            settings,
+            battle: None,
+            mons: Default::default(),
+            mons_round: 0,
+            mailbox: 0,
+            answered_battle: 0,
+            scan_budget: 0,
+            in_battle: false,
+            asked: false,
+            key_stone: true,
+            preview: Preview::default(),
+            pending_picks: None,
+            popups: Vec::new(),
+            shared_battle: 0,
+            shared_host: false,
+            shared_kind: 0,
+            shared_level50: true,
+            shared_partner: String::new(),
+            shared_panel: false,
+            shared_affixes: false,
+            shared_age: 0,
+            running: 0,
+            running_role: Role::None,
+            running_kind: 0,
+            winner: -2,
+            wait_frames: 0,
+            linger_battle: 0,
+            linger_since: 0,
+            host_over: false,
+            refuse: Refuse::No,
+            refuse_frames: 0,
+            inbox: VecDeque::new(),
+            outbox: VecDeque::new(),
+            received: 0,
+            sent: 0,
+            notes: Vec::new(),
+        }
+    }
+
+    /// A note with the frame it was decided on, as a JSON array like the Host's own notes (test
+    /// tools read these lines and line them up with a recording).
+    fn note(&mut self, frame: u32, text: &str) {
+        self.notes.push(format!("[engine f={frame}] {}", serde_json::json!([text])));
+    }
+
+    /// The lines for the app's log since the last call.
+    pub fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
+    /// One emulated frame. Returns the mailbox's address when this frame's search found it
+    /// (0 otherwise), for the control port's report.
+    ///
+    /// Rust note: `&mut impl GameMemoryWrite` takes any type with that trait: the app's memory
+    /// behind a C function, or the Pretend game's in tests.
+    pub fn frame(&mut self, mem: &mut impl GameMemoryWrite, input: &FrameInput<'e>) -> u32 {
+        let in_battle = u32_at(mem, game::BATTLE_CODE_ADDR) == game::BATTLE_CODE_BYTES;
+        if in_battle && !self.in_battle {
+            // a new battle: look for its mailbox for a while
+            self.scan_budget = SCAN_FRAMES;
+            self.asked = false;
+            if self.linger_battle != 0 {
+                self.drop_battle(); // (an older shared battle's Host, kept for its Guest)
+            }
+        }
+        self.in_battle = in_battle;
+        if !in_battle {
+            if !self.linger(input) {
+                self.drop_battle();
+            }
+            self.mailbox = 0;
+            self.wait_frames = 0;
+            self.running = 0;
+            if self.shared_battle != 0 {
+                self.shared_age += 1;
+                if self.shared_age > SHARED_WAIT_FRAMES {
+                    // its battle never started here
+                    self.notes.push(format!(
+                        "[engine] shared battle #{} never started here: forgotten",
+                        self.shared_battle
+                    ));
+                    self.shared_battle = 0;
+                }
+            }
+            return 0;
+        }
+        let mut found = 0;
+        if !live(mem, self.mailbox) {
+            self.mailbox = 0;
+            // the module (and its mailbox) is loaded with the battle code, so it can move between
+            // battles: search main RAM, but only for a while after the battle code appears
+            if self.scan_budget == 0 {
+                return 0;
+            }
+            self.scan_budget -= 1;
+            self.mailbox = find_mailbox(mem);
+            if self.mailbox == 0 {
+                return 0;
+            }
+            found = self.mailbox;
+        }
+        if input.mode == Mode::Script {
+            return found; // a test script answers
+        }
+        let mailbox = self.mailbox;
+        let battle = u32_at(mem, mailbox + OFF_BATTLE as u32);
+        if u32_at(mem, mailbox + OFF_STATE as u32) == STATE_ASK
+            && u32_at(mem, mailbox + OFF_ATTACH as u32) == 0
+            && battle != self.answered_battle
+        {
+            self.drop_battle(); // (a battle left from an earlier one)
+            self.answered_battle = battle;
+            self.asked = true;
+            // relay v5: levelCap bit LEVEL_CAP_NO_KEY_STONE = no Key Stone in the bag (the Host
+            // then refuses Mega Evolution; the panel hides its button)
+            self.key_stone = !(u32_at(mem, mailbox + OFF_VERSION as u32) >= LEVEL_CAP_NO_KEY_STONE_SINCE
+                && u32_at(mem, mailbox + OFF_LEVEL_CAP as u32) & LEVEL_CAP_NO_KEY_STONE != 0);
+            self.refuse = Refuse::No;
+            // the engine plays it if it can. Engine 12: a battle it can't take is refused (ends
+            // as ran away), not handed to the game's code, unless the developer's fallback is on.
+            // Any other mode: the game's own server, at once.
+            let engine_mode = input.mode == Mode::Engine;
+            // (any other mode leaves a pending shared battle pending, until it is forgotten)
+            let shared = if engine_mode { self.take_shared() } else { None };
+            let taken = engine_mode && self.ask(mem, input, shared.clone());
+            if !taken && !(engine_mode && !self.settings.fallback && self.refuse_ask(mem, input, shared)) {
+                write_u32(mem, mailbox + OFF_ATTACH as u32, ATTACH_NO);
+            }
+            return found;
+        }
+        if self.host_over {
+            self.host_over_frame(input); // (over here: its late Guest still fed, until the map)
+        } else if self.battle.is_some() {
+            self.battle_frame(mem, input);
+        } else if self.refuse != Refuse::No {
+            self.refuse_frame(mem, input);
+        }
+        found
+    }
+
+    /// The pending shared battle, used up: the battle asking now is that one.
+    fn take_shared(&mut self) -> Option<Shared> {
+        let shared = (self.shared_battle != 0).then(|| Shared {
+            battle: self.shared_battle,
+            host: self.shared_host,
+            kind: self.shared_kind,
+            level50: self.shared_level50,
+            partner: self.shared_partner.clone(),
+            partner_panel: self.shared_panel,
+            partner_affixes: self.shared_affixes,
+        });
+        self.shared_battle = 0;
+        shared
+    }
+
+    /// The game asks: does the engine play this battle (`shared` = the one shared with the other
+    /// player's game)? True = yes (attach written).
+    fn ask(
+        &mut self,
+        mem: &mut impl GameMemoryWrite,
+        input: &FrameInput<'e>,
+        shared: Option<Shared>,
+    ) -> bool {
+        let mailbox = self.mailbox;
+        let setup = u32_at(mem, mailbox + OFF_SETUP as u32);
+        let style = u32_at(mem, setup + game::SETUP_RULE);
+        if let Some(s) = shared.as_ref().filter(|s| !s.host) {
+            // the Guest: no engine here, the Host's requests drive our relay (attach at once)
+            let mut guest = Guest::new();
+            guest.set_host_panels(s.partner_panel);
+            self.battle = Some(Side::Guest(Box::new(guest)));
+            self.mons_round = 0;
+            self.preview = Preview { style, title: s.partner.clone(), ..Preview::default() };
+            self.pending_picks = None;
+            self.running = s.battle;
+            self.running_role = Role::Guest;
+            self.running_kind = s.kind;
+            self.winner = -2;
+            self.note(
+                input.frame,
+                &format!("shared battle #{}: we're the guest ({})", s.battle, kind_words(s.kind)),
+            );
+            write_u32(mem, mailbox + OFF_ATTACH as u32, ATTACH_YES);
+            return true;
+        }
+        // not loaded yet: this battle isn't the engine's
+        let EngineState::Ready(engine, data) = input.engine else { return false };
+        let table = game::bytes(mem, game::FORMAT_TABLE, game::FORMAT_TABLE_SIZE);
+        if !scq::check_table(&table).is_empty() {
+            return false;
+        }
+        if self.settings.test_refuse && shared.is_none() {
+            self.notes.push("[engine] not hostable: IRON_ENGINE_TEST_REFUSE".to_owned());
+            return false;
+        }
+        let mut host_setup = HostSetup::new(
+            u32_at(mem, setup + game::SETUP_TYPE),
+            style,
+            u32_at(mem, mailbox + OFF_CLIENT_MASK as u32),
+        );
+        host_setup.seed = self.settings.seed;
+        let versus = shared.as_ref().is_some_and(|s| s.kind == 1);
+        let made = match &shared {
+            Some(s) => {
+                let kind = if s.kind == 1 { RemoteKind::Versus } else { RemoteKind::Together };
+                Host::new_remote(engine, data, host_setup, RemoteSetup { kind, level50: s.level50 })
+            }
+            None => Host::new(engine, data, host_setup),
+        };
+        let mut host = match made {
+            Ok(host) => host,
+            Err(e) => {
+                let why = if shared.is_some() { " (a shared battle: the layouts don't match)" } else { "" };
+                self.notes.push(format!("[engine] not hostable{why}: {e:#}"));
+                return false;
+            }
+        };
+        if let Some(prepare) = self.settings.on_new_host {
+            prepare(&mut host);
+        }
+        host.set_take_items(true); // used bag items leave the bag (relay request 3)
+        host.set_fallback(self.settings.fallback); // Engine 12: a give-up before command 1 ends as ran (players)
+        if self.settings.test_give_up {
+            host.give_up_at_next_wait("IRON_ENGINE_TEST_GIVEUP");
+        }
+        if let Some(s) = &shared {
+            host.set_guest_panel(s.partner_panel); // Engine 7: the Guest's panel numbers too
+            host.set_guest_affixes(s.partner_affixes); // Engine 9: the Guest's tier words and wild rolls
+        }
+        // the Foe AI's level comes from the trainer (src/vgc/ai_levels.json): the set-up's
+        // trainerSetups[1] (the foe), whose +0 is the trainer's id
+        let trainer_setup = u32_at(mem, setup + game::SETUP_FOE_TRAINER);
+        let trainer = if game::in_ram(trainer_setup) { u32_at(mem, trainer_setup) } else { u32::MAX };
+        if !versus {
+            // (VS: the foe is a player; Challenge Mode: not read yet)
+            host.set_foe((trainer != u32::MAX).then_some(trainer), false);
+        }
+        // Pick four's team preview: the battle panel shows the screen and hands in the picks
+        host.set_preview_wait(self.settings.preview_screen);
+        self.preview = Preview {
+            trainer: if versus { u32::MAX } else { trainer },
+            style,
+            title: shared.as_ref().filter(|_| versus).map_or_default(|s| s.partner.clone()),
+            ..Preview::default()
+        };
+        self.pending_picks = None;
+        self.running = shared.as_ref().map_or(0, |s| s.battle);
+        self.running_role = if shared.is_some() { Role::Host } else { Role::None };
+        self.running_kind = shared.as_ref().map_or(0, |s| s.kind);
+        self.winner = -2;
+        if let Some(s) = &shared {
+            let level50 = if versus && s.level50 { ", level 50" } else { "" };
+            self.note(
+                input.frame,
+                &format!("shared battle #{}: we host it ({}{level50})", s.battle, kind_words(s.kind)),
+            );
+        }
+        self.battle = Some(Side::Host(Box::new(host)));
+        self.mons_round = 0;
+        write_u32(mem, mailbox + OFF_ATTACH as u32, ATTACH_YES);
+        true
+    }
+
+    /// Engine 12: a battle the engine can't take (not hostable, the engine not loaded) is
+    /// refused: attach anyway, then end it as ran away at the first wait ([`Link::refuse_frame`]).
+    /// `shared` is kept for the second ask once the engine has loaded.
+    fn refuse_ask(
+        &mut self,
+        mem: &mut impl GameMemoryWrite,
+        input: &FrameInput<'e>,
+        shared: Option<Shared>,
+    ) -> bool {
+        let loading = matches!(input.engine, EngineState::Loading);
+        self.refuse = if loading { Refuse::Loading(shared) } else { Refuse::Ran };
+        self.refuse_frames = 0;
+        self.note(
+            input.frame,
+            if loading {
+                "the engine is still loading: the battle waits for it (Engine 12: no Game rules for players)"
+            } else {
+                "the engine can't take this battle: it ends as ran away (Engine 12: no Game rules for players)"
+            },
+        );
+        write_u32(mem, self.mailbox + OFF_ATTACH as u32, ATTACH_YES);
+        true
+    }
+
+    /// One frame of a refused battle (at the relay's first wait).
+    fn refuse_frame(&mut self, mem: &mut impl GameMemoryWrite, input: &FrameInput<'e>) {
+        let mailbox = self.mailbox;
+        if !live(mem, mailbox) || u32_at(mem, mailbox + OFF_STATE as u32) != STATE_WAIT_HOST {
+            return;
+        }
+        if matches!(self.refuse, Refuse::Loading(_)) {
+            let loaded = !matches!(input.engine, EngineState::Loading);
+            if !loaded {
+                self.refuse_frames += 1;
+                if self.refuse_frames < REFUSE_WAIT_FRAMES {
+                    return;
+                }
+            }
+            // Rust note: `mem::replace` puts `Ran` in and hands back what was there, so the
+            // `Shared` inside can be moved out without cloning it.
+            let shared = match std::mem::replace(&mut self.refuse, Refuse::Ran) {
+                Refuse::Loading(shared) => shared,
+                _ => None,
+            };
+            if loaded && self.ask(mem, input, shared) {
+                // loaded now: the engine plays it after all
+                self.refuse = Refuse::No;
+                self.note(input.frame, "the engine has loaded: it plays this battle");
+                return;
+            }
+        }
+        let wait_seq = u32_at(mem, mailbox + OFF_WAIT_SEQ as u32);
+        if wait_seq == 0 || u32_at(mem, mailbox + OFF_HOST_SEQ as u32) == wait_seq {
+            return;
+        }
+        if u32_at(mem, mailbox + OFF_SENT as u32) == 0 {
+            // the set-up (command 1) first: the game's closing sequence hangs when the clients
+            // never loaded the battle (seen 2026-12-01: the relay in Ending, the game stuck);
+            // the end follows at the next wait
+            write_u32(mem, mailbox + OFF_REQUEST as u32, REQUEST_SEND);
+            write_u32(mem, mailbox + OFF_CMD as u32, crate::host::ACMD_SETUP);
+            write_u32(mem, mailbox + OFF_SIZE as u32, 0);
+            write_u32(mem, mailbox + OFF_SEND_MASK as u32, 0);
+            write_u32(mem, mailbox + OFF_HOST_SEQ as u32, wait_seq);
+            return;
+        }
+        self.note(input.frame, "refused: the battle ends as ran away");
+        end_as_ran(mem, mailbox, wait_seq);
+        self.refuse = Refuse::No;
+    }
+
+    /// Lets the battle go (it is over, or another begins): the last pieces out, the winner kept.
+    fn drop_battle(&mut self) {
+        self.drain(); // (the Guest's end and the winner may be the last pieces)
+        match self.battle.take() {
+            Some(Side::Host(h)) => {
+                if self.running_role == Role::Host
+                    && let Some(w) = h.winner()
+                {
+                    self.winner = our_view_of(w);
+                }
+            }
+            Some(Side::Guest(g)) => {
+                if let Some(w) = g.winner() {
+                    self.winner = guest_winner(w);
+                }
+            }
+            None => {}
+        }
+        self.mons = Default::default();
+        self.preview.status = 0; // (no screen without a battle on the engine)
+        self.pending_picks = None;
+        self.linger_battle = 0;
+        self.host_over = false;
+    }
+
+    /// The late Guest (outside a battle): keeps a finished shared battle's Host while its Guest
+    /// catches up. True = kept this frame.
+    ///
+    /// The Host of a shared battle that is over here while the Guest hasn't caught up (its or
+    /// our connection dropped) stays, so the Guest's late resume still gets everything up to its
+    /// end (2026-12-02: the Host finished alone during its own drop and the Guest waited for
+    /// ever). Let go once the Guest caught up, or after [`LINGER_MS`].
+    fn linger(&mut self, input: &FrameInput<'e>) -> bool {
+        let Some(Side::Host(host)) = &self.battle else { return false };
+        if self.linger_battle == 0 {
+            let battle = if self.running_role == Role::Host { self.running } else { 0 };
+            if battle == 0 || !host.guest_behind() {
+                return false;
+            }
+            self.linger_battle = battle;
+            self.linger_since = input.now_ms;
+            self.note(
+                input.frame,
+                &format!(
+                    "shared battle #{battle} is over here; the guest hasn't caught up: its host stays for it"
+                ),
+            );
+        }
+        self.feed();
+        self.drain();
+        self.host_notes(input.frame);
+        let behind = matches!(&self.battle, Some(Side::Host(h)) if h.guest_behind());
+        if behind && input.now_ms.saturating_sub(self.linger_since) < LINGER_MS {
+            return true;
+        }
+        let battle = self.linger_battle;
+        self.note(
+            input.frame,
+            &format!(
+                "shared battle #{battle}: {}",
+                if behind {
+                    "the guest never caught up: its host is let go"
+                } else {
+                    "the guest has caught up: its host is let go"
+                }
+            ),
+        );
+        false
+    }
+
+    /// In the battle's closing frames, a finished shared battle's Host kept for its Guest: the
+    /// Guest's pieces in, ours out, never stepped.
+    fn host_over_frame(&mut self, input: &FrameInput<'e>) {
+        if !matches!(self.battle, Some(Side::Host(_))) {
+            self.host_over = false;
+            return;
+        }
+        self.feed();
+        self.drain();
+        self.host_notes(input.frame);
+    }
+
+    /// The other game's pieces, into the battle (before its step).
+    fn feed(&mut self) {
+        let pieces = std::mem::take(&mut self.inbox);
+        for piece in pieces {
+            let taken = match &mut self.battle {
+                Some(Side::Host(h)) => h.receive(&piece),
+                Some(Side::Guest(g)) => g.receive(&piece),
+                None => Ok(()),
+            };
+            if let Err(e) = taken {
+                self.notes.push(format!("[engine] a piece from the other game wasn't taken: {e:#}"));
+            }
+        }
+    }
+
+    /// The pieces the battle has for the other game, into the outbox (the co-op session sends them).
+    fn drain(&mut self) {
+        let pieces = match &mut self.battle {
+            Some(Side::Host(h)) => h.take_outgoing(),
+            Some(Side::Guest(g)) => g.take_outgoing(),
+            None => return,
+        };
+        let battle = if self.running != 0 { self.running } else { self.linger_battle };
+        for piece in pieces {
+            self.outbox.push_back((battle, piece));
+            self.sent += 1;
+        }
+    }
+
+    /// The Host's own notes go to the log with the frame they were decided on.
+    fn host_notes(&mut self, frame: u32) {
+        let log = match &mut self.battle {
+            Some(Side::Host(h)) => h.take_log(),
+            Some(Side::Guest(g)) => g.take_log(),
+            None => return,
+        };
+        if !log.is_empty() {
+            self.notes.push(format!("[engine f={frame}] {}", serde_json::json!(log)));
+        }
+    }
+
+    // --- the co-op session's side ---------------------------------------------------------------
+
+    /// The next battle this game asks about is `shared`. Forgotten after
+    /// [`SHARED_WAIT_FRAMES`] without a battle (it never came).
+    pub fn set_shared(&mut self, shared: Shared) {
+        self.notes.push(format!(
+            "[engine] shared battle #{} next: we {} it ({})",
+            shared.battle,
+            if shared.host { "host" } else { "join" },
+            kind_words(shared.kind)
+        ));
+        self.shared_battle = shared.battle;
+        self.shared_host = shared.host;
+        self.shared_kind = shared.kind;
+        self.shared_level50 = shared.level50;
+        self.shared_panel = shared.partner_panel;
+        self.shared_affixes = shared.partner_affixes;
+        self.shared_partner = shared.partner;
+        self.shared_age = 0;
+        self.inbox.clear(); // (pieces of an older battle)
+    }
+
+    /// One piece from the other game (handed to the battle on the next frame).
+    pub fn receive(&mut self, piece: &str) {
+        self.inbox.push_back(piece.to_owned());
+        self.received += 1;
+    }
+
+    /// The next piece for the other game, with its battle's number.
+    pub fn next_outgoing(&mut self) -> Option<(u32, String)> {
+        self.outbox.pop_front()
+    }
+
+    /// The next piece's length in bytes (None = none waiting).
+    pub fn peek_outgoing(&self) -> Option<usize> {
+        self.outbox.front().map(|(_, piece)| piece.len())
+    }
+
+    pub fn partner_event(&mut self, event: PartnerEvent) {
+        match (event, &mut self.battle) {
+            (PartnerEvent::GuestAway, Some(Side::Host(h))) => h.set_guest_away(true),
+            (PartnerEvent::GuestBack, Some(Side::Host(h))) => h.set_guest_away(false),
+            (PartnerEvent::GuestGone, Some(Side::Host(h))) => h.set_guest_gone(),
+            (PartnerEvent::Abandon, battle) => {
+                self.shared_battle = 0;
+                if matches!(self.refuse, Refuse::Loading(Some(_))) {
+                    self.refuse = Refuse::Ran; // (waiting for the engine: no shared battle to host now)
+                }
+                match battle {
+                    Some(Side::Host(h)) if self.running_role == Role::Host => h.abandon(),
+                    Some(Side::Guest(g)) => g.host_gone(), // (we left: the same, ran away)
+                    _ => {}
+                }
+            }
+            (PartnerEvent::Resume, Some(Side::Guest(g))) => g.resume(),
+            (PartnerEvent::HostGone, battle) => {
+                if !self.shared_host {
+                    self.shared_battle = 0;
+                }
+                if let Some(Side::Guest(g)) = battle {
+                    g.host_gone();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // --- the battle panel's side ----------------------------------------------------------------
+
+    /// The Mega button: our place 0 / 1 Mega Evolves with its next move.
+    pub fn set_mega(&mut self, place: usize, on: bool) {
+        match &mut self.battle {
+            Some(Side::Host(h)) => h.set_mega(place, on),
+            Some(Side::Guest(g)) => g.set_mega(place, on),
+            None => {}
+        }
+    }
+
+    /// The Mega button as it is now, while the player picks: the panel's numbers are worked out
+    /// again for the Mega form (a Guest tells its Host). The choice itself is [`Link::set_mega`].
+    pub fn set_panel_mega(&mut self, place: usize, on: bool) {
+        match &mut self.battle {
+            Some(Side::Host(h)) => h.set_panel_mega(place, on),
+            Some(Side::Guest(g)) => g.set_panel_mega(place, on),
+            None => {}
+        }
+    }
+
+    /// The battle panel's numbers (JSON), or None (no battle on the engine, or still being
+    /// worked out). A Guest's come from its Host's engine.
+    pub fn panel_json(&mut self) -> Option<String> {
+        match &mut self.battle {
+            Some(Side::Host(h)) => h.panel_json(),
+            Some(Side::Guest(g)) => g.panel_json(),
+            None => None,
+        }
+    }
+
+    /// The battle's Pokémon rarity and affixes as the player may see them (JSON), or None.
+    pub fn affix_json(&mut self) -> Option<String> {
+        match &self.battle {
+            Some(Side::Host(h)) => Some(serde_json::json!(h.affix_view()).to_string()),
+            Some(Side::Guest(g)) => g.affix_json(),
+            None => None,
+        }
+    }
+
+    /// The team preview screen's picks: party places 0–5 in pick order, leads first. Handed to
+    /// the battle on the next frame, before it steps.
+    pub fn send_team_preview(&mut self, picks: &[u8]) {
+        if self.battle.is_some() {
+            self.pending_picks = Some(picks.to_vec());
+        }
+    }
+
+    /// The Pokémon IDs of the ability pop-ups in the queues handed to the game since the last
+    /// call, in order.
+    pub fn take_popups(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.popups)
+    }
+}
+
+/// The first live mailbox in main RAM (0 = none): at every 4th byte, as the game allocates.
+fn find_mailbox(mem: &impl GameMemory) -> u32 {
+    let ram = game::all(mem);
+    let base = duo_reader::memory::MAIN_RAM;
+    // Rust note: `step_by(4)` walks 0, 4, 8, …; `windows`-style slicing with `get` gives None
+    // past the end instead of stopping the program.
+    (0..ram.len().saturating_sub(0x1F))
+        .step_by(4)
+        .find(|&o| {
+            let addr = base + o as u32;
+            ram[o..o + 8] == MAGIC[..]
+                && u32::from_le_bytes([
+                    ram[o + OFF_SELF],
+                    ram[o + OFF_SELF + 1],
+                    ram[o + OFF_SELF + 2],
+                    ram[o + OFF_SELF + 3],
+                ]) == addr
+        })
+        .map_or(0, |o| base + o as u32)
+}
+
+/// The relay's wait answered with an end request: the battle ends as "ran away" (the Pokémon as
+/// they were, nothing earned).
+fn end_as_ran(mem: &mut impl GameMemoryWrite, mailbox: u32, wait_seq: u32) {
+    write_u32(mem, mailbox + OFF_RESULT as u32, RESULT_RAN);
+    write_u32(mem, mailbox + OFF_END_FLAGS as u32, END_COPY_CLIENTS);
+    write_u32(mem, mailbox + OFF_CAUGHT_POS as u32, 6);
+    write_u32(mem, mailbox + OFF_MON_COUNT as u32, 0);
+    if u32_at(mem, mailbox + OFF_VERSION as u32) >= 2 {
+        write_u32(mem, mailbox + OFF_REWARD_COUNT as u32, 0);
+    }
+    write_u32(mem, mailbox + OFF_REQUEST as u32, REQUEST_END);
+    write_u32(mem, mailbox + OFF_HOST_SEQ as u32, wait_seq);
+}
