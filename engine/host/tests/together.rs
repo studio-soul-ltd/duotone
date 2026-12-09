@@ -211,6 +211,89 @@ fn both_players_choose_at_once_whoever_is_slower() {
 }
 
 #[test]
+fn both_games_leave_the_white_opening_together() {
+    // Found 2026-12-08 (card qh15p4et): in a VS battle the host's game sat on the white opening
+    // while the guest's played its whole intro, then the guest's waited through the host's. The
+    // host's command 1 (which ends the white) waited for the guest's answer to its own command 1,
+    // which comes only after the guest's intro. Both games get command 1 within a few frames,
+    // whatever goes first (VS level 50, VS with Pick four, a battle together with an arrange).
+    const INTRO: usize = 300;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let as_foe = |mut p: Vec<GameMon>| {
+        for m in p.iter_mut() {
+            m.id += 12;
+        }
+        p
+    };
+    let six = |from: u8| {
+        vec![
+            tepig(from, 30),
+            snivy(from + 1, 30),
+            oshawott(from + 2, 30),
+            patrat(from + 3, 30),
+            lillipup(from + 4, 30),
+            pidove(from + 5, 30),
+        ]
+    };
+    let two = |from: u8| vec![tepig(from, 30), snivy(from + 1, 30)];
+    let four =
+        |from: u8| vec![tepig(from, 20), cottonee(from + 1, 20), snivy(from + 2, 20), oshawott(from + 3, 20)];
+    let wild = || vec![patrat(12, 4), lillipup(13, 4)];
+    let cases: Vec<(&str, RemoteKind, Game, Game)> = vec![
+        (
+            "VS: MonsCmd",
+            RemoteKind::Versus,
+            Game::versus(two(0), as_foe(two(0)), vec![]),
+            Game::versus(two(0), as_foe(two(0)), vec![]),
+        ),
+        (
+            "VS: MonsCmd + arrange",
+            RemoteKind::Versus,
+            Game::versus(six(0), as_foe(six(0)), vec![]),
+            Game::versus(six(0), as_foe(six(0)), vec![]),
+        ),
+        (
+            "together: arrange",
+            RemoteKind::Together,
+            Game::together(four(0), wild(), four(6), vec![]),
+            Game::together(four(0), wild(), four(6), vec![]),
+        ),
+    ];
+    // Collect the gaps of every case and assert once at the end, so every case reports.
+    let mut failures = Vec::new();
+    for (name, kind, mut hg, mut gg) in cases {
+        let battle_type = if kind == RemoteKind::Versus { SETUP_TRAINER } else { SETUP_WILD };
+        let mut host = shared(&engine, &data, battle_type, kind);
+        host.set_timeout(0);
+        let mut guest = Guest::new();
+        hg.intro = INTRO;
+        gg.intro = INTRO;
+        run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, guest, _| {
+            if let Some(p) = guest.team_preview() {
+                guest.set_team_preview(&(0..p.pick).collect::<Vec<_>>()).unwrap();
+            }
+        });
+        let log = host.take_log().join("\n");
+        let (h, g) =
+            (hg.setup_at.expect("the host's command 1"), gg.setup_at.expect("the guest's command 1"));
+        // Rust note: `a.abs_diff(b)` is |a - b| for unsigned numbers; plain `a - b` would panic
+        // (overflow) whenever `b` is the larger one.
+        if h.abs_diff(g) >= 10 {
+            failures.push(format!(
+                "{name}: command 1 reached the host's game at frame {h}, the guest's at {g} \
+                 (an intro is {INTRO} frames)\n{log}"
+            ));
+        }
+        // and both menus still open together after the intros
+        if hg.menus[0].abs_diff(gg.menus[0]) >= 10 {
+            failures.push(format!("{name}: menus {:?} {:?}", hg.menus, gg.menus));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
 fn the_host_ends_without_waiting_for_the_guests_end() {
     // the guest never answers its end request (its relay's battle is over); the host's own end
     // must not wait for that answer (in game it waited for the 2-minute time limit, 2026-11-30)

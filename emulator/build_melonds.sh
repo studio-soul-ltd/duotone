@@ -13,7 +13,9 @@
 #       built with --features release; docs/RELEASE.md). make release packages it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# DUOTONE_MELONDS_SRC = another melonDS clone (an agent's own): nothing here ever resets a tree
+# DUOTONE_MELONDS_SRC = another melonDS clone (an agent's own). Nothing here destroys work, but
+# setup_melonds.sh (run first) moves a clean tree detached at BASE or an older fork commit to REV:
+# to build an older commit, put the tree on a branch (git worktree add -b) or run cmake yourself
 SRC="${DUOTONE_MELONDS_SRC:-third_party/melonDS}"
 # DUOTONE_JOBS = compile jobs (default: every core; a busy Mac: 4)
 JOBS="${DUOTONE_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"   # (Windows: no sysctl; set -e stopped the build)
@@ -25,7 +27,8 @@ for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
 OUT=$SRC/build
 [ "$RELEASE" = 1 ] && OUT=$SRC/build-release
 
-# our fork at the pinned commit (clones / migrates if needed; never resets); --release: clean pin only
+# our fork at the pinned commit (clones / migrates if needed; never destroys work, but a clean
+# detached older tree moves to REV: see above); --release: clean pin only
 DUOTONE_MELONDS_SRC="$SRC" bash emulator/setup_melonds.sh $([ "$RELEASE" = 1 ] && echo --release)
 
 for p in cmake pkg-config sdl2 qt@6 libarchive enet zstd faad2; do

@@ -505,6 +505,7 @@ impl<'e> Host<'e> {
     /// (the guest hasn't played everything it was sent).
     pub(super) fn remote_gate(&mut self) -> (Option<Request>, bool) {
         let waiting = self.waiting; // (the last request we handed our own relay)
+        let opening = !self.clients_sent(); // (our own command 1 not handed out yet)
         let Some(r) = self.remote.as_mut() else { return (None, false) };
         if r.abandoned {
             return (Some(self.give_up("we left the room: the battle ends as ran away".to_owned())), false);
@@ -518,7 +519,12 @@ impl<'e> Host<'e> {
             r.blocked_frames = 0;
             return (None, true);
         }
-        if r.absent() || r.acked as usize >= r.stream.len() {
+        // The opening: until our own command 1 (it ends the white and starts the intro) has gone
+        // to our relay, nothing the guest still has to *play* holds ours, so both games load the
+        // battle at once. (An away guest and `abandoned` still do: both are handled above.) The
+        // guest's answer to its command 1 is waited for at our next wait, after our intro. Card
+        // qh15p4et.
+        if opening || r.absent() || r.acked as usize >= r.stream.len() {
             r.blocked_frames = 0;
             return (None, false);
         }

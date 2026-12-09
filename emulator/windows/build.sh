@@ -40,9 +40,10 @@ DUOTONE_MELONDS_SRC="$SRC" bash emulator/setup_melonds.sh $([ $RELEASE = 1 ] && 
 if [ $RELEASE = 1 ]; then
   # the player exe's icon and properties: our emblem (tools/app_icon.py; never the game's icon) for
   # the exe (res/melon.ico, the .rc's ICON 100) and the window (":/melon-icon" = res/icon/
-  # melon_256x256.png, main.cpp setWindowIcon); the .rc's version strings say Duotone (melonDS is
-  # credited in them and in About). They are tracked upstream files rewritten in place: restored
-  # with git checkout before writing and again when the script ends, so the tree is clean after.
+  # melon_256x256.png, main.cpp setWindowIcon); the .rc's version numbers (its names, Duotone /
+  # Studio Soul with melonDS credited, are in the fork's res/melon.rc.in itself since card
+  # lrctj5hc; windows_installer_test.py checks them). They are tracked files rewritten in place:
+  # restored with git checkout before writing and again when the script ends, so the tree is clean.
   RESTORE=(res/melon.ico res/icon/melon_256x256.png res/melon.rc.in res/xp.manifest.in)
   git -C "$SRC" checkout -- "${RESTORE[@]}"
   trap 'git -C "$SRC" checkout -- "${RESTORE[@]}"' EXIT
@@ -52,13 +53,7 @@ if [ $RELEASE = 1 ]; then
   while [ "$(echo "$RCV" | tr -cd , | wc -c)" -lt 3 ]; do RCV="$RCV,0"; done
   sed -i \
     -e "s/^FILEVERSION .*/FILEVERSION $RCV/" -e "s/^PRODUCTVERSION .*/PRODUCTVERSION $RCV/" \
-    -e 's/"CompanyName", ".*"/"CompanyName", "Studio Soul"/' \
     -e "s/\"FileVersion\", \".*\"/\"FileVersion\", \"$VERSION\"/" \
-    -e 's/"FileDescription", ".*"/"FileDescription", "Duotone"/' \
-    -e 's/"InternalName", ".*"/"InternalName", "Duotone"/' \
-    -e 's/"LegalCopyright", ".*"/"LegalCopyright", "Studio Soul. Duotone is built on melonDS (2016-2025 melonDS team). GPLv3"/' \
-    -e 's/"OriginalFilename", ".*"/"OriginalFilename", "Duotone.exe"/' \
-    -e 's/"ProductName", ".*"/"ProductName", "Duotone"/' \
     -e "s/\"ProductVersion\", \".*\"/\"ProductVersion\", \"$VERSION\"/" \
     "$SRC/res/melon.rc.in"
   # the exe's manifest (the .rc's resource 24): our name, Windows 10 / 11, and asInvoker = never

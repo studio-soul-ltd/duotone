@@ -14,7 +14,7 @@ Our melonDS: a fork of melonDS 1.1 (https://github.com/studio-soul-ltd/melonDS, 
 - Clicking the overlay works as the touch screen.
 - **Higher resolution:** `make controls` switches melonDS to its OpenGL view and OpenGL 3D renderer at
   4× the DS resolution (change `GL_SCALE` in `tools/configure_melonds.py`, or Config → Video settings).
-- **Battle panel** (`BattleScreen.cpp`, `BattleRead.cpp`): in battle, a panel on the right of the screen follows the game's
+- **Battle panel** (`BattlePanel.cpp`, `BattleRead.cpp`): in battle, a panel on the right of the screen follows the game's
   menus and presses the game's own buttons (click or keys **1–4**):
   - **Fight / Bag / Pokémon / Run**. Bag and Pokémon open the game's touch screens, so the panel shows
     the bottom-screen overlay for them and hides it again afterwards.
@@ -44,7 +44,7 @@ Our melonDS: a fork of melonDS 1.1 (https://github.com/studio-soul-ltd/melonDS, 
   settings.
 
 Build: `make emulator-setup` once (clones / migrates `third_party/melonDS` to the fork, never destroys work), then `make emulator` (needs `brew install cmake pkg-config sdl2 qt@6 libarchive enet zstd faad2`).
-A dev build builds the tree as it is and prints its branch / sha / uncommitted count against the pin; nothing is reset or applied (since 2026-12-05). `--release` builds (Mac, Windows, Android) refuse unless HEAD == `REV` and the tree is clean.
+A dev build builds the tree as it is and prints its branch / sha / uncommitted count against the pin; nothing is reset or applied (since 2026-12-05), with one move: a clean tree that is detached at `BASE` or at an older fork commit is moved to `REV` (`setup_melonds.sh`, which `make emulator` runs first). To build an older fork commit, put its worktree on a branch (`git worktree add -b`) or run cmake in it yourself. `--release` builds (Mac, Windows, Android) refuse unless HEAD == `REV` and the tree is clean.
 The app is built in `third_party/melonDS/build/melonDS.app` (gitignored) and `make run` uses it when it exists.
 `make controls` (with melonDS closed) sets "Top only" with the overlay hidden.
 
@@ -63,7 +63,7 @@ melonDS is GPL-3.0. The source of our build is the fork https://github.com/studi
 
 Changed files (the fork's changes over melonDS 1.1): `src/frontend/ScreenLayout.cpp` (overlay placement and touch mapping),
 `qt_sdl/Window.cpp` (swap in top-only mode toggles the overlay instead of switching to bottom-only),
-`qt_sdl/EmuThread.cpp` (X press signal, calls the battle panel each frame), `qt_sdl/BattlePanel.{h,cpp}` (new),
+`qt_sdl/EmuThread.cpp` (X press signal, calls the battle panel each frame), `qt_sdl/AppShell.{h,cpp}` and `qt_sdl/BattlePanel.{h,cpp}` (new),
 `qt_sdl/Screen.cpp` (draws the panel, routes clicks to it), `qt_sdl/Window.cpp` (1–9 keys),
 `qt_sdl/TextUI.{h,cpp}` (new), `GPU2D.h` / `GPU2D_Soft.cpp` (hidden layers and `HideRects`, parts of a BG layer not drawn).
 

@@ -212,6 +212,30 @@ fn terrains_and_sports_and_crafty_shield() {
 }
 
 #[test]
+fn a_terrain_shielding_a_pokemon_says_so() {
+    // battler's lines when a terrain stops a status (Misty), sleep (Electric) or a priority
+    // move (Psychic) aimed at a grounded Pokémon (battler's tests/terrain/*_terrain_test.rs)
+    let mut t = battle(&[33]);
+    let out = t.translate(
+        &lines(&[
+            "activate|mon:Zigzagoon,foe,1|move:Misty Terrain",
+            "activate|mon:Sylveon,me,1|move:Electric Terrain",
+            "activate|mon:Zigzagoon,foe,1|move:Psychic Terrain",
+        ]),
+        true,
+    );
+    clean(&out);
+    assert_eq!(
+        out.commands,
+        vec![
+            c(SET_MESSAGE, &[ours("set", "misty_terrain_protected"), FOE]),
+            c(SET_MESSAGE, &[ours("set", "electric_terrain_protected"), ME]),
+            c(SET_MESSAGE, &[ours("set", "psychic_terrain_protected"), FOE]),
+        ]
+    );
+}
+
+#[test]
 fn abilities_and_items_open_their_banner_or_say_their_item() {
     let mut t = battle(&[33]);
     let out = t.translate(

@@ -21,8 +21,8 @@
 # player would have to uninstall, which deletes the app's folder: their saves). Without it the
 # release APK is signed with the debug key and the build says so loudly (a trial, not for players).
 #
-# Needs: the Android SDK + NDK 27 + CMake 3.22 (Android Studio's SDK Manager), a JDK 17 or 21
-# for Gradle, and Python 3.9+. Downloads into third_party/ (gitignored): Qt 6.8.3 for macOS
+# Needs: the Android SDK + platform android-36 + NDK 27 + CMake 3.22 (Android Studio's SDK
+# Manager), a JDK 17 or 21 for Gradle, and Python 3.9+. Downloads into third_party/ (gitignored): Qt 6.8.3 for macOS
 # and Android (aqtinstall), zstd, libarchive and enet sources (built for Android).
 # The app (com.duotone.melonds) reads everything from Android/data/<package>/files:
 #   build/Duotone.nds (+ .sav), build/battle_data.tsv, build/icons/, build/item_icons/, build/type_icons/, assets/ (the font).
@@ -40,6 +40,8 @@ TP=$ROOT/third_party
 SDK=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}
 NDK=${ANDROID_NDK_ROOT:-$(ls -d "$SDK"/ndk/27.* 2>/dev/null | tail -1)}
 CM=$(ls -d "$SDK"/cmake/3.22.*/bin 2>/dev/null | tail -1)   # Qt 6.8 doesn't work with CMake 4
+# Pinned: Qt 6.8 compiles against the newest platform and misreads "android-37.2" (card z2m4z949)
+PLATFORM=android-36
 QTV=6.8.3
 QT=$TP/qt/$QTV
 DEPS=$TP/android-deps
@@ -47,6 +49,7 @@ ADB=$SDK/platform-tools/adb
 PKG=com.duotone.melonds
 [ -d "$NDK" ] || { echo "error: Android NDK 27 not found in $SDK/ndk" >&2; exit 1; }
 [ -x "$CM/cmake" ] || { echo "error: CMake 3.22 not found in $SDK/cmake (SDK Manager: CMake 3.22.1)" >&2; exit 1; }
+[ -d "$SDK/platforms/$PLATFORM" ] || { echo "error: $PLATFORM not found in $SDK/platforms (SDK Manager: Android 16 SDK Platform)" >&2; exit 1; }
 for j in "${JAVA_HOME:-}" $(/usr/libexec/java_home -v 21 2>/dev/null) $(/usr/libexec/java_home -v 17 2>/dev/null); do
     [ -n "$j" ] && [ -x "$j/bin/java" ] && "$j/bin/java" -version 2>&1 | grep -qE '"(17|21)\.' && { JDK=$j; break; }
 done
@@ -178,7 +181,7 @@ cmake -S "$SRC" -B "$B" -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_VERSION_CODE
     -DCMAKE_TOOLCHAIN_FILE=$QT/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake \
     -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QT/macos -DANDROID_SDK_ROOT=$SDK -DANDROID_NDK_ROOT=$NDK \
     -DANDROID_DEPS=$DEPS/arm64 -DENABLE_GDBSTUB=OFF -DENABLE_JIT=ON -DENABLE_LTO_RELEASE=OFF -Wno-dev >/dev/null
-JAVA_HOME=$JDK cmake --build "$B"
+JAVA_HOME=$JDK ORG_GRADLE_PROJECT_androidCompileSdkVersion=$PLATFORM cmake --build "$B"
 BT=$(ls -d "$SDK"/build-tools/* | tail -1)
 KS=$HOME/.android/debug.keystore
 [ -f "$KS" ] || "$JDK/bin/keytool" -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey \

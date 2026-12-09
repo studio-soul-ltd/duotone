@@ -6,4 +6,4 @@ BRANCH=duotone
 # upstream melonDS 1.1
 BASE=b86390e4428bf38ce4c1ce0e9ca446d6d25955e8
 # the commit of our fork that Duotone builds
-REV=e7c9e1c32a86c3da37ae31960e64d052181e7198
+REV=c0703c3517fdfdd688c6f4b79d308a87d92dbc52

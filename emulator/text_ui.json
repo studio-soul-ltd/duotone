@@ -11,10 +11,12 @@
   },
   "strbuf": "u16 capacity, u16 length, u32 magic 0xB6F8D2EC, u16 text. Field messages: capacity 0x500 (expanded text and its template side by side); Juniper intro 0x640; battle 0x300. Codes: 0xFFFE newline, 0xF000 tag count params: BE01 new page (waits for A), BE00 scroll, FF00 p colour (0 normal, else blue), BD01 seen before an article.",
   "printer": {
-    "_doc": "GFL print-stream task. P = text cursor (pointer into the STRBUF text being printed; = text end when done). P + 0x38 = task function 0x02021FB5 (static ARM9), P - 0xC = BMPWIN, P - 0x10 = status. Old printers stay allocated with stale cursors: valid only if the cursor lies inside a STRBUF's text and the window is open. While a list menu is up, the game may build the menu strings in the same 0x500 message buffer, so the overlay keeps the text it saw before.",
+    "_doc": "GFL print-stream task. P = text cursor (pointer into the STRBUF text being printed; = text end when done). P + 0x38 = task function 0x02021FB5 (static ARM9), P - 0xC = BMPWIN, P - 0x10 = status. Old printers stay allocated with stale cursors: valid only if the cursor lies inside a STRBUF's text and the window is open. While a list menu is up, the game may build the menu strings in the same 0x500 message buffer, so the overlay keeps the text it saw before. At a scroll (F000 BE00): u8 at P - 0x14 = 1 while waiting for A (scroll or page), 0 running, 2 done; u8 at P + 0xB = pixels the window has scrolled (4 a frame, 16 = one line; stale afterwards); u8 at P + 0xE = 6 while scrolling. While waiting at a scroll the cursor is already past the code and its newline (2026-12-08, card m8grx434).",
     "task_function": "0x02021FB5",
     "task_from_cursor": "0x38",
-    "bmpwin_from_cursor": "-0xC"
+    "bmpwin_from_cursor": "-0xC",
+    "wait_from_cursor": "-0x14",
+    "scrolled_px_from_cursor": "0xB"
   },
   "menu_list": {
     "_doc": "BMPMENULIST work, heap block named 'bmp_menulist.c' (expanded heap: u16 0x5544 'UD' = used / 0x4652 'RF' = free at name - 0x14; the data starts 0x1C after the name for choice lists, 0x18 for the Poke Mart's Buy / Sell / No thanks! menu (state 2, re-saved 2026-11-18), so both are tried). Used by Yes/No, script choice lists and the Mart. +0x00 item array of (STRBUF*, u32 param; Cancel = 0xFFFFFFFE), +0x0C u16 count, +0x0E u16 rows shown, +0x18 caller work, +0x24 -> PRINT_UTIL (+0 BMPWIN), +0x40 u16 first row shown, +0x42 u16 cursor row (selected item = +0x40 + +0x42).",

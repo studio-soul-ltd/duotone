@@ -280,6 +280,12 @@ impl Translator {
             ("fieldend", "electricterrain" | "grassyterrain" | "mistyterrain" | "psychicterrain") => {
                 self.std(STD_TERRAIN_OVER)
             }
+            // a terrain stopping something aimed at a grounded Pokémon: battler writes
+            // `activate|mon:X|move:Misty Terrain` (a status, confusion or Yawn stopped),
+            // Electric Terrain (sleep or Yawn), Psychic Terrain (a priority move)
+            ("activate", "mistyterrain") => self.say(me(self)?.1, our_set("misty_terrain_protected")),
+            ("activate", "electricterrain") => self.say(me(self)?.1, our_set("electric_terrain_protected")),
+            ("activate", "psychicterrain") => self.say(me(self)?.1, our_set("psychic_terrain_protected")),
             ("fieldstart", "watersport") => self.std(STD_FIRE_WEAKENED),
             ("fieldstart", "mudsport") => self.std(STD_ELECTRIC_WEAKENED),
             ("fieldend", "watersport") => self.std(our_std("water_sport_end")),
@@ -446,12 +452,6 @@ impl Translator {
                 self.put(SET_MESSAGE, &[text, id]);
                 self.put(ABILITY_POPUP_OUT, &[holder]);
                 Ok(true)
-            }
-            ("block", _) if from == "mistyterrain" || from == "movemistyterrain" => {
-                self.say(me(self)?.1, our_set("misty_terrain_protected"))
-            }
-            ("block", _) if from == "electricterrain" || from == "moveelectricterrain" => {
-                self.say(me(self)?.1, our_set("electric_terrain_protected"))
             }
             ("start", "mimic") => {
                 let id = me(self)?.1;

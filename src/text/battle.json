@@ -717,6 +717,15 @@
     "The foe's {code 0102 0}\ndropped its {code 0109 1}!"
    ],
    "_why": "dungeon loot (docs/BATTLE_ENGINE.md 'Dungeon wild battles'): a wild Pokemon defeated in a dungeon drops an item (argument 1); engine/host/src/translate.rs on_faint"
+  },
+  "psychic_terrain_protected": {
+   "line": 1421,
+   "text": [
+    "{code 0102 0} is shielded\nby the Psychic Terrain!",
+    "The wild {code 0102 0} is\nshielded by the Psychic Terrain!",
+    "The foe's {code 0102 0} is\nshielded by the Psychic Terrain!"
+   ],
+   "_why": "Psychic Terrain stopping a priority move aimed at a grounded Pokemon (battler: activate|mon:X|move:Psychic Terrain); engine/host/src/translate/engine8.rs"
   }
  },
  "std": {

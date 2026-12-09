@@ -10,7 +10,7 @@ SOURCE CODE (GNU GPL version 3)
   The complete corresponding source code of this build is at
   https://github.com/studio-soul-ltd/duotone (tag v0.1.0: the Rust library linked into it and
   the build scripts) and at
-  https://github.com/studio-soul-ltd/melonDS/tree/e7c9e1c32a86c3da37ae31960e64d052181e7198
+  https://github.com/studio-soul-ltd/melonDS/tree/c0703c3517fdfdd688c6f4b79d308a87d92dbc52
   (melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). We keep it
   there for at least three years after this release and for as long as we offer this build; if
   it is ever missing, ask us (the contact on the download page) and we will send it.
@@ -246,8 +246,8 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: regex-automata 0.4.19  [MIT OR Apache-2.0]  LICENSES/rust/regex-automata-0.4.19/
   crate: regex-syntax 0.8.12  [MIT OR Apache-2.0]  LICENSES/rust/regex-syntax-0.8.12/
   crate: scopeguard 1.2.0  [MIT OR Apache-2.0]  LICENSES/rust/scopeguard-1.2.0/
-  crate: serde 1.0.229  [MIT OR Apache-2.0]  LICENSES/rust/serde-1.0.229/
-  crate: serde_core 1.0.229  [MIT OR Apache-2.0]  LICENSES/rust/serde_core-1.0.229/
+  crate: serde 1.0.230  [MIT OR Apache-2.0]  LICENSES/rust/serde-1.0.230/
+  crate: serde_core 1.0.230  [MIT OR Apache-2.0]  LICENSES/rust/serde_core-1.0.230/
   crate: serde_json 1.0.157  [MIT OR Apache-2.0]  LICENSES/rust/serde_json-1.0.157/
   crate: sha1_smol 1.0.1  [BSD-3-Clause]  LICENSES/rust/sha1_smol-1.0.1/
   crate: simd-adler32 0.3.10  [MIT]  LICENSES/rust/simd-adler32-0.3.10/
@@ -266,7 +266,7 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   build: proc-macro-crate 1.3.1  [MIT OR Apache-2.0]
   build: proc-macro2 1.0.107  [MIT OR Apache-2.0]
   build: quote 1.0.47  [MIT OR Apache-2.0]
-  build: serde_derive 1.0.229  [MIT OR Apache-2.0]
+  build: serde_derive 1.0.230  [MIT OR Apache-2.0]
   build: serde_string_enum 0.2.1  [MIT]
   build: syn 2.0.119  [MIT OR Apache-2.0]
   build: syn 3.0.10  [MIT OR Apache-2.0]

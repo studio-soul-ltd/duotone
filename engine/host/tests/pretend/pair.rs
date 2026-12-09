@@ -136,6 +136,11 @@ pub struct Game {
     /// frames later).
     pub frames: usize,
     pub menus: Vec<usize>,
+    /// Frames the clients take to load the battle (command 1: the game's opening, white until
+    /// it arrives, then the intro); the relay is busy meanwhile. 0 = at once.
+    pub intro: usize,
+    /// The frame command 1 arrived (the white opening ended), once it has.
+    pub setup_at: Option<usize>,
     /// Every `45 Experience` (ID, amount).
     pub exp_shown: Vec<(u32, u32)>,
     pub arranged: Vec<Vec<u8>>,
@@ -175,6 +180,8 @@ impl Game {
             busy: 0,
             frames: 0,
             menus: vec![],
+            intro: 0,
+            setup_at: None,
             exp_shown: vec![],
             arranged: vec![],
             levelled: false,
@@ -265,6 +272,10 @@ impl Game {
         self.commands.push(cmd);
         self.answers = vec![vec![0; 4]; self.mons.len()];
         match cmd {
+            ACMD_SETUP => {
+                self.setup_at = Some(self.frames);
+                self.busy = self.intro;
+            }
             ACMD_SERVER_COMMANDS => {
                 for (c, args) in scq::decode(data).expect("the clients read every command") {
                     match c {

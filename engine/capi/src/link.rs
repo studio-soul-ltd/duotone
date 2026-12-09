@@ -300,7 +300,32 @@ pub unsafe extern "C" fn duo_link_new(settings: *const DuoLinkSettings) -> *mut 
         s.test_give_up = c.test_give_up != 0;
         s.preview_screen = c.preview_screen != 0;
     }
+    s.seed = test_seed();
     Box::into_raw(Box::new(DuoLink { link: Link::new(s) }))
+}
+
+/// Tests only: `IRON_ENGINE_TEST_SEED=<number>` gives every battle this link hosts that seed, so
+/// the engine's dice play the same each run. `None` (players): a new seed from the clock per
+/// battle. Read here so melonDS needs no change (test windows pass `IRON_*` as environment).
+fn test_seed() -> Option<u64> {
+    // no test switches in the player build (tools/release/check.py checks the name is absent)
+    if cfg!(feature = "release") {
+        return None;
+    }
+    parse_seed(std::env::var("IRON_ENGINE_TEST_SEED").ok().as_deref())
+}
+
+/// The seed a switch's text names: a decimal number, or hexadecimal after `0x`. `None` when it's
+/// missing, empty or not a number (a typo then plays like a player's game, not a fixed seed).
+fn parse_seed(text: Option<&str>) -> Option<u64> {
+    let t = text?.trim();
+    // Rust note: `strip_prefix` gives `Some(rest)` when `t` starts with "0x"; the `match` then
+    // reads the digits in base 16 or base 10. Both give a `Result` (`Err` for anything that
+    // isn't a number), which `.ok()` turns into an `Option`.
+    match t.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => t.parse().ok(),
+    }
 }
 
 /// Frees a link (null is ignored), and its battle with it.
@@ -564,4 +589,21 @@ pub unsafe extern "C" fn duo_link_take_popups(link: *mut DuoLink, out: *mut u8, 
     // SAFETY: `out` has room for `cap` >= n bytes.
     unsafe { ptr::copy_nonoverlapping(ids.as_ptr(), out, n) };
     n
+}
+
+// Rust note: `#[cfg(test)]` compiles this module only for `cargo test`; `use super::*` brings in
+// the file's own functions, private ones too.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_test_seed_reads_decimal_and_hex_and_nothing_else() {
+        assert_eq!(parse_seed(Some("42")), Some(42));
+        assert_eq!(parse_seed(Some(" 0x5EED ")), Some(0x5EED));
+        assert_eq!(parse_seed(None), None, "unset: the clock (players)");
+        for bad in ["", "seven", "-1", "0x", "0xZZ"] {
+            assert_eq!(parse_seed(Some(bad)), None, "{bad:?}");
+        }
+    }
 }
