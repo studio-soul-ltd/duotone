@@ -16,6 +16,8 @@
 //! - [`ai_levels`]: each trainer's Foe AI level and archetype (src/vgc/ai_levels.json);
 //! - [`rewards`]: what a battle gives (EXP with the level cap, banked EXP, EVs, the Amulet
 //!   Coin), the game's way (Engine 3);
+//! - [`ev_ceiling`]: the badge-paced EV ceiling (Pocket piece 7) for battles, trainers' teams,
+//!   the island and the app's stat training;
 //! - [`host`]: the state machine ([`Host::step`]: a snapshot in, a request out); with
 //!   [`Host::new_remote`] it also runs a **Battle together** / **VS battle** for the guest's game
 //!   (Engine 5);
@@ -31,6 +33,7 @@
 
 pub mod ai_levels;
 pub mod dungeons;
+pub mod ev_ceiling;
 pub mod guest;
 pub mod host;
 pub mod link;

@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use duo_ondevice::learnable::LearnData;
 use duo_reader::edit;
 use duo_reader::growth;
 use duo_reader::heap;
@@ -268,6 +269,89 @@ pub unsafe extern "C" fn duo_record_swap_moves(bytes: *mut u8, len: usize, a: c_
     // SAFETY: the caller promises `len` writable bytes at `bytes`.
     let raw = unsafe { std::slice::from_raw_parts_mut(bytes, len) };
     c_int::from(edit::swap_moves(raw, a, b).is_ok())
+}
+
+/// The Moves screen's anytime swap in a record of either form held by the caller: move `mv`
+/// into place `slot` (0-3) with `pp` PP (its full PP from the ROM's move data) and no PP Ups, as
+/// the game's `PokeParty_SetMove`. Returns the move that was there (0 = the place was empty), -1 =
+/// not done (nothing changed): no move, a place past 3, the move known in another place, or not a
+/// record.
+///
+/// # Safety
+/// `bytes` points at `len` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_record_set_move(
+    bytes: *mut u8,
+    len: usize,
+    slot: c_int,
+    mv: u16,
+    pp: u8,
+) -> c_int {
+    let Ok(slot) = usize::try_from(slot) else { return -1 };
+    if bytes.is_null() {
+        return -1;
+    }
+    // SAFETY: the caller promises `len` writable bytes at `bytes`.
+    let raw = unsafe { std::slice::from_raw_parts_mut(bytes, len) };
+    edit::set_move(raw, slot, mv, pp).map_or(-1, c_int::from)
+}
+
+/// One entry of the Moves screen's "Can learn" list ([`duo_learnable`]).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct DuoLearnable {
+    pub mv: u16,
+    /// 0 = its own learnset, else the earlier evolution whose learnset has it
+    pub from: u16,
+    /// the level it is learned at (0 = on evolving)
+    pub level: u8,
+}
+
+/// The Moves screen's "Can learn" list (duo_ondevice::learnable): every level-up move a Pokémon of
+/// `species` / `form` could have learned by `level`, its earlier evolutions' included, newest
+/// first, from the ROM's base data (a/0/1/6), learnsets (a/0/1/8) and evolutions (a/0/1/9) the
+/// caller hands over. Writes up to `cap` entries to `out`; returns how many there are in all.
+///
+/// # Safety
+/// Each of `personal`, `learnsets`, `evolutions` points at its `_len` readable bytes (or is null
+/// with length 0); `out` at `cap` writable entries (or is null with cap 0).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)] // (a C interface: three byte buffers with their lengths)
+pub unsafe extern "C" fn duo_learnable(
+    personal: *const u8,
+    personal_len: usize,
+    learnsets: *const u8,
+    learnsets_len: usize,
+    evolutions: *const u8,
+    evolutions_len: usize,
+    species: u16,
+    form: u8,
+    level: u8,
+    out: *mut DuoLearnable,
+    cap: usize,
+) -> c_int {
+    let slice = |p: *const u8, n: usize| -> &[u8] {
+        if p.is_null() || n == 0 {
+            &[]
+        } else {
+            // SAFETY: the caller promises `n` readable bytes at `p` for this call.
+            unsafe { std::slice::from_raw_parts(p, n) }
+        }
+    };
+    let data = LearnData::new(
+        slice(personal, personal_len),
+        slice(learnsets, learnsets_len),
+        slice(evolutions, evolutions_len),
+    );
+    let list = data.learnable(species, form, level);
+    if !out.is_null() {
+        // SAFETY: the caller promises `cap` writable entries at `out`.
+        let dst = unsafe { std::slice::from_raw_parts_mut(out, cap) };
+        for (d, l) in dst.iter_mut().zip(&list) {
+            *d = DuoLearnable { mv: l.mv, from: l.from, level: l.level };
+        }
+    }
+    c_int::try_from(list.len()).unwrap_or(c_int::MAX)
 }
 
 /// Flips marking `mark` (0-5: circle, triangle, square, heart, star, diamond) in a record of

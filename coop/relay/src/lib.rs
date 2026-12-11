@@ -45,9 +45,9 @@
 //! use async I/O (e.g. the `tokio` crate) instead of two threads per connection.
 
 use coop_protocol::{
-    protocol_compatible, read_message, write_message, Message, RoomRequest, RoomSettings, MAX_CHAT,
-    MAX_ENGINE_BODY, MAX_PARTY, OLDEST_PROTOCOL_VERSION, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE,
-    ROOM_CODE_LENGTH, ROOM_CODE_LETTERS, SILENCE_TIMEOUT,
+    protocol_compatible, read_message, write_message, Learning, Message, RoomRequest, RoomSettings, MAX_CHAT,
+    MAX_ENGINE_BODY, MAX_LEARNING_NAME, MAX_PARTY, OLDEST_PROTOCOL_VERSION, PARTY_POKEMON_BYTES,
+    PROTOCOL_VERSION, RESUME_GRACE, ROOM_CODE_LENGTH, ROOM_CODE_LETTERS, SILENCE_TIMEOUT,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -785,8 +785,15 @@ fn relay_messages(
                 }
                 Message::BattleStart { player_id: id, battle, kind, foes, trainer, level50 }
             }
-            // v18: the dungeon claim goes on as it is (docs/COOP.md "Dungeons: one player at a time")
-            Message::Busy { busy, dungeon, .. } => Message::Busy { player_id: id, busy, dungeon },
+            // v18: the dungeon claim goes on as it is (docs/COOP.md "Dungeons: one player at a time");
+            // v20: a move offer's Pokemon name, cut to MAX_LEARNING_NAME characters (as chats are)
+            Message::Busy { busy, dungeon, learning, .. } => {
+                let learning = learning.map(|l| Learning {
+                    species: l.species,
+                    name: l.name.chars().take(MAX_LEARNING_NAME).collect(),
+                });
+                Message::Busy { player_id: id, busy, dungeon, learning }
+            }
             Message::BattleDecline { battle, .. } => Message::BattleDecline { player_id: id, battle },
             Message::Engine { on, panel, affixes, .. } => {
                 Message::Engine { player_id: id, on, panel, affixes }

@@ -518,6 +518,61 @@ pub unsafe extern "C" fn coop_peer_busy(client: *const Client, index: c_int) -> 
     usize::try_from(index).ok().and_then(|i| peers.get(i)).is_some_and(|p| p.busy) as c_int
 }
 
+/// Protocol 20 (docs/MOVES_SCREEN.md "Co-op"): our own Pokemon's move offer in a battle together,
+/// every frame: `species` its national dex number and `name` its name as our game shows it, or
+/// `species` 0 (any `name`, NULL too) = not choosing. A change goes to the others at once (on a
+/// `busy`). Returns 1 if sent or nothing changed, 0 with no client or a failed write.
+///
+/// # Safety
+/// `client` as for `coop_send_state`; `name` must be NULL or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn coop_set_learning(
+    client: *const Client,
+    species: u16,
+    name: *const c_char,
+) -> c_int {
+    // SAFETY: as documented above.
+    let Some(client) = (unsafe { client.as_ref() }) else {
+        return 0;
+    };
+    let learning = if species == 0 {
+        None
+    } else {
+        // SAFETY: documented as NULL or a NUL-terminated string (NULL or not UTF-8: no name).
+        let name = unsafe { read_c_string(name) }.unwrap_or_default();
+        Some(coop_protocol::Learning { species, name: name.to_owned() })
+    };
+    client.set_learning(learning).is_ok() as c_int
+}
+
+/// Protocol 20: whether the other player at `index` (as [`coop_peer`]) is choosing a move for
+/// their own Pokemon in a battle together. Returns its species (0 = not choosing, no such player,
+/// or a v19 game) and copies its name into `out` (NUL-terminated, cut to fit).
+///
+/// # Safety
+/// `client` as for `coop_send_state`; `out` must be NULL or point to `cap` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn coop_peer_learning(
+    client: *const Client,
+    index: c_int,
+    out: *mut c_char,
+    cap: usize,
+) -> c_int {
+    // SAFETY: as documented above.
+    let Some(client) = (unsafe { client.as_ref() }) else {
+        return 0;
+    };
+    let peers = client.peers();
+    let Some(learning) =
+        usize::try_from(index).ok().and_then(|i| peers.get(i)).and_then(|p| p.learning.as_ref())
+    else {
+        return 0;
+    };
+    // SAFETY: documented as NULL or `cap` writable bytes.
+    unsafe { copy_c_string(&learning.name, out, cap) };
+    c_int::from(learning.species)
+}
+
 /// One player per dungeon (protocol 18; `Client::dungeon_frame`, docs/COOP.md "Dungeons: one
 /// player at a time"), once a frame: `held` = the dungeon (zone) our game holds, 0 none; `inside`
 /// 1 = we're in it; `ask_zone` / `ask_id` = what the game asks to go into now (0 = nothing).

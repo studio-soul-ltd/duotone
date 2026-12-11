@@ -1,0 +1,26 @@
+{
+  "_doc": "Which of the game's models and pictures draw the Pocket Dimension's island (flyview::island::kit; docs/POCKET_DIMENSION.md 'Built: the island renderer'). Numbers and names only: everything is read from the player's ROM at run time. zone = whose texture set / building pack; map = a/0/0/8 file; tiles = a box on that map's block (x0, z0, x1, z1); turn = degrees counter-clockwise from above. 'islandview parts' lists what a zone has.",
+  "ground": {
+    "grass": { "zone": 427, "map": 280, "material": "grass01ax" },
+    "cliff": { "zone": 427, "map": 279, "material": "yamagake01" },
+    "rim": { "zone": 427, "map": 279, "material": "gake1_1" }
+  },
+  "buildings": {
+    "house": { "from": "building", "zone": 445, "id": 311 },
+    "well": { "from": "building", "zone": 427, "id": 24 },
+    "tree": { "from": "tree", "zone": 427, "map": 9 },
+    "farm": { "from": "piece", "zone": 427, "map": 279,
+              "materials": ["C12_saien01", "C12_saien02", "C12_saien03", "C12_saien04", "C12_saien05", "C12_saku01", "C12_saku02"],
+              "tiles": [18.5, 20.4, 22.2, 25.8] },
+    "mine": { "from": "mound", "rock": { "zone": 427, "map": 279, "material": "C12_tile02" } },
+    "bench": { "from": "building", "zone": 427, "id": 26, "scale": 1.5 },
+    "machine": { "from": "building", "zone": 427, "id": 155 }
+  },
+  "decorations": {
+    "fence": { "from": "panel", "picture": { "zone": 427, "map": 279, "material": "C12_saku01" } },
+    "lamp": { "from": "piece", "zone": 427, "map": 280, "materials": ["C12_ight", "C12_l_hikari"], "tiles": [0.5, 4.5, 2.5, 6.5] },
+    "flowers": { "from": "bed", "side": { "zone": 427, "map": 279, "material": "C12_kadan01" },
+                 "top": { "zone": 427, "map": 279, "material": "C12_kadan02" } },
+    "path": { "from": "tile", "picture": { "zone": 445, "map": 620, "material": "michi01b" } }
+  }
+}

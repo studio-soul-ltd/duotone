@@ -14,7 +14,7 @@
 //! save     where the Pokémon are: a party, the save's data in RAM (boxes, badges, Pokédex)
 //! heap     the game's heap blocks, found by name (its screens, the battle's set-up)
 //! growth   a box Pokémon's level and stats (Gen 5's formulas)
-//! edit     changes to one party record's bytes (EVs, level): never the game's memory
+//! edit     changes to one party record's bytes (EVs, level, moves): never the game's memory
 //! tables   battle_data.tsv: names, moves, items, zones … read once
 //! store    the tables for every screen, hot-reloaded when the file or the icon folders change
 //! ```

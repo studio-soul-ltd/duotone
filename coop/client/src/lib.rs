@@ -40,7 +40,7 @@ pub use playout::Playout;
 pub use together::{together_route, TogetherRoute};
 
 use coop_protocol::{
-    from_hex, read_message, to_hex, write_message, BattleKind, Message, PlayerState, RoomRequest,
+    from_hex, read_message, to_hex, write_message, BattleKind, Learning, Message, PlayerState, RoomRequest,
     RoomSettings, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE, SILENCE_TIMEOUT,
 };
 use std::collections::{HashMap, VecDeque};
@@ -84,6 +84,9 @@ pub struct Peer {
     /// True when their game takes the Host's affix view and wild rolls (protocol 17's `engine`
     /// `affixes`); a protocol 15 / 16 game never says so.
     pub engine_affixes: bool,
+    /// Protocol 20: their own Pokemon has a move offer up in a battle together (they're choosing
+    /// which move to forget), from their latest `busy`; `None` = not choosing (or a v19 game).
+    pub learning: Option<Learning>,
 }
 
 /// One piece of a battle on the Host's battle engine, from another player (protocol 15's
@@ -155,6 +158,9 @@ struct Shared {
     rtt_ms: Option<u32>,
     /// One player per dungeon (protocol 18, `dungeon.rs`): our claim and everyone else's.
     gate: dungeon::Gate,
+    /// Protocol 20: our own Pokemon's move offer in a battle together, carried by every `busy` we
+    /// send (`None` = not choosing).
+    learning: Option<Learning>,
 }
 
 /// A battle together (or a VS battle) that started on another player's game, on its battle
@@ -433,10 +439,31 @@ impl Client {
     /// `Message::Busy`).
     pub fn send_busy(&self, busy: bool) -> io::Result<()> {
         self.last_busy.store(busy, Ordering::Relaxed);
-        let dungeon = Some(self.shared.lock().unwrap().gate.claim());
-        let message = Message::Busy { player_id: self.player_id, busy, dungeon };
+        let (dungeon, learning) = {
+            let s = self.shared.lock().unwrap();
+            (Some(s.gate.claim()), s.learning.clone())
+        }; // (the lock ends before the network write)
+        let message = Message::Busy { player_id: self.player_id, busy, dungeon, learning };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
+    }
+
+    /// Protocol 20 (docs/MOVES_SCREEN.md "Co-op"): our own Pokemon's move offer in a battle
+    /// together, `None` once it's answered or gone. Call it every frame: when it changes a `busy`
+    /// goes out at once (with our last busy and dungeon claim), and every later `busy` repeats it,
+    /// so a partner who joins later hears it too.
+    ///
+    /// Rust note: `Option<Learning>` is passed by value: the caller hands it over (moves it), and
+    /// we keep it without copying the name.
+    pub fn set_learning(&self, learning: Option<Learning>) -> io::Result<()> {
+        {
+            let mut s = self.shared.lock().unwrap();
+            if s.learning == learning {
+                return Ok(());
+            }
+            s.learning = learning;
+        }
+        self.send_busy(self.last_busy.load(Ordering::Relaxed))
     }
 
     /// One player per dungeon (protocol 18; `dungeon.rs`, docs/COOP.md "Dungeons: one player at a
@@ -461,6 +488,7 @@ impl Client {
                 player_id: self.player_id,
                 busy: self.last_busy.load(Ordering::Relaxed),
                 dungeon: Some(claim),
+                learning: self.shared.lock().unwrap().learning.clone(),
             };
             let mut writer = self.writer.lock().unwrap();
             // a failed write is the connection going: the reader notices and reconnects
@@ -750,6 +778,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     engine_said: false,
                     engine_panel: false,
                     engine_affixes: false,
+                    learning: None,
                 });
                 s.playouts.remove(&player_id);
                 s.gate.joined(player_id); // they hear our dungeon claim afresh
@@ -809,9 +838,11 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
             Message::Settings { settings, .. } => s.settings = Some(settings),
             Message::BattleDecline { battle, .. } => s.battle_decline = Some(battle),
             Message::RoomClosed { reason } => s.closed = Some(reason),
-            Message::Busy { player_id, busy, dungeon } => {
+            Message::Busy { player_id, busy, dungeon, learning } => {
                 if let Some(peer) = s.peers.iter_mut().find(|p| p.id == player_id) {
                     peer.busy = busy;
+                    // v20: every busy says it afresh (left out = not choosing)
+                    peer.learning = learning;
                 }
                 // v18: their dungeon claim (an older game's busy has none: no news)
                 if let Some(claim) = dungeon {

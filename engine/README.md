@@ -29,11 +29,12 @@ three speed fixes (a turn ~14.4 → ~8.9 ms in our bench). Rules are unchanged.
 | `core/src/party.rs` | One game Pokémon as plain numbers (`PartyMon`), into battler (`to_battler`) and back out after the battle (`Battle::party_after` → `MonAfter`, `apply_to`) | `src/party.rs`, then `tests/parties.rs` |
 | `core/src/record.rs` + `host/src/recorder.rs` | **Battle logs and replays** (Engine 11): every battle's record (setup with its seed, every choice, the log), the recorder that keeps the last few for debug reports, `Engine::replay` (and `examples/replay.rs`, `make replay R=<report>`) | `core/src/record.rs`, then `tests/replay.rs`, `host/src/recorder.rs`, `host/src/host/record.rs` |
 | `core/src/ai/` | **The Foe AI** (Engine 6): each foe's AI level (Wild random, Route rules of thumb, Gym one turn ahead on fair copies of the battle, Leader Gym + switching); `view.rs` makes the fair copy (the other side's unseen moves / item / ability / EVs guessed, new dice), `seen.rs` reads what the log showed | `src/ai/mod.rs`, then `src/ai/view.rs`, `tests/ai.rs` |
-| `host/` | The host: one game battle run on the engine through the game's relay module (mailbox `IRONENGN`). The server command codec (`scq.rs`), **the translator** (`translate.rs`: the engine's log lines → the game's server commands; the authoritative one, ported from tools/engine/translate.py), the mailbox (`mailbox.rs`: its constants made from the Mailbox description `src/mailboxes/IRONENGN.json`, taken in with `include!`), the rewards (`rewards.rs`: EXP with the level cap and its bank, EVs, the Amulet Coin: Engine 3) and the state machine (`host.rs`: `Host::step`, a snapshot in, a request out) | `src/lib.rs`, then `src/scq.rs`, `src/translate.rs`, `src/rewards.rs`, `src/host.rs`; tests `tests/translate.rs`, `tests/translate_round3.rs`, `tests/host.rs` |
+| `host/` | The host: one game battle run on the engine through the game's relay module (mailbox `IRONENGN`). The server command codec (`scq.rs`), **the translator** (`translate.rs`: the engine's log lines → the game's server commands; the authoritative one, ported from tools/engine/translate.py), the mailbox (`mailbox.rs`: its constants made from the Mailbox description `src/mailboxes/IRONENGN.json`, taken in with `include!`), the rewards (`rewards.rs`: EXP with the level cap and its bank, EVs, the Amulet Coin: Engine 3), the EV ceiling (`ev_ceiling.rs`: the badge-paced cap on every stat's EVs, trainers' spreads: Pocket piece 7) and the state machine (`host.rs`: `Host::step`, a snapshot in, a request out) | `src/lib.rs`, then `src/scq.rs`, `src/translate.rs`, `src/rewards.rs`, `src/host.rs`; tests `tests/translate.rs`, `tests/translate_round3.rs`, `tests/host.rs` |
 | `host/src/link.rs`, `host/src/link/` | **The Battle link** (Refactor 5, docs/BATTLE_ENGINE.md "The Battle link"): everything the app does for a battle, as one type, `Link`, one per running game. The app reads and writes Game memory, passes co-op messages and calls `Link::frame` once a frame with the time; the link finds the mailbox, answers the game's question, runs the battle as Host or Guest (the app never knows which), writes each request back and keeps the rules that were the app glue's (refusals, give-ups, the late Guest, the team preview screen) | `src/link.rs` (`Link::frame` first), `link/battle.rs`, `link/state.rs`, `link/game.rs`; tests `tests/link.rs`, `tests/link_together.rs`, and the Pretend game they play against, `tests/pretend/ds.rs` |
-| `reader/` | **The game data reader** (Refactor 3, docs/GAME_DATA_READER.md): finds the game's Pokémon in its memory and decodes them for the engine's host and every screen of the app. Given only "read the game's memory" (`memory.rs`: the `GameMemory` trait; adapters `Ram`, a slice of main RAM, and `RamDump`, a saved dump), the record (`mon.rs`: `PartyBytes`, moved here from the host's gamemon.rs, and `Mon`, everything a screen shows), the battle's `BattleMon` (`battle.rs`), where Pokémon are (`save.rs`: a party, the save in RAM, boxes, badges; `heap.rs`: the game's heap blocks by name), box levels and stats (`growth.rs`), changes to a record's bytes the caller holds and writes back (`edit.rs`: EVs, level, the summary's move swap and markings; the memory side stays read-only), battle_data.tsv (`tables.rs`) and the store every screen shares, hot-reloaded when the file or the icon folders change (`store.rs`) | `src/lib.rs`, then `src/memory.rs`, `src/mon.rs`, `src/save.rs`, `src/tables.rs`, `src/store.rs`; tests `tests/reading.rs` (also real memory dumps, when `build/reader-dumps/` has them) |
-| `capi/` | The C API melonDS calls (`libduo_engine_c.a`, declared in `include/duo_engine.h`): battles as JSON text across the border, the Battle link (`duo_link_*`, `src/link.rs`: Game memory through two functions, one call a frame), and the game data reader (`duo_reader_*`: Pokémon through a read function; `duo_record_*`: record edits; `duo_data_*`: battle_data.tsv's names and numbers; `src/reader.rs`) | `src/lib.rs` (after coop/client/src/ffi.rs), then `src/reader.rs`, `tests/capi.rs`, `tests/reader.rs`, `tests/link.rs` |
-| `ondevice/` | The app's ROM-made files (battle_data.tsv, icons, the save screen's Kyurem + cry) made on the player's device from their own ROM, the same as the Mac's tools make them; C API `duo_ondevice_*` in `capi/src/ondevice.rs` (docs/ON_DEVICE_FILES.md) | `src/lib.rs`, then `nds.rs`, `text.rs`, `battle_data.rs`, `icons.rs`, `kyurem.rs`, `check.rs`, `tests/mac_identity.rs` |
+| `reader/` | **The game data reader** (Refactor 3, docs/GAME_DATA_READER.md): finds the game's Pokémon in its memory and decodes them for the engine's host and every screen of the app. Given only "read the game's memory" (`memory.rs`: the `GameMemory` trait; adapters `Ram`, a slice of main RAM, and `RamDump`, a saved dump), the record (`mon.rs`: `PartyBytes`, moved here from the host's gamemon.rs, and `Mon`, everything a screen shows), the battle's `BattleMon` (`battle.rs`), where Pokémon are (`save.rs`: a party, the save in RAM, boxes, badges; `heap.rs`: the game's heap blocks by name), box levels and stats (`growth.rs`), changes to a record's bytes the caller holds and writes back (`edit.rs`: EVs, level, the summary's move swap and markings, the Moves screen's `set_move`; the memory side stays read-only), battle_data.tsv (`tables.rs`) and the store every screen shares, hot-reloaded when the file or the icon folders change (`store.rs`) | `src/lib.rs`, then `src/memory.rs`, `src/mon.rs`, `src/save.rs`, `src/tables.rs`, `src/store.rs`; tests `tests/reading.rs` (also real memory dumps, when `build/reader-dumps/` has them) |
+| `capi/` | The C API melonDS calls (`libduo_engine_c.a`, declared in `include/duo_engine.h`): battles as JSON text across the border, the Battle link (`duo_link_*`, `src/link.rs`: Game memory through two functions, one call a frame), the game data reader (`duo_reader_*`: Pokémon through a read function; `duo_record_*`: record edits; `duo_data_*`: battle_data.tsv's names and numbers; `src/reader.rs`), and the opening scene (`duo_opening_*`, `src/opening.rs`: a timeline drawn over the town read from the ROM's bytes by Map Studio's renderer, `mapstudio/crates/flyview`, a path dependency: docs/MAP_STUDIO.md "The app's side"), the EV ceiling for the app's stat training (`duo_ev_*`, `src/evs.rs`), and the Pocket Dimension's island (`duo_island_*`, `src/island.rs`: the island built from the game's models and the Pokémon's battle pictures read from the ROM's bytes, its isometric camera, taps; the layout made from `pocket/` with `layout_of`). The two scenes share `src/worker.rs` (loading on a thread, the ROM's bytes, the GL loader) | `src/lib.rs` (after coop/client/src/ffi.rs), then `src/reader.rs`, `src/worker.rs`, `src/opening.rs`, `src/island.rs`, `tests/capi.rs`, `tests/reader.rs`, `tests/link.rs`, `tests/opening.rs`, `tests/island.rs` |
+| `pocket/` | **The Pocket Dimension's rules** (7.2 piece 1, docs/POCKET_DIMENSION.md "Built: the rules crate"): the store (places, space, who lives where, an old PC moved across over the limit), the island clock (time away capped, the 5-minute jump rule, a clock set back waits, play bonuses), stations with seats and bins (farm, mine, bench, stat machines), what workers gain (happiness, work EXP with the bank's one level, EVs to the badge ceiling), the growth rules the battles share (`growth.rs`: the level cap, the EXP bank, the EV limits; the host's rewards call it), upgrades, and the store's own file (version 1 in tagged sections; a draft until the 7.2 update ships). Plain Rust with no dependencies: no files, no clock, no battler; times come in as arguments, and what the rules ask the outside world (a Pokémon's facts from its record, EXP curves, level cap, EV ceiling) comes through `Context` (`Dex` is a trait the app implements with the reader). capi's `island::layout_of` reads it for the island view (`duo_island_*`); the rest of its C API comes with pieces 2 and 4 | `src/lib.rs` (`Pocket`), then `clock.rs`, `store.rs`, `island.rs`, `work.rs` (`settle`: one finished job at a time), `gains.rs`, `growth.rs`, `file.rs`; tests `tests/island.rs`, `tests/file.rs` (the fixture `tests/fixtures/pocket_v1.bin`), the pretend dex `tests/common/mod.rs` |
+| `ondevice/` | The app's ROM-made files (battle_data.tsv, icons, the save screen's Kyurem + cry) made on the player's device from their own ROM, the same as the Mac's tools make them; C API `duo_ondevice_*` in `capi/src/ondevice.rs` (docs/ON_DEVICE_FILES.md); also the Moves screen's "Can learn" list from the ROM's learnsets (`learnable.rs`, `duo_learnable`) | `src/lib.rs`, then `nds.rs`, `text.rs`, `battle_data.rs`, `icons.rs`, `kyurem.rs`, `check.rs`, `tests/mac_identity.rs` |
 | `vendor/apicula/` | apicula (0BSD), trimmed to a library: Nitro models to glTF in memory (for `ondevice`); not held to our style | `src/lib.rs` (what changed from upstream) |
 
 Every file explains itself as it goes, with **"Rust note:"** comments wherever a Rust feature
@@ -101,6 +102,22 @@ for mon in battle.party_after("me", &names)? {   // HP, PP, status, level, EXP, 
 }
 ```
 
+The Pocket Dimension's rules (`pocket/`, no battler: `cargo test -p duo-pocket` builds in seconds):
+
+```rust
+let ctx = Context { catalog: &catalog, dex: &my_dex, limits: Limits { level_cap: 17, ev_ceiling: 30, badges: 0 } };
+let mut pocket = Pocket::new();                  // the store: one meadow for 16
+let id = pocket.admit(record, &ctx)?;            // a catch with a full party (136-byte boxed record)
+pocket.open_island(wall_secs, timer_secs, Stat::Speed)?;  // the Pocket Key; the first machine's stat
+pocket.plant(0, crop, &ctx)?;                    // station 0 is the farm
+pocket.assign(id, 0, 0, &ctx)?;                  // any Pokémon, any job
+pocket.tick(wall_secs, timer_secs);              // every frame: the device clock + the app's own timer
+pocket.play(Play::BattleWon);                    // +2 minutes of island time
+pocket.settle(&ctx);                             // run the island up to its clock
+let report = pocket.take_report();               // jobs done, who levelled, whose bank is full
+let file = pocket.save();                        // the store's own file (version 1)
+```
+
 The name table is made by a Python tool from our data files; rerun it after adding a species,
 form, move, ability or item (`src/items.json`):
 
@@ -128,6 +145,37 @@ char* log = duo_link_take_log(link);                      // "[engine f=…] …
 if (log) { fprintf(stderr, "%s\n", log); duo_string_free(log); }
 // co-op messages: duo_link_receive(link, body); duo_link_next_outgoing(link, &battle, buf, cap)
 // screens: duo_link_state(link, &mem, &state); duo_link_panel(link); duo_link_team_preview(link, &p)
+```
+
+The opening scene (docs/OPENING_SCENE_PLAN.md; the app's screen for it is branch 4):
+
+```c
+DuoOpeningWho who = {2, 240, 231};                        // you are the girl actor; your partner wears Nate
+DuoOpening* o = duo_opening_load_at(rom, len, json, shader_dir, &who, month, hour);
+                                                          // the ROM's bytes, not copied; the DS clock's
+                                                          // month (season) and hour ("clock" light)
+while (duo_opening_status(o) == 0) { … }                  // read on its own thread (0-100: _progress)
+duo_opening_gl_init(o, get_proc_address, user);           // the context current; uploads the town
+duo_opening_draw(o, t, w, h);                             // into the bound framebuffer
+char* s = duo_opening_state(o, t, w, h);                  // cards + their words, actors' boxes, music cues
+duo_opening_pick(o, 1, t);                                // the prologue's choice: 1 boy, 2 girl
+// context lost (Android surface, Qt): duo_opening_gl_lost(o), then _gl_init on the new one
+duo_opening_gl_free(o); duo_opening_free(o);              // free while loading: stops the thread
+```
+
+The ROM tests (`tests/opening.rs`) need `DUOTONE_ROM` (else they print "no ROM: skipped").
+
+The Pocket Dimension's island (docs/POCKET_DIMENSION.md "Built: the island renderer"):
+
+```c
+DuoIsland* i = duo_island_load(rom, len, layout_json, NULL, shader_dir);  // NULL rom, 0: stand-ins
+while (duo_island_status(i) == 0) { … }                   // built on its own thread
+duo_island_gl_init(i, get_proc_address, user);
+duo_island_draw(i, t, w, h);                              // only the places in view
+char* s = duo_island_state(i, t, w, h);                   // camera, Pokémon and stations on screen
+duo_island_pan(i, w, h, dx, dy); duo_island_zoom(i, w, h, factor, x, y); duo_island_whole(i, w, h);
+char* p = duo_island_pick(i, t, w, h, x, y);              // the member and the tile under a tap
+duo_island_gl_free(i); duo_island_free(i);
 ```
 
 ## What we measured (Engine 1, 2026-11-29)

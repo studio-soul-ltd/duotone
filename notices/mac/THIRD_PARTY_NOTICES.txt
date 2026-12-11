@@ -10,7 +10,7 @@ SOURCE CODE (GNU GPL version 3)
   The complete corresponding source code of this build is at
   https://github.com/studio-soul-ltd/duotone (tag v0.1.0: the Rust library linked into it and
   the build scripts) and at
-  https://github.com/studio-soul-ltd/melonDS/tree/c0703c3517fdfdd688c6f4b79d308a87d92dbc52
+  https://github.com/studio-soul-ltd/melonDS/tree/f67fd1d618c7319f1ce9d9bb7d17f2ca615f6097
   (melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). We keep it
   there for at least three years after this release and for as long as we offer this build; if
   it is ever missing, ask us (the contact on the download page) and we will send it.
@@ -358,13 +358,16 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: duo-engine-capi 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-engine-host 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-ondevice 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-pocket 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-reader 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: either 1.19.0  [MIT OR Apache-2.0]  LICENSES/rust/either-1.19.0/
   crate: equivalent 1.0.3  [Apache-2.0 OR MIT]  LICENSES/rust/equivalent-1.0.3/
   crate: fdeflate 0.3.4  [MIT OR Apache-2.0]  LICENSES/rust/fdeflate-0.3.4/
   crate: flate2 1.0.30  [MIT OR Apache-2.0]  LICENSES/rust/flate2-1.0.30/
+  crate: flyview 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: foldhash 0.2.0  [Zlib]  LICENSES/rust/foldhash-0.2.0/
   crate: getrandom 0.4.3  [MIT OR Apache-2.0]  LICENSES/rust/getrandom-0.4.3/
+  crate: glow 0.17.0  [MIT OR Apache-2.0 OR Zlib]  LICENSES/rust/glow-0.17.0/
   crate: hashbrown 0.14.5  [MIT OR Apache-2.0]  LICENSES/rust/hashbrown-0.14.5/
   crate: hashbrown 0.17.2  [MIT OR Apache-2.0]  LICENSES/rust/hashbrown-0.17.2/
   crate: itertools 0.14.0  [MIT OR Apache-2.0]  LICENSES/rust/itertools-0.14.0/
@@ -372,8 +375,11 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: json 0.12.4  [MIT/Apache-2.0]  LICENSES/rust/json-0.12.4/
   crate: libc 0.2.191  [MIT OR Apache-2.0]  LICENSES/rust/libc-0.2.191/
   crate: log 0.4.35  [MIT OR Apache-2.0]  LICENSES/rust/log-0.4.35/
+  crate: mapfmt 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: mapmodel 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: memchr 2.8.3  [Unlicense OR MIT]  LICENSES/rust/memchr-2.8.3/
   crate: miniz_oxide 0.7.4  [MIT OR Zlib OR Apache-2.0]  LICENSES/rust/miniz_oxide-0.7.4/
+  crate: ndsfs 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: num 0.4.3  [MIT OR Apache-2.0]  LICENSES/rust/num-0.4.3/
   crate: num-complex 0.4.6  [MIT OR Apache-2.0]  LICENSES/rust/num-complex-0.4.6/
   crate: num-integer 0.1.47  [MIT OR Apache-2.0]  LICENSES/rust/num-integer-0.1.47/

@@ -15,9 +15,10 @@
 #                  the APK passes android)
 #
 # Contents: Duotone.bps, VERSION (a hash of everything, so the app copies again after an update),
-# shaders/, assets/<the pixel font> + its licence (assets/OFL-Pixelbasel.txt: the OFL wants its text
-# with every copy; docs/legal/licences.md), assets/logos/duotone.png (ours; never the folder: it held the
-# Black 2 logo), THIRD_PARTY_NOTICES.txt + LICENSES/ + credits.json for the platform
+# shaders/, opening/ (the opening's timelines, src/opening/*.json: our own numbers and names, no
+# game bytes; the app reads the town from the player's ROM), assets/<the pixel font> + its licence
+# (assets/OFL-Pixelbasel.txt: the OFL wants its text with every copy; docs/legal/licences.md),
+# assets/logos/duotone.png (ours; never the folder: it held the Black 2 logo), THIRD_PARTY_NOTICES.txt + LICENSES/ + credits.json for the platform
 # (tools/release/notices.py: every component's and linked Rust crate's licence; docs/RELEASE.md
 # "Third-party notices"). Then tools/release/check.py's bundle rules are applied to it.
 set -euo pipefail
@@ -36,6 +37,8 @@ mkdir -p "$OUT/assets/logos"
 cp "$PATCH" "$OUT/Duotone.bps"
 cp -R shaders "$OUT/shaders"
 rm -f "$OUT/shaders/README.md"
+mkdir -p "$OUT/opening"
+cp src/opening/*.json "$OUT/opening/"
 FONTS=0
 for f in assets/*.ttf assets/*.otf; do [ -f "$f" ] && { cp "$f" "$OUT/assets/"; FONTS=1; }; done
 [ $FONTS = 1 ] || { echo "error: no pixel font in assets/ (assets/Pixelbasel.ttf: git-ignored, copy it in)" >&2; exit 1; }

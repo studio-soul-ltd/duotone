@@ -40,6 +40,22 @@ pub use ondevice::*;
 // docs/GAME_DATA_READER.md).
 pub mod reader;
 pub use reader::*;
+// What the scene handles (duo_opening_*, duo_island_*) share: loading on a thread, the ROM's
+// bytes, the app's GL functions.
+mod worker;
+pub use worker::DuoGlLoader;
+// The opening scene (duo_opening_*: a timeline drawn over the town read from the ROM's bytes;
+// docs/OPENING_SCENE_PLAN.md, docs/MAP_STUDIO.md "The flyview crate").
+pub mod opening;
+pub use opening::*;
+// The EV ceiling for the app's stat training (duo_ev_*: the host's badge-paced number and the
+// shared 252 / 510 rule; docs/POCKET_DIMENSION.md "Built: the EV ceiling").
+pub mod evs;
+pub use evs::*;
+// The Pocket Dimension's island (duo_island_*: the island drawn from the game's own models and
+// the Pokémon's battle pictures read from the ROM's bytes; docs/POCKET_DIMENSION.md).
+pub mod island;
+pub use island::*;
 // A battle on the engine as the app holds it (duo_link_*: one game's whole Battle link;
 // docs/BATTLE_ENGINE.md "The Battle link (Refactor 5)").
 pub mod link;

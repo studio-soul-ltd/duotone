@@ -116,6 +116,13 @@ int coop_peer_party(const CoopClient* client, int index, uint8_t* out, size_t ca
 int coop_send_busy(const CoopClient* client, int busy);
 int coop_peer_busy(const CoopClient* client, int index);
 
+/* A move offer in a battle together (protocol 20; docs/MOVES_SCREEN.md "Co-op"): every frame,
+   ours (species = its national dex number, name = as our game shows it; species 0 = not choosing,
+   name may be NULL), sent to the others when it changes. coop_peer_learning: the other player's
+   (as coop_peer's index): its species (0 = not choosing) and its name into out (cap bytes). */
+int coop_set_learning(const CoopClient* client, uint16_t species, const char* name);
+int coop_peer_learning(const CoopClient* client, int index, char* out, size_t cap);
+
 /* One player per dungeon (protocol 18; docs/COOP.md "Dungeons: one player at a time"), once a
    frame: held = the dungeon (zone) our game holds (0 none), inside 1 = we're in it, ask_zone /
    ask_id = what the game asks to go into now (0 = nothing). Returns 0 wait, 1 go in, 2 refused

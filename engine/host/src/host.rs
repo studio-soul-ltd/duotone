@@ -223,14 +223,37 @@ pub struct Snapshot {
     /// The new-game setup page turned Pick four off (relay `levelCap` bit 12): Leaders battle
     /// with their whole team, no team preview. `false` from an older relay.
     pub pick_four_off: bool,
+    /// The new-game setup page turned the level cap off (relay `levelCap` bit 10), which also
+    /// turns the EV ceiling off (crate::ev_ceiling): for this game's own Pokémon and for the
+    /// trainers it meets. Not `level_cap == 100`, which is also true after the Champion. `false`
+    /// from an older relay.
+    pub level_cap_off: bool,
     /// The battle's zone (relay `levelCap` bit 13 + bits 16-27, dungeons); `None` from an older
     /// relay, which also can't add loot to the bag.
     pub zone: Option<u16>,
     /// This wild battle came from shaking grass / a dust cloud in a dungeon (relay `levelCap`
     /// bit 14): the dungeon's `rustling_rarity` odds. `false` from an older relay.
     pub phenomenon: bool,
+    /// The player's badges (relay `levelCap` bit 15 + bits 28-31), for the EV ceiling
+    /// (crate::ev_ceiling); `None` from an older relay: no ceiling but the game's 252.
+    pub badges: Option<u8>,
     /// The mailbox's `version` (0 = not known): Pick four needs [`ARRANGE_CMD_SINCE`].
     pub version: u32,
+}
+
+impl Snapshot {
+    /// This game's own EV ceiling (crate::ev_ceiling::for_player: its badges, none with the
+    /// level cap off).
+    pub fn ev_ceiling(&self) -> u16 {
+        crate::ev_ceiling::for_player(self.level_cap_off, self.badges)
+    }
+}
+
+/// Six stats in the game's order (HP, Atk, Def, Spe, SpA, SpD: its party data, battler's
+/// `MonState`, the rewards' lists) from [`Stats`]' named fields ([`Host::read_mon`] and
+/// everything that writes EVs / IVs back).
+pub(crate) fn game_order(s: &Stats) -> [u16; 6] {
+    [s.hp, s.atk, s.def, s.spe, s.spa, s.spd]
 }
 
 /// Engine 9: one Pokémon's rarity and the affixes the player may see ([`Host::affix_view`]; the
@@ -396,6 +419,10 @@ pub struct Host<'e> {
     /// The new-game setup page turned affixes off (the snapshot's `affixes_off`, read at the
     /// first wait): every Pokémon battles plain ([`Host::assign_affixes`]).
     affixes_off: bool,
+    /// The new-game setup page turned the level cap off (the snapshot's `level_cap_off`, read
+    /// at the first wait): this game's trainers carry full EVs ([`Host::give_trainer_evs`]). In
+    /// a battle together the host's setting decides the shared foe.
+    level_cap_off: bool,
     /// The dungeon this wild battle is in (the snapshot's `zone`, src/areas: docs/BATTLE_ENGINE.md
     /// "Dungeon wild battles"): its rarity odds and loot. `None` elsewhere, in shared battles.
     dungeon: Option<&'static crate::dungeons::Dungeon>,
@@ -546,6 +573,7 @@ impl<'e> Host<'e> {
             mega: [false; 3],
             no_key_stone: false,
             affixes_off: false,
+            level_cap_off: false,
             dungeon: None,
             phenomenon: false,
             give_items: false,
@@ -990,9 +1018,9 @@ impl<'e> Host<'e> {
         self.assign_affixes(&mut parties);
         // (a battle together: only the host's own Pokémon are the host's game's rewards)
         let own = self.remote_host_reads(&parties[0]);
-        let rewards = self.rewards_for(&own, snap.level_cap);
+        let rewards = self.rewards_for(&own, snap.level_cap, snap.ev_ceiling());
         let unknown = if snap.level_cap == 0 { " (the relay didn't say: none)" } else { "" };
-        self.log.push(format!("level cap {}{unknown}", rewards.cap));
+        self.log.push(format!("level cap {}{unknown}, EV ceiling {}", rewards.cap, rewards.ev_ceiling));
         self.no_key_stone = snap.no_key_stone; // (the relay writes it with Ask: the same all battle)
         if snap.no_key_stone {
             self.log.push("no Key Stone in the bag: our Pokémon can't Mega Evolve".to_owned());
@@ -1083,8 +1111,10 @@ impl<'e> Host<'e> {
     /// the emulator to write into the game's copies of it, so a caught one keeps them.
     fn assign_affixes(&mut self, parties: &mut [Vec<Read>]) {
         use duo_engine::affixes;
-        // (a dungeon's patch Pokémon get their hand sets first, whatever the affix setting)
+        // (a dungeon's patch Pokémon get their hand sets first, whatever the affix setting; a
+        // trainer's Pokémon their EVs)
         self.apply_dungeon_sets(parties);
+        self.give_trainer_evs(parties);
         for r in parties.iter().flatten() {
             self.affix_who.insert(r.mon.ident, (r.party.species, r.party.nickname.clone()));
         }
@@ -1115,15 +1145,9 @@ impl<'e> Host<'e> {
                     if !r.party.affixes.is_plain() {
                         continue; // rolled before (a Pokémon met again) or set by hand
                     }
-                    let types = self
-                        .data
-                        .lookup
-                        .form_data
-                        .get(&(r.party.species, r.party.form))
-                        .or_else(|| self.data.lookup.form_data.get(&(r.party.species, 0)))
-                        .map_or_default(|d| {
-                            if d.types[0] == d.types[1] { vec![d.types[0]] } else { d.types.to_vec() }
-                        });
+                    let types = self.data.lookup.form_of(r.party.species, r.party.form).map_or_default(|d| {
+                        if d.types[0] == d.types[1] { vec![d.types[0]] } else { d.types.to_vec() }
+                    });
                     let seed = self.setup.seed.unwrap_or(self.roll_seed())
                         ^ u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15);
                     // tests: IRON_AFFIX_TEST="gifted:dialga,cresselia" gives every wild Pokémon that set;
@@ -1194,6 +1218,39 @@ impl<'e> Host<'e> {
                 }
                 r.party.affixes = set.clone();
                 r.mon.affixes = set;
+            }
+        }
+    }
+
+    /// Pocket piece 7: a trainer's Pokémon carry EVs up to the ceiling of one badge fewer than
+    /// the player has when meeting that trainer (src/vgc/ai_levels.json `badges`; one step
+    /// behind: none before the first Gym; crate::ev_ceiling's spread: every stat but HP), 252
+    /// when the level cap is off (`ev_ceiling::for_trainer`; in
+    /// a battle together the host's setting decides). The game's trainer data has no EVs, so they go on the engine's
+    /// view only, at every party read (the game's `BattleMon` keeps its own stats; the engine
+    /// decides the battle). Every foe seat of a trainer battle gets the trainer the player
+    /// battles' ceiling (a pair of trainers stands in the same place).
+    fn give_trainer_evs(&mut self, parties: &mut [Vec<Read>]) {
+        if self.wild() || self.versus() {
+            return;
+        }
+        let Some(trainer) = self.setup.foe_trainer else { return };
+        let Some(badges) = crate::ai_levels::badges_for(trainer) else { return };
+        let ceiling = crate::ev_ceiling::for_trainer(badges, self.level_cap_off);
+        for (n, seat) in self.seats.iter().enumerate() {
+            if seat.side != 1 {
+                continue;
+            }
+            for r in parties.get_mut(n).into_iter().flatten() {
+                let Some(base) = self.data.lookup.form_of(r.party.species, r.party.form).map(|d| d.base)
+                else {
+                    continue;
+                };
+                // (HP stays the game's: its BattleMon keeps the maximum HP it was made with)
+                let e = crate::ev_ceiling::trainer_evs(&base, ceiling);
+                let p = &mut r.party;
+                p.evs = Stats { hp: p.evs.hp, ..e };
+                r.mon.evs = game_order(&p.evs);
             }
         }
     }
@@ -1293,8 +1350,8 @@ impl<'e> Host<'e> {
                     spd: e[5].into(),
                 };
                 r.mon.moves = p.moves.iter().map(|m| m.id).collect();
-                r.mon.ivs = [p.ivs.hp, p.ivs.atk, p.ivs.def, p.ivs.spe, p.ivs.spa, p.ivs.spd];
-                r.mon.evs = [p.evs.hp, p.evs.atk, p.evs.def, p.evs.spe, p.evs.spa, p.evs.spd];
+                r.mon.ivs = game_order(&p.ivs);
+                r.mon.evs = game_order(&p.evs);
                 r.mon.nature = p.nature;
                 self.set_mons.insert(r.mon.ident);
                 // ... and into the game's copies, once (PID 0: a test Pokémon, not written)
@@ -1331,6 +1388,7 @@ impl<'e> Host<'e> {
     /// The new-game settings the relay published with Ask (docs/BATTLE_ENGINE.md "New-game
     /// settings"). Pick four off only when nobody forced it ([`Host::set_pick_four`]).
     fn apply_game_settings(&mut self, snap: &Snapshot) {
+        self.level_cap_off = snap.level_cap_off;
         if snap.affixes_off && !self.affixes_off {
             self.affixes_off = true;
             self.log.push("new-game settings: affixes and rarity off".to_owned());
@@ -1449,9 +1507,11 @@ impl<'e> Host<'e> {
     }
 
     /// Engine 3: what the game gets from this battle, followed per Pokémon of ours (rewards.rs).
-    fn rewards_for(&self, ours: &[Read], level_cap: u32) -> Rewards {
+    /// `ev_ceiling` = that player's ([`Snapshot::ev_ceiling`]: their badges, none with the level
+    /// cap off).
+    fn rewards_for(&self, ours: &[Read], level_cap: u32, ev_ceiling: u16) -> Rewards {
         let cap = u8::try_from(level_cap).unwrap_or(rewards::NO_CAP);
-        let mut rewards = Rewards::new(Arc::clone(&self.data.lookup), cap);
+        let mut rewards = Rewards::new(Arc::clone(&self.data.lookup), cap, ev_ceiling);
         for r in ours {
             let p = &r.party;
             rewards.add(Earner {
@@ -1461,7 +1521,7 @@ impl<'e> Host<'e> {
                 level: p.level,
                 exp: p.experience,
                 banked: p.banked_exp,
-                evs: [p.evs.hp, p.evs.atk, p.evs.def, p.evs.spe, p.evs.spa, p.evs.spd],
+                evs: game_order(&p.evs),
                 item: p.item,
                 pokerus: p.pokerus,
                 appeared: false,
@@ -1549,8 +1609,8 @@ impl<'e> Host<'e> {
             species: pm.species,
             form: pm.form,
             level: pm.level,
-            ivs: [pm.ivs.hp, pm.ivs.atk, pm.ivs.def, pm.ivs.spe, pm.ivs.spa, pm.ivs.spd],
-            evs: [pm.evs.hp, pm.evs.atk, pm.evs.def, pm.evs.spe, pm.evs.spa, pm.evs.spd],
+            ivs: game_order(&pm.ivs),
+            evs: game_order(&pm.evs),
             nature: pm.nature,
             disguised_as: String::new(),
             affixes: pm.affixes.clone(),
@@ -1566,11 +1626,7 @@ impl<'e> Host<'e> {
 
     fn base_hp(&self, species: u16, form: u8) -> u16 {
         let lookup = &self.data.lookup;
-        lookup
-            .form_data
-            .get(&(species, form))
-            .or_else(|| lookup.form_data.get(&(species, 0)))
-            .map_or(0, |d| d.base.hp)
+        lookup.form_of(species, form).map_or(0, |d| d.base.hp)
     }
 
     /// Starts the engine's battle. The engine checks teams strictly (a Chansey must be female,
@@ -2381,10 +2437,7 @@ impl<'e> Host<'e> {
         let mut mons = Vec::new();
         for a in &after {
             let (Some(mon), Some(start)) = (me.mons.get(a.slot), self.ours.get(a.slot)) else { continue };
-            let mut pp = [0u8; 4];
-            for (k, slot) in start.moves.iter().take(4).enumerate() {
-                pp[k] = a.pp.get(k).copied().unwrap_or(slot.pp);
-            }
+            let pp = a.end_pp(&start.moves);
             // the held item: what it holds at the end; an item taken by a foe's move (Knock Off,
             // Thief) comes back after the battle in Gen 5, a used-up one doesn't
             let item = match a.item {

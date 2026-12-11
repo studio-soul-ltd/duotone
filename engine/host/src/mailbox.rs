@@ -43,10 +43,15 @@ impl Snapshot {
         let no_key_stone = version >= 5 && raw_cap & LEVEL_CAP_NO_KEY_STONE != 0;
         let affixes_off = version >= 5 && raw_cap & LEVEL_CAP_NO_AFFIXES != 0;
         let pick_four_off = version >= 5 && raw_cap & LEVEL_CAP_NO_PICK_FOUR != 0;
+        // the setting itself, not `level_cap == 100`: the cap is 100 after the Champion too
+        let level_cap_off = version >= 5 && raw_cap & LEVEL_CAP_NO_CAP != 0;
         // Rust note: `bool::then_some` makes `Some(value)` when true, `None` when false.
         let zone = (version >= 5 && raw_cap & LEVEL_CAP_ZONE != 0)
             .then_some(((raw_cap >> LEVEL_CAP_ZONE_SHIFT) & 0xFFF) as u16);
         let phenomenon = version >= 5 && raw_cap & LEVEL_CAP_PHENOMENON != 0;
+        // Rust note: `as u8` keeps the low 8 bits; the field is 4 bits (0-8), so nothing is lost.
+        let badges = (version >= 5 && raw_cap & LEVEL_CAP_BADGES != 0)
+            .then_some((raw_cap >> LEVEL_CAP_BADGES_SHIFT & 0xF) as u8);
         let mut snap = Snapshot {
             state: u32_at(bytes, OFF_STATE),
             wait_seq: u32_at(bytes, OFF_WAIT_SEQ),
@@ -58,8 +63,10 @@ impl Snapshot {
             no_key_stone,
             affixes_off,
             pick_four_off,
+            level_cap_off,
             zone,
             phenomenon,
+            badges,
             version,
             ..Default::default()
         };
@@ -129,6 +136,13 @@ mod tests {
         let snap = Snapshot::from_mailbox(&b).unwrap();
         assert_eq!((snap.level_cap, snap.zone), (13, Some(220)), "a dungeon's battle");
         assert!(!snap.phenomenon, "bit 14 clear: an ordinary step's battle");
+        let with_badges = 13 | LEVEL_CAP_BADGES | (1 << LEVEL_CAP_BADGES_SHIFT);
+        b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4].copy_from_slice(&with_badges.to_le_bytes());
+        let snap = Snapshot::from_mailbox(&b).unwrap();
+        assert_eq!((snap.level_cap, snap.badges), (13, Some(1)), "the badges for the EV ceiling");
+        b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4]
+            .copy_from_slice(&(13 | LEVEL_CAP_ZONE | (220 << LEVEL_CAP_ZONE_SHIFT)).to_le_bytes());
+        assert_eq!(Snapshot::from_mailbox(&b).unwrap().badges, None, "an older relay: not known");
         let cap = cap | LEVEL_CAP_PHENOMENON;
         b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4].copy_from_slice(&cap.to_le_bytes());
         let snap = Snapshot::from_mailbox(&b).unwrap();
@@ -138,7 +152,19 @@ mod tests {
         assert!(!snap.affixes_off && !snap.pick_four_off, "clear bits: everything on");
         b[OFF_LEVEL_CAP + 1] = ((LEVEL_CAP_NO_AFFIXES | LEVEL_CAP_NO_PICK_FOUR) >> 8) as u8;
         let snap = Snapshot::from_mailbox(&b).unwrap();
-        assert!(snap.affixes_off && snap.pick_four_off && !snap.no_key_stone);
+        assert!(snap.affixes_off && snap.pick_four_off && !snap.no_key_stone && !snap.level_cap_off);
+        b[OFF_LEVEL_CAP] = 100;
+        b[OFF_LEVEL_CAP + 1] = (LEVEL_CAP_NO_CAP >> 8) as u8;
+        let snap = Snapshot::from_mailbox(&b).unwrap();
+        assert!(snap.level_cap_off && !snap.affixes_off, "bit 10: the level cap (and EV ceiling) off");
+        b[OFF_LEVEL_CAP + 1] = 0;
+        assert!(
+            !Snapshot::from_mailbox(&b).unwrap().level_cap_off,
+            "100 alone (after the Champion): still on"
+        );
+        b[OFF_LEVEL_CAP] = 13;
+        b[OFF_LEVEL_CAP + 1] = ((LEVEL_CAP_NO_AFFIXES | LEVEL_CAP_NO_PICK_FOUR) >> 8) as u8;
+        let snap = Snapshot::from_mailbox(&b).unwrap();
         assert_eq!(snap.level_cap, 13, "the switches don't touch the cap");
         b[OFF_LEVEL_CAP + 1] = 0;
         b[OFF_VERSION] = 2;

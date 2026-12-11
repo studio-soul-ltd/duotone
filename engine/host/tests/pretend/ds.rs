@@ -275,6 +275,7 @@ impl<C: Clients> Ds<C> {
             (snap.no_key_stone, LEVEL_CAP_NO_KEY_STONE),
             (snap.affixes_off, LEVEL_CAP_NO_AFFIXES),
             (snap.pick_four_off, LEVEL_CAP_NO_PICK_FOUR),
+            (snap.level_cap_off, LEVEL_CAP_NO_CAP),
             (snap.phenomenon, LEVEL_CAP_PHENOMENON),
         ] {
             if on {
@@ -283,6 +284,9 @@ impl<C: Clients> Ds<C> {
         }
         if let Some(zone) = snap.zone {
             cap |= LEVEL_CAP_ZONE | u32::from(zone) << LEVEL_CAP_ZONE_SHIFT;
+        }
+        if let Some(badges) = snap.badges {
+            cap |= LEVEL_CAP_BADGES | u32::from(badges.min(8)) << LEVEL_CAP_BADGES_SHIFT;
         }
         self.set_box32(OFF_LEVEL_CAP, cap);
         for (client, answer) in snap.answers.iter().enumerate() {

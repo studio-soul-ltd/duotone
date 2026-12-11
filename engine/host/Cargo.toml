@@ -9,6 +9,9 @@ license.workspace = true
 duo-engine = { path = "../core" }
 # the game data reader: the game's Pokémon bytes (PartyBytes, BattleMon), shared with the app
 duo-reader = { path = "../reader" }
+# the Pocket Dimension's rules: the level cap, EXP bank and EV limits the battles share with the
+# island (duo_pocket::growth; src/rewards.rs, src/ev_ceiling.rs)
+duo-pocket = { path = "../pocket" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

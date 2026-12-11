@@ -223,11 +223,12 @@ def crates_from_metadata(meta: dict, root: str = "duo-engine-capi") -> tuple[lis
 
 
 def is_ours(c: dict) -> bool:
-    """One of our own crates (engine/*, coop/*; not engine/vendor's): GPL-3.0-or-later, ours."""
+    """One of our own crates (engine/*, coop/*, mapstudio/* (the opening's renderer, flyview, and
+    the ROM readers it uses); not engine/vendor's): GPL-3.0-or-later, ours."""
     if c["source"] != "path":
         return False
     d = Path(c["dir"]).resolve()
-    for base in (ROOT.resolve() / "engine", ROOT.resolve() / "coop"):
+    for base in (ROOT.resolve() / "engine", ROOT.resolve() / "coop", ROOT.resolve() / "mapstudio"):
         if (d == base or base in d.parents) and "vendor" not in d.relative_to(base).parts:
             return True
     return False

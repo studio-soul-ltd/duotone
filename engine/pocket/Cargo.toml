@@ -1,0 +1,24 @@
+[package]
+name = "duo-pocket"
+description = "The Pocket Dimension's rules: the store, places and space, the island clock, jobs, bins, work EXP and EVs, upgrades, and the store's own file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No dependencies on purpose: the rules are plain Rust (no files, no clock, no battler), so
+# `cargo test -p duo-pocket` builds in seconds and tests can jump days or set the clock back.
+# What the rules need from outside (a Pokémon's facts from its bytes, the EXP curves, the level
+# cap and the EV ceiling) comes in through `Context` (src/lib.rs).
+[dependencies]
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
+# every engine crate: see the workspace's Cargo.toml for why it isn't shared)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

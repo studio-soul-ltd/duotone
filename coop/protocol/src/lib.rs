@@ -57,12 +57,16 @@ use std::io::{self, BufRead, Write};
 /// 19: the link battle on the game's own code is gone (unreachable for players since Engine 12):
 /// `battle_ask`, `battle_choice` and `link` are no more, and `battle_start` is always a start on
 /// the Host's battle engine (no `engine`, no `split`; one `trainer` instead of `trainers`). Older
-/// games are refused: their starts no longer read the same.)
-pub const PROTOCOL_VERSION: u32 = 19;
+/// games are refused: their starts no longer read the same.
+/// 20: `busy` may carry `learning`: the sender's own Pokemon has a move offer up in a battle
+/// together (docs/MOVES_SCREEN.md "Co-op"), so the partner shows "<Name> is choosing a move for
+/// <Pokemon>" instead of "Waiting for <Name>...". Version 19 games still join: a `busy` without it
+/// reads as "not choosing", and they ignore the field in what they get.)
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// The oldest protocol version a game may still join with ([`protocol_compatible`]): a bump that
 /// only adds a field old games can leave out (with `#[serde(default)]`) keeps the older version in
-/// (16-18 let 15 in); one that removes or reshapes a message moves it up to itself (19).
+/// (16-18 let 15 in, 20 lets 19 in); one that removes or reshapes a message moves it up to itself (19).
 pub const OLDEST_PROTOCOL_VERSION: u32 = 19;
 
 /// Whether a game speaking protocol `version` can play with this one (relay hello, games found on
@@ -105,6 +109,21 @@ pub const MAX_PARTY: usize = 6;
 /// The longest line we accept. A peer sending more is either buggy or hostile; without a limit
 /// a single endless line would make us buffer memory forever.
 pub const MAX_LINE: usize = 16 * 1024;
+
+/// The longest Pokemon name a `learning` carries (characters; the game's own are at most 10). The
+/// relay cuts longer ones, as it does chats.
+pub const MAX_LEARNING_NAME: usize = 12;
+
+/// A move offer the sender's own Pokemon has up in a battle together (protocol 20; docs/MOVES_SCREEN.md
+/// "Co-op"): its player is choosing which move to forget. Sent on every `busy` while it lasts.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Learning {
+    /// The Pokemon's national dex number (for logs; the name is what's shown).
+    pub species: u16,
+    /// Its name as the sender's game shows it (the nickname, else the species' name).
+    pub name: String,
+}
 
 /// Which dungeon a game holds or asks for (protocol 18; docs/COOP.md "Dungeons: one player at a
 /// time"; the rules are in coop/client/src/dungeon.rs). A dungeon is named by its zone (the game's
@@ -429,13 +448,18 @@ pub enum Message {
     /// sends. A v15-17 game leaves it out (`None`: no news, the last claim heard stands; never
     /// heard one = the zone it's on decides). Old games simply ignore the extra field.
     ///
+    /// `learning` (v20): the sender's own Pokemon has a move offer up in a battle together
+    /// ([`Learning`]). Left out (`None`) = not choosing; a v19 game never sends it.
+    ///
     /// serde note: `skip_serializing_if` leaves the field out of the JSON when it's `None`, so a
-    /// plain `busy` looks exactly as it did before version 18.
+    /// plain `busy` looks exactly as it did before version 18 (and 20).
     Busy {
         player_id: u8,
         busy: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dungeon: Option<DungeonClaim>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        learning: Option<Learning>,
     },
     /// Game -> relay every [`HEARTBEAT`]: "still here". The relay answers each with a ping of its
     /// own (to that game only), so both ends hear something regularly.
@@ -721,11 +745,18 @@ mod tests {
             },
             Message::VsAsk { player_id: 1, battle: 6, level50: true },
             Message::VsAnswer { player_id: 0, battle: 6, accept: false },
-            Message::Busy { player_id: 1, busy: true, dungeon: None },
+            Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None },
             Message::Busy {
                 player_id: 0,
                 busy: false,
                 dungeon: Some(DungeonClaim { zone: 220, asking: true, inside: false, seq: 3, seen: 2 }),
+                learning: None,
+            },
+            Message::Busy {
+                player_id: 1,
+                busy: true,
+                dungeon: None,
+                learning: Some(Learning { species: 499, name: "Pignite".into() }),
             },
             Message::Ping,
         ];
@@ -760,12 +791,13 @@ mod tests {
     fn busy_without_a_dungeon_looks_as_before_version_18() {
         // a plain busy is written exactly as v8-17 wrote it, and an old game's busy reads as "no news"
         let mut wire = Vec::new();
-        write_message(&mut wire, &Message::Busy { player_id: 1, busy: true, dungeon: None }).unwrap();
+        write_message(&mut wire, &Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None })
+            .unwrap();
         assert_eq!(String::from_utf8(wire).unwrap(), "{\"type\":\"busy\",\"player_id\":1,\"busy\":true}\n");
         let old =
             read_message(&mut Cursor::new(b"{\"type\":\"busy\",\"player_id\":2,\"busy\":false}\n".to_vec()))
                 .unwrap();
-        assert_eq!(old, Some(Message::Busy { player_id: 2, busy: false, dungeon: None }));
+        assert_eq!(old, Some(Message::Busy { player_id: 2, busy: false, dungeon: None, learning: None }));
         // a claim with fields left out still reads (the rest default)
         let part = read_message(&mut Cursor::new(
             b"{\"type\":\"busy\",\"player_id\":2,\"busy\":false,\"dungeon\":{\"zone\":220}}\n".to_vec(),
@@ -776,9 +808,42 @@ mod tests {
             Some(Message::Busy {
                 player_id: 2,
                 busy: false,
-                dungeon: Some(DungeonClaim { zone: 220, ..Default::default() })
+                dungeon: Some(DungeonClaim { zone: 220, ..Default::default() }),
+                learning: None,
             })
         );
+    }
+
+    #[test]
+    fn busy_without_a_move_offer_looks_as_before_version_20() {
+        // not choosing: the very bytes a v19 game writes (and a v19 busy reads as "not choosing")
+        let claim = DungeonClaim { zone: 220, asking: false, inside: true, seq: 1, seen: 0 };
+        let mut wire = Vec::new();
+        write_message(
+            &mut wire,
+            &Message::Busy { player_id: 1, busy: true, dungeon: Some(claim), learning: None },
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(wire).unwrap(),
+            "{\"type\":\"busy\",\"player_id\":1,\"busy\":true,\"dungeon\":{\"zone\":220,\"asking\":false,\"inside\":true,\"seq\":1,\"seen\":0}}\n"
+        );
+        // choosing: the field written, and read back
+        let choosing = Message::Busy {
+            player_id: 0,
+            busy: true,
+            dungeon: None,
+            learning: Some(Learning { species: 498, name: "Tepig".into() }),
+        };
+        let mut wire = Vec::new();
+        write_message(&mut wire, &choosing).unwrap();
+        assert_eq!(
+            String::from_utf8(wire.clone()).unwrap(),
+            "{\"type\":\"busy\",\"player_id\":0,\"busy\":true,\"learning\":{\"species\":498,\"name\":\"Tepig\"}}\n"
+        );
+        assert_eq!(read_message(&mut Cursor::new(wire)).unwrap(), Some(choosing));
+        // 19 games still join
+        assert!(protocol_compatible(19) && protocol_compatible(20));
     }
 
     #[test]

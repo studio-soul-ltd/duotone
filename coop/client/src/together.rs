@@ -86,6 +86,7 @@ mod tests {
             engine_said: said,
             engine_panel: engine,
             engine_affixes: engine,
+            learning: None,
         }
     }
 

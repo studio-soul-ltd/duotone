@@ -122,6 +122,9 @@ pub(super) struct Remote {
     guest_ours: Vec<PartyMon>,
     /// The guest's own level cap (from its first answer).
     guest_cap: u32,
+    /// The guest's own EV ceiling (from its first answer: its badges and its own level cap
+    /// setting, ev_ceiling::for_player; an older guest: 252).
+    guest_ev_ceiling: u16,
     /// The guest's rewards keyed by the host's IDs (only for the EXP the engine starts with).
     guest_engine_rewards: Option<Rewards>,
     /// The Poké Ball's catch as the guest's view saw it.
@@ -177,6 +180,7 @@ impl Remote {
             guest_lines: Vec::new(),
             guest_ours: Vec::new(),
             guest_cap: 0,
+            guest_ev_ceiling: duo_pocket::growth::EV_STAT_MAX,
             guest_engine_rewards: None,
             guest_caught: None,
             guest_picks: None,
@@ -832,8 +836,13 @@ impl<'e> Host<'e> {
         let host_part: Vec<Read> = read(self, 0)?.into_iter().take(TOGETHER_TEAM).collect();
         let guest_part: Vec<Read> = read(self, 2)?.into_iter().take(TOGETHER_TEAM).collect();
         let foe = read(self, 1)?;
-        let guest_cap = self.remote.as_ref().and_then(|r| r.answer(r.setup_seq())).map_or(0, |a| a.level_cap);
-        let guest_rewards = self.rewards_for(&guest_part, guest_cap);
+        let setup = self.remote.as_ref().and_then(|r| r.answer(r.setup_seq()));
+        let guest_cap = setup.map_or(0, |a| a.level_cap);
+        // the guest's own setting and badges decide its rewards (the host's decide a shared foe)
+        let guest_ev_ceiling = setup.map_or(duo_pocket::growth::EV_STAT_MAX, |a| {
+            crate::ev_ceiling::for_player(a.level_cap_off, a.badges)
+        });
+        let guest_rewards = self.rewards_for(&guest_part, guest_cap, guest_ev_ceiling);
         // the engine's team: the two leads first (battler sends out slots 0 and 1), then the rest
         // taking turns
         let mut team = Vec::new();
@@ -850,6 +859,7 @@ impl<'e> Host<'e> {
             r.team = team;
             r.guest_ours = guest_part.iter().map(|g| g.party.clone()).collect();
             r.guest_cap = guest_cap;
+            r.guest_ev_ceiling = guest_ev_ceiling;
             r.guest_engine_rewards = Some(guest_rewards);
         }
         Ok(vec![ours, foe])
@@ -952,9 +962,12 @@ impl<'e> Host<'e> {
         }
         let mut guest_tr = Translator::new(Arc::clone(&self.data.lookup), guest_players);
         if kind == RemoteKind::Together {
-            // the guest's EXP: its own level cap, its own EVs and bank
-            let cap = self.remote.as_ref().map_or(0, |r| r.guest_cap);
-            let rewards = self.guest_view_rewards(&guest_tr, cap);
+            // the guest's EXP: its own level cap, its own EVs (its own EV ceiling) and bank
+            let (cap, ceiling) = self
+                .remote
+                .as_ref()
+                .map_or((0, duo_pocket::growth::EV_STAT_MAX), |r| (r.guest_cap, r.guest_ev_ceiling));
+            let rewards = self.guest_view_rewards(&guest_tr, cap, ceiling);
             guest_tr.rewards = Some(rewards);
         }
         if let Some(r) = self.remote.as_mut() {
@@ -965,9 +978,9 @@ impl<'e> Host<'e> {
     }
 
     /// The guest's rewards keyed by the guest's own Pokémon IDs (its view's translator).
-    fn guest_view_rewards(&self, guest_tr: &Translator, cap: u32) -> Rewards {
+    fn guest_view_rewards(&self, guest_tr: &Translator, cap: u32, ev_ceiling: u16) -> Rewards {
         let cap = u8::try_from(cap).unwrap_or(crate::rewards::NO_CAP);
-        let mut rewards = Rewards::new(Arc::clone(&self.data.lookup), cap);
+        let mut rewards = Rewards::new(Arc::clone(&self.data.lookup), cap, ev_ceiling);
         let Some(r) = self.remote.as_ref() else { return rewards };
         if let Some(own) = guest_tr.players.iter().find(|p| p.client == 0) {
             for (m, p) in own.mons.iter().zip(&r.guest_ours) {
@@ -978,7 +991,7 @@ impl<'e> Host<'e> {
                     level: p.level,
                     exp: p.experience,
                     banked: p.banked_exp,
-                    evs: [p.evs.hp, p.evs.atk, p.evs.def, p.evs.spe, p.evs.spa, p.evs.spd],
+                    evs: crate::host::game_order(&p.evs),
                     item: p.item,
                     pokerus: p.pokerus,
                     appeared: false,
@@ -1057,10 +1070,7 @@ impl<'e> Host<'e> {
     /// SpA, SpD, Spe) at `level`, by the game's formula (battler's is the same).
     pub(super) fn at_level(&self, r: &Read, level: u8) -> (u8, u16, u16, [u32; 5]) {
         let lookup = &self.data.lookup;
-        let data = lookup
-            .form_data
-            .get(&(r.party.species, r.party.form))
-            .or_else(|| lookup.form_data.get(&(r.party.species, 0)));
+        let data = lookup.form_of(r.party.species, r.party.form);
         let Some(data) = data else {
             return (r.mon.level, r.mon.max_hp as u16, r.mon.hp as u16, [0; 5]);
         };
@@ -1579,10 +1589,7 @@ fn end_mons(
     for a in after {
         let Some(k) = slots.iter().position(|&s| s == a.slot) else { continue };
         let (Some(mon), Some(start)) = (player.mons.get(k), starts.get(k)) else { continue };
-        let mut pp = [0u8; 4];
-        for (n, slot) in start.moves.iter().take(4).enumerate() {
-            pp[n] = a.pp.get(n).copied().unwrap_or(slot.pp);
-        }
+        let pp = a.end_pp(&start.moves);
         let used = host_ids.and_then(|ids| ids.get(k)).copied().unwrap_or(mon.ident);
         let item = match a.item {
             Some(item) => item,

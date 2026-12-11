@@ -1,0 +1,33 @@
+# Duotone Map Studio's crates that the Duotone app links (the opening's renderer and the DS
+# file readers it uses); the rest of Map Studio is private. Build them on their own with
+# `cargo build` here; the app builds them through engine/capi.
+
+[workspace]
+members = ["crates/ndsfs", "crates/mapfmt", "crates/mapmodel", "crates/flyview"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Dependency versions in one place; members say `serde = { workspace = true }`.
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ndsfs = { path = "crates/ndsfs" }
+mapfmt = { path = "crates/mapfmt" }
+mapmodel = { path = "crates/mapmodel" }
+flyview = { path = "crates/flyview" }
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"): `unsafe` blocks name
+# their reason (the `SAFETY:` rule), no debugging leftovers, and four small cleanups clippy can fix.
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

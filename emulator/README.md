@@ -76,6 +76,11 @@ connected). `emulator/android/build.sh` downloads Qt 6.8.3 (macOS + Android) and
 libarchive and enet for Android into `third_party/` the first time. Needs the Android SDK with
 NDK 27 and CMake 3.22 (Qt 6.8 fails with CMake 4) and a JDK 17 or 21 for Gradle.
 
+- **A test app** (2026-12-10): `DUOTONE_ANDROID_PACKAGE=com.duotone.melonds.test make android`
+  builds `build/Duotone.com.duotone.melonds.test.apk` with that package id (in its own build
+  folder, `build-android-<id>`): it installs beside the player's app, with its own data folder
+  (`Android/data/<id>/files/`), so a branch can be tried on a phone without touching the installed
+  app or its saves. Not with `--release`.
 - **Files**: the app (`com.duotone.melonds`) reads `Android/data/com.duotone.melonds/files/`:
   `build/Duotone.nds` (+ `.sav`), `build/battle_data.tsv`, `build/icons/`, `assets/` (the font),
   and writes `melonDS.toml` there. It boots the ROM straight away. Copy files in with a file manager

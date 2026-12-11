@@ -13,6 +13,8 @@
 #   capi/   the C API melonDS (C++) calls: libduo_engine_c.a + include/duo_engine.h
 #   ondevice/  the files the app makes on the player's device from their own ROM (icons, battle
 #           data, the save screen's Kyurem; docs/ON_DEVICE_FILES.md), linked into capi
+#   pocket/ the Pocket Dimension's rules (the store, places, the island clock, jobs, bins, work
+#           EXP / EVs, upgrades, the store's own file): plain Rust, no battler; capi will call it
 #   vendor/apicula/  apicula (0BSD), trimmed to a library: Nitro models to glTF (for ondevice)
 #
 # `battler` itself isn't in our repository: `make engine-setup` fetches it, at the exact commit
@@ -21,7 +23,7 @@
 # Build and test:  cargo test         (from this folder; needs `make engine-setup` first)
 
 [workspace]
-members = ["core", "reader", "host", "capi", "ondevice", "vendor/apicula"]
+members = ["core", "reader", "host", "capi", "ondevice", "pocket", "vendor/apicula"]
 resolver = "2"
 
 [workspace.package]

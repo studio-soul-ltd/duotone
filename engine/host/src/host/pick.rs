@@ -214,7 +214,7 @@ impl Host<'_> {
         if parties.iter().all(|p| p.len() <= PICK_FOUR) {
             return everything(self, "nobody has more than four");
         }
-        let rewards = self.rewards_for(&parties[0], snap.level_cap);
+        let rewards = self.rewards_for(&parties[0], snap.level_cap, snap.ev_ceiling());
         let (battle, names) = self.start_engine(&parties, &rewards, Some(PICK_FOUR))?;
         self.battle = Some(battle);
         self.make_ai();

@@ -131,6 +131,20 @@ int duo_record_set_level(uint8_t* bytes, size_t len, uint8_t level);         /* 
  * (mark 0-5; 1 on now, 0 off now, -1 not a record) */
 int duo_record_swap_moves(uint8_t* bytes, size_t len, int a, int b);
 int duo_record_toggle_marking(uint8_t* bytes, size_t len, uint8_t mark);
+/* either form: the Moves screen's anytime swap, move mv into place slot (0-3) with pp PP (the
+ * move's full PP: the caller reads it from the ROM's move data) and no PP Ups, as the game's
+ * PokeParty_SetMove. The move that was there (0 = empty); -1 = not done (no move, the move known
+ * in another place, not a record) */
+int duo_record_set_move(uint8_t* bytes, size_t len, int slot, uint16_t mv, uint8_t pp);
+/* the Moves screen's "Can learn" list: every level-up move a Pokemon of species / form could have
+ * learned by level, its earlier evolutions' included, newest first, from the ROM's base data
+ * (a/0/1/6), learnsets (a/0/1/8) and evolutions (a/0/1/9) as whole NARC files. Up to cap entries
+ * into out; returns how many there are in all. from = 0 its own learnset, else the earlier
+ * evolution's species; level 0 = on evolving. */
+typedef struct DuoLearnable { uint16_t mv, from; uint8_t level; } DuoLearnable;
+int duo_learnable(const uint8_t* personal, size_t personal_len, const uint8_t* learnsets, size_t learnsets_len,
+                  const uint8_t* evolutions, size_t evolutions_len, uint16_t species, uint8_t form, uint8_t level,
+                  DuoLearnable* out, size_t cap);
 /* the party at addr (u32 capacity 6, u32 count, 220-byte records): out[0..6], the count, -1 = not a party */
 int duo_reader_party(const DuoGameMemory* mem, uint32_t addr, DuoMon* out);
 /* the save's data in RAM: from the party's address in it (save +0x18E00), or from the field's
@@ -185,6 +199,15 @@ uint32_t duo_data_level_exp(uint16_t species, uint8_t level);    /* EXP at the l
 int duo_data_mega(uint16_t item, uint16_t* species, uint8_t* form);
 int duo_data_zone_encounters(uint16_t zone);                       /* file, -1 none, -2 unknown zone */
 size_t duo_data_encounters(uint16_t file, DuoEncounter* out, size_t cap);
+
+/* The EV ceiling (Pocket piece 7, src/evs.rs): the badge-paced cap on every stat's EVs that
+ * battles, the island's machines and trainers' teams obey; the stat training games ask here.
+ * Stats in the game's order: 0 HP, 1 Attack, 2 Defense, 3 Speed, 4 Sp. Atk, 5 Sp. Def. */
+enum { DUO_EV_HP = 0, DUO_EV_ATK = 1, DUO_EV_DEF = 2, DUO_EV_SPE = 3, DUO_EV_SPA = 4, DUO_EV_SPD = 5 };
+uint16_t duo_ev_stat_max(void);                                    /* 252 */
+uint16_t duo_ev_total_max(void);                                   /* 510 */
+uint16_t duo_ev_ceiling(int badges, int level_cap_off);            /* 0-8 (more = 8); < 0 = not known: 252; level_cap_off != 0 (IRONSAVE settings & 0x0002): 252 */
+uint16_t duo_ev_room(const uint8_t* evs /* 6 */, int stat, uint16_t ceiling);   /* more EVs that stat may take */
 
 /* Lists as numbers (each entry's numbers one after another): ZONE_TRAINERS (key = zone; trainer
  * ids), AFFIXES, TRAINERS, ENCOUNTER_FILES, ITEMS: 1; ZONES (zone, file), CREDITS / TEST_FORMS /
@@ -327,6 +350,128 @@ void duo_link_send_team_preview(DuoLink* link, const uint8_t* picks, size_t coun
  * many were written to out[0..cap] (at most 32 are kept). */
 size_t duo_link_take_popups(DuoLink* link, uint8_t* out, size_t cap);
 
+/* ---- The opening scene (engine/capi/src/opening.rs, docs/OPENING_SCENE_PLAN.md) ----
+ * An opening timeline (a src/opening/ file) flown over the town read from the ROM bytes the app
+ * holds (not copied; nothing written), drawn by Map Studio's renderer (mapstudio/crates/flyview)
+ * into the framebuffer bound when duo_opening_draw is called.
+ *
+ * duo_opening_load_at (the app's call): checks the timeline at once (NULL on a bad file / argument, or a shader_dir
+ *   that isn't a real folder: duo_last_error), then reads the town, its people's pictures and
+ *   shader_dir's shaders on a thread of its own. shader_dir: the app's shaders/ (Android: the
+ *   folder the app extracted them to from its assets; an asset path is not a folder). rom stays
+ *   valid and unchanged until duo_opening_status != 0 or the free.
+ *   who: which of the boy / girl actors is "you" and the models they wear (NULL = the file's cast).
+ *   month: the DS clock's month (1-12, the one the game reads): the town's season when the file
+ *   names none (the game's rule: flyview's Season::of_month); 0 or anything outside 1-12 (a
+ *   clock never set) = spring.
+ *   hour: the DS clock's hour (0-23, else midday): a timeline whose light is "clock" is drawn in
+ *   the game's part of the day then (morning, day, evening, night, late night) in that season.
+ *   duo_opening_load_in = duo_opening_load_at at midday, duo_opening_load = month 0 too: kept for
+ *   apps built before them (the pinned fork; a fork proof's BASE build links this library);
+ *   deleted once no pinned app calls them.
+ * duo_opening_progress 0-100; duo_opening_status 0 loading, 1 ready, -1 failed (duo_opening_error:
+ *   a loading thread that crashed is a failure too).
+ * duo_opening_gl_init / _draw / _gl_free: on the thread whose context (3.3 core+ / GLES 3) is
+ *   current; loader(name, user) returns its GL functions (Qt's getProcAddress). gl_init refuses
+ *   while a GPU side is held. draw: the moment t seconds in at w x h (the viewport is set);
+ *   0 = drawn, -1 = error (only this call's: duo_last_error).
+ * Context lost (Android drops it with the surface; Qt may make a new one): duo_opening_gl_lost
+ *   forgets the GPU side without any GL call (its objects went with the context), then
+ *   duo_opening_gl_init on the new one.
+ * duo_opening_pick: the player picks the boy (1) or the girl (2) at t (the prologue's choice).
+ * The JSON (exact keys: opening.rs's Info / State, pinned by tests/opening.rs). Free each string
+ *   with duo_string_free.
+ *   duo_opening_info, once ready: {kind "prologue"/"opener", duration, skip, choice, zones [..],
+ *     blocks, meshes, materials, triangles, people, extras, people_without_frames,
+ *     actors [{id, role, who, model, frames}]}.
+ *   duo_opening_state, the moment t at w x h (NULL while loading or on a bad size): {t, phase
+ *     ("playing" / "choosing" / "after_boy" / "after_girl" / "after_pokemon" / "after_extra" /
+ *     "done"), pick ("boy"/"girl"/null), end (null while it waits for the pick), skip, duration,
+ *     cards [{kind "presents"/"based_on"/"logo", opacity, line, small (or null)}] (their words
+ *     come only from here), actors on screen [{id, role "boy"/"girl"/"pokemon"/"extra", who
+ *     "you"/"partner"/null, rect [left, top, width, height] in pixels from the top-left}],
+ *     music: the cues since the last state returned (all from 0 on the first, or when t went
+ *     back) [{"cue":"play", t, seq "SEQ_BGM_...", fade_in} or {"cue":"fade_out", t, secs}]}.
+ * duo_opening_free: if still loading, stops the thread and waits for it (at most the stage it is
+ *   in); call duo_opening_gl_free first (context current). */
+typedef struct DuoOpening DuoOpening;
+typedef struct DuoOpeningWho {
+    int you;                /* 0 nobody (the file's cast), 1 you are the boy actor, 2 the girl;
+                               a solo timeline (one character) casts you as it either way */
+    uint16_t you_model;     /* your overworld model (Nate 231, Rosa 240); 0 = the file's */
+    uint16_t partner_model; /* the other actor's (the co-op partner's look); 0 = the file's
+                               (must be 0 for a solo timeline: refused otherwise) */
+} DuoOpeningWho;
+typedef const void* (*DuoGlLoader)(const char* name, void* user);
+DuoOpening* duo_opening_load_at(const uint8_t* rom, size_t len, const char* json, const char* shader_dir,
+                                const DuoOpeningWho* who, int month, int hour);
+DuoOpening* duo_opening_load_in(const uint8_t* rom, size_t len, const char* json, const char* shader_dir,
+                                const DuoOpeningWho* who, int month);
+DuoOpening* duo_opening_load(const uint8_t* rom, size_t len, const char* json, const char* shader_dir,
+                             const DuoOpeningWho* who);
+int duo_opening_progress(const DuoOpening* opening);
+int duo_opening_status(DuoOpening* opening);
+char* duo_opening_error(DuoOpening* opening);
+char* duo_opening_info(DuoOpening* opening);
+int duo_opening_gl_init(DuoOpening* opening, DuoGlLoader loader, void* user);
+int duo_opening_draw(DuoOpening* opening, float t, int w, int h);
+int duo_opening_pick(DuoOpening* opening, int who, float t);
+char* duo_opening_state(DuoOpening* opening, float t, int w, int h);
+void duo_opening_gl_free(DuoOpening* opening);
+void duo_opening_gl_lost(DuoOpening* opening);
+void duo_opening_free(DuoOpening* opening);
+
+/* ---- The Pocket Dimension's island (engine/capi/src/island.rs, docs/POCKET_DIMENSION.md) ----
+ * The island (its places as floating plates on a tile grid, the stations, the decorations and the
+ * Pokemon as billboards of their battle pictures) built from the game's own models and pictures
+ * read from the ROM bytes the app holds (not copied; nothing written), drawn by Map Studio's
+ * renderer, seen isometrically (fixed at 45 degrees, looking down 35). Shaped like duo_opening_*.
+ *
+ * duo_island_load: checks layout (JSON: {places [{kind "meadow", capacity, members [{id, species,
+ *   form}], decorations [{kind, tile [x, z], turn 0-3}]}], stations [{kind "farm"/"mine"/"bench"/
+ *   "machine", crop, stat "hp"/"attack"/"defense"/"speed"/"sp_atk"/"sp_def"}]}; capacity at most
+ *   64. No C call makes it from the store yet: piece 4 adds one, over island.rs's layout_of) and kit (NULL = the built-in src/pocket/island_kit.json)
+ *   at once (NULL on a bad one: duo_last_error), then builds the island on a thread of its own.
+ *   rom NULL and len 0: our stand-in shapes and grey stand-in Pokemon (no ROM read). shader_dir:
+ *   as duo_opening_load. rom stays valid and unchanged until duo_island_status != 0 or the free.
+ * duo_island_progress / _status / _error / _gl_init / _gl_free / _gl_lost / _free: as the
+ *   opening's. A decoration whose kind the kit lacks or that doesn't fit fails the load (_error).
+ * duo_island_draw: the island t seconds in (the idle motion's clock) at w x h; only the places in
+ *   view are drawn. 0 = drawn, -1 = error.
+ * The camera is the handle's: it starts with the whole island on screen and stays inside it.
+ *   duo_island_pan: a drag of (dx, dy) pixels (the ground under the finger follows it);
+ *   duo_island_zoom: a pinch about pixel (x, y), factor > 1 nearer; duo_island_whole: all of it
+ *   again. 0 = done, -1 = not ready / a bad size / a factor not above 0.
+ * The JSON (exact keys: island.rs's IslandInfo / IslandState / IslandPick, pinned by
+ *   tests/island.rs). Free each string with duo_string_free.
+ *   duo_island_info, once ready: {places, members, stations, decorations, without_picture,
+ *     triangles, kit "rom"/"stand_ins", stand_in_parts [names drawn with our own shapes],
+ *     kit_problems [what of the kit couldn't be read: those parts are stand-ins; for the log]}.
+ *   duo_island_state at w x h: {t, camera {target [x, z], zoom, zoom_min, zoom_max}, members on
+ *     screen [{id, place, rect [left, top, width, height] in pixels from the top-left}], stations
+ *     on screen [{station, kind, label (the sign's words), rect}]}.
+ *   duo_island_pick, pixel (x, y) of w x h at t: {member (the id under it, or null), tile (null off
+ *     the places) {place, tile [x, z] from the place's north-west corner, taken (null, or
+ *     {"what":"building", part} / {"what":"station", station, kind} /
+ *     {"what":"decoration", index (in its place's decorations), kind})}}. */
+typedef struct DuoIsland DuoIsland;
+DuoIsland* duo_island_load(const uint8_t* rom, size_t len, const char* layout, const char* kit,
+                           const char* shader_dir);
+int duo_island_progress(const DuoIsland* island);
+int duo_island_status(DuoIsland* island);
+char* duo_island_error(DuoIsland* island);
+char* duo_island_info(DuoIsland* island);
+int duo_island_gl_init(DuoIsland* island, DuoGlLoader loader, void* user);
+int duo_island_draw(DuoIsland* island, float t, int w, int h);
+char* duo_island_state(DuoIsland* island, float t, int w, int h);
+char* duo_island_pick(DuoIsland* island, float t, int w, int h, float x, float y);
+int duo_island_pan(DuoIsland* island, int w, int h, float dx, float dy);
+int duo_island_zoom(DuoIsland* island, int w, int h, float factor, float x, float y);
+int duo_island_whole(DuoIsland* island, int w, int h);
+void duo_island_gl_free(DuoIsland* island);
+void duo_island_gl_lost(DuoIsland* island);
+void duo_island_free(DuoIsland* island);
+
 /* ---- The layouts, checked on this side too ----
  * The Rust side checks the same sizes and offsets (engine/capi/tests/link.rs, reader.rs): a C
  * compiler that lays a struct out otherwise stops here instead of passing the engine bad bytes.
@@ -365,6 +510,8 @@ DUO_LAYOUT(offsetof(DuoLinkPreview, ours) == 24);
 DUO_LAYOUT(offsetof(DuoLinkPreview, last_send) == 648);
 DUO_LAYOUT(offsetof(DuoLinkPreview, error) == 652);
 DUO_LAYOUT(sizeof(DuoLinkPreview) == 940);
+DUO_LAYOUT(offsetof(DuoOpeningWho, partner_model) == 6);
+DUO_LAYOUT(sizeof(DuoOpeningWho) == 8);
 #undef DUO_LAYOUT
 
 #ifdef __cplusplus

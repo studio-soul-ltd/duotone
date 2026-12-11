@@ -30,6 +30,9 @@ pub struct GameMon {
     pub status: Status,
     /// EXP banked past the level cap (stored in units of 32: use a multiple of 32).
     pub banked: u32,
+    /// EVs in the game's order (HP, Attack, Defense, Speed, Sp. Atk, Sp. Def); keep HP 0
+    /// (`max_hp` is worked out without EVs).
+    pub evs: [u16; 6],
 }
 
 /// HP from base HP with IVs 31 and no EVs (Gen 5).
@@ -52,6 +55,7 @@ pub fn mon(id: u8, species: u16, base_hp: u32, level: u8, ability: u16, moves: &
         exp: 0,
         status: Status::None,
         banked: 0,
+        evs: [0; 6],
     }
 }
 
@@ -84,6 +88,14 @@ impl GameMon {
             ball: 4,
             status: self.status,
             banked_exp: self.banked,
+            evs: Stats {
+                hp: self.evs[0],
+                atk: self.evs[1],
+                def: self.evs[2],
+                spe: self.evs[3],
+                spa: self.evs[4],
+                spd: self.evs[5],
+            },
             ..Default::default()
         };
         let raw = PartyBytes::from_party_mon(0x0102_0304 + u32::from(self.id), &party, self.max_hp).encode();
@@ -131,11 +143,17 @@ pub struct Game {
     pub evs_shown: Vec<Vec<u32>>,
     /// The level cap the relay publishes (0 = a v1 relay: none).
     pub level_cap: u32,
+    /// The player's badges the relay publishes (`levelCap` bit 15, bits 28-31; `None` = an
+    /// older relay): the EV ceiling.
+    pub badges: Option<u8>,
     /// The relay says the player has no Key Stone (`levelCap` bit 8).
     pub no_key_stone: bool,
     /// The new-game settings (`levelCap` bits 9 / 12): affixes off, Pick four off.
     pub affixes_off: bool,
     pub pick_four_off: bool,
+    /// The new-game setting "level cap off" (`levelCap` bit 10): no EV ceiling, and trainers
+    /// carry full EVs.
+    pub level_cap_off: bool,
     /// The end request's rewards.
     pub rewards: Vec<EndReward>,
     /// The player's pick in the game's own "forget a move?" screen, made while the client plays
@@ -186,8 +204,10 @@ impl Game {
             exp_shown: vec![],
             evs_shown: vec![],
             level_cap: 0,
+            badges: None,
             no_key_stone: false,
             affixes_off: false,
+            level_cap_off: false,
             pick_four_off: false,
             rewards: vec![],
             learn: None,
@@ -241,8 +261,10 @@ impl Game {
             no_key_stone: self.no_key_stone,
             affixes_off: self.affixes_off,
             pick_four_off: self.pick_four_off,
+            level_cap_off: self.level_cap_off,
             zone: self.zone,
             phenomenon: self.phenomenon,
+            badges: self.badges,
             version: 3,
             ..Default::default()
         };

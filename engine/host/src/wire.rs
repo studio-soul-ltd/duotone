@@ -66,6 +66,16 @@ pub struct GuestAnswer {
     /// The guest's level cap (relay v2's `levelCap`; 0 = not known).
     #[serde(default)]
     pub level_cap: u32,
+    /// The guest's badges, for its own EV ceiling (Pocket piece 7); `None` = an older guest
+    /// (no ceiling but the game's 252). Left out of the text when `None`, so an older host
+    /// reads a newer guest's answer as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badges: Option<u8>,
+    /// The guest's new-game setting "level cap off" (its relay's `levelCap` bit 10), which turns
+    /// its own EV ceiling off. Left out of the text when `false`, as `badges`.
+    // Rust note: `std::ops::Not::not` is the `!` operator as a function: skip when `!value`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub level_cap_off: bool,
 }
 
 /// Engine 9: a wild Pokémon's rolled affixes, for the guest's game to write into its own copies of
@@ -213,6 +223,8 @@ mod tests {
                 ids: Some(vec![vec![0, 1], vec![12]]),
                 moves: None,
                 level_cap: 13,
+                badges: Some(1),
+                level_cap_off: true,
             }),
             Body::Result { won: Some(true) },
             Body::Picks { picks: vec![1, 3, 0, 4] },

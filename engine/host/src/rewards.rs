@@ -13,8 +13,10 @@
 //!   record keeps it in 16 bits of 32-EXP units (duo_reader::mon `bank_units`, the relay), so each
 //!   battle that stores it loses under 32 EXP (docs/SAVE_BLOCK.md "Banked EXP").
 //! - **EVs** come only with a gain that isn't 0 (at the cap: none), per foe beaten: its EV yield,
-//!   ×2 with a Macho Brace, +4 in one stat with a Power item, ×2 with Pokérus; each stat stops at
-//!   255 (the client's `3E` adds them the same way).
+//!   ×2 with a Macho Brace, +4 in one stat with a Power item, ×2 with Pokérus; then **the EV
+//!   ceiling** (piece 7, crate::ev_ceiling: badge-paced, the same number as the island's machines)
+//!   up to 252 a stat and 510 in all (`duo_pocket::growth::add_evs`); what's over is lost, not
+//!   banked (Q24c). The game's own `AddEVs` stopped at 255 a stat with no total.
 //! - **Money**: a Pokémon holding an Amulet Coin or Luck Incense that took the field doubles
 //!   the prize (the game's server sets that flag when the holder comes in; with the engine the
 //!   relay sets it at the end). The prize itself and the money lost are the game's own closing.
@@ -26,10 +28,12 @@
 
 use std::sync::Arc;
 
+use duo_pocket::growth;
+
 use crate::lookup::Lookup;
 
 /// No cap (the Champion is beaten, or the relay didn't say).
-pub const NO_CAP: u8 = 100;
+pub const NO_CAP: u8 = growth::NO_CAP;
 /// Items (the game's numbers).
 pub const MACHO_BRACE: u16 = 215;
 pub const AMULET_COIN: u16 = 223;
@@ -39,8 +43,6 @@ pub const LUCK_INCENSE: u16 = 319;
 pub const POWER_ITEMS: [(u16, usize); 6] = [(294, 0), (289, 1), (290, 2), (293, 3), (291, 4), (292, 5)];
 /// What a Power item adds (its item data's parameter 2; 4 in Gen 5).
 pub const POWER_ITEM_BONUS: u16 = 4;
-/// A stat's EVs stop here (the game's `AddEVs` and the client's `3E`).
-pub const EV_MAX: u16 = 255;
 
 /// One of the player's Pokémon as the rewards follow it through the battle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +81,8 @@ pub struct Rewards {
     lookup: Arc<Lookup>,
     /// The level cap for this battle (1–100).
     pub cap: u8,
+    /// The EV ceiling for this battle (crate::ev_ceiling: per stat, ≤ 252).
+    pub ev_ceiling: u16,
     pub mons: Vec<Earner>,
     /// EV yields of the foes that fainted since the last EXP lines (one EXP line may stand for
     /// several foes: battler adds up the EXP of foes fainting in the same turn).
@@ -88,9 +92,10 @@ pub struct Rewards {
 }
 
 impl Rewards {
-    pub fn new(lookup: Arc<Lookup>, cap: u8) -> Self {
-        let cap = if cap == 0 { NO_CAP } else { cap.min(NO_CAP) };
-        Rewards { lookup, cap, mons: Vec::new(), yields: Vec::new(), awarded: false }
+    /// `cap` 0 = not known (none); `ev_ceiling` from [`crate::ev_ceiling::for_player`].
+    pub fn new(lookup: Arc<Lookup>, cap: u8, ev_ceiling: u16) -> Self {
+        let cap = growth::level_cap(cap);
+        Rewards { lookup, cap, ev_ceiling, mons: Vec::new(), yields: Vec::new(), awarded: false }
     }
 
     pub fn add(&mut self, mon: Earner) {
@@ -99,10 +104,7 @@ impl Rewards {
 
     /// The EXP the cap still has room for (0 at or past it): the game's `room`.
     pub fn room(&self, mon: &Earner) -> u32 {
-        if mon.level >= self.cap {
-            return 0;
-        }
-        self.lookup.exp_at(mon.species, mon.form, self.cap).saturating_sub(mon.exp)
+        growth::room(mon.level, mon.exp, self.cap, self.lookup.exp_at(mon.species, mon.form, self.cap))
     }
 
     /// What battler is told the Pokémon's EXP is (see the module's notes).
@@ -116,10 +118,9 @@ impl Rewards {
             self.yields.clear();
             self.awarded = false;
         }
-        let data =
-            self.lookup.form_data.get(&(species, form)).or_else(|| self.lookup.form_data.get(&(species, 0)));
+        let data = self.lookup.form_of(species, form);
         let y = data.map_or_default(|d| d.ev_yield);
-        self.yields.push([y.hp, y.atk, y.def, y.spe, y.spa, y.spd]);
+        self.yields.push(crate::host::game_order(&y));
     }
 
     /// The Pokémon with this ID took the field.
@@ -137,18 +138,20 @@ impl Rewards {
         let room = self.room(&self.mons[k]);
         let yields = self.yields.clone();
         let lookup = Arc::clone(&self.lookup);
+        let ceiling = self.ev_ceiling;
         let mon = &mut self.mons[k];
-        // the game-rule version's rule (PW2Code's AddExpAndEVs with our level-cap fixup, removed)
-        let gain = earned.saturating_add(mon.banked);
-        mon.banked = gain.saturating_sub(room);
-        let gain = gain.min(room);
+        // the game-rule version's rule (PW2Code's AddExpAndEVs with our level-cap fixup, removed),
+        // shared with the island's work: the bank paid first, everything over the room banked
+        let paid = growth::pay_exp(room, mon.banked, earned, None);
+        mon.banked = paid.banked;
+        let gain = paid.exp();
         if gain == 0 {
             return Some(Gain::default()); // nothing shown, no EVs (the game clears the whole work)
         }
         mon.exp += gain;
         mon.level = mon.level.max(lookup.level_from_exp(mon.species, mon.form, mon.exp));
         // the EVs, per foe beaten (the game's AddEVs: yield, Macho Brace ×2, Power item +4,
-        // Pokérus ×2), each stat up to 255
+        // Pokérus ×2), then the ceiling, 252 a stat and 510 in all
         let mut added = [0u16; 6];
         for y in &yields {
             let mut d = *y;
@@ -165,13 +168,10 @@ impl Rewards {
                 added[s] += d[s];
             }
         }
-        let mut evs = [0u8; 6];
-        for s in 0..6 {
-            let before = mon.evs[s];
-            mon.evs[s] = (before + added[s]).min(EV_MAX);
-            evs[s] = (mon.evs[s] - before.min(mon.evs[s])) as u8;
-        }
-        Some(Gain { exp: gain, evs })
+        let got = growth::add_evs(&mut mon.evs, added, ceiling);
+        // Rust note: `map` on an array makes a new array of the same length; each gain is at
+        // most 252 (the ceiling's room), so `as u8` keeps it whole.
+        Some(Gain { exp: gain, evs: got.map(|v| v as u8) })
     }
 
     /// The prize money doubles (an Amulet Coin or Luck Incense holder took the field).
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn below_the_cap_the_whole_gain_counts() {
         // cap 13: 2197 EXP (13³); a Lv. 10 Pokémon at 1000 gains 300
-        let mut r = Rewards::new(lookup(), 13);
+        let mut r = Rewards::new(lookup(), 13, 252);
         r.add(mon(10, 1000, 0));
         r.foe_fainted(504, 0);
         assert_eq!(r.award(0, 300), Some(Gain { exp: 300, evs: [0, 1, 0, 0, 0, 0] }));
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn the_cap_stops_the_gain_and_banks_the_rest() {
-        let mut r = Rewards::new(lookup(), 13);
+        let mut r = Rewards::new(lookup(), 13, 252);
         r.add(mon(12, 2000, 0));
         r.foe_fainted(504, 0);
         // room 197: 197 shown, 303 banked, level 13
@@ -240,13 +240,13 @@ mod tests {
     #[test]
     fn a_raised_cap_pays_the_bank_with_the_next_gain() {
         // cap 18 now (5832): Lv. 13 at 2197 with 3000 banked earns 50 → 3050 shown
-        let mut r = Rewards::new(lookup(), 18);
+        let mut r = Rewards::new(lookup(), 18, 252);
         r.add(mon(13, 2197, 3000));
         assert_eq!(r.engine_exp(&r.mons[0]), 5197, "battler starts with the bank the cap has room for");
         assert_eq!(r.award(0, 50).unwrap().exp, 3050);
         assert_eq!((r.mons[0].exp, r.mons[0].level, r.mons[0].banked), (5247, 17, 0));
         // a bank bigger than the room: the rest stays banked
-        let mut r = Rewards::new(lookup(), 18);
+        let mut r = Rewards::new(lookup(), 18, 252);
         r.add(mon(13, 2197, 9000));
         assert_eq!(r.engine_exp(&r.mons[0]), 5832);
         assert_eq!(r.award(0, 10).unwrap().exp, 3635);
@@ -255,18 +255,18 @@ mod tests {
 
     #[test]
     fn at_the_cap_battler_never_levels() {
-        let r = Rewards::new(lookup(), 13);
+        let r = Rewards::new(lookup(), 13, 252);
         assert_eq!(r.engine_exp(&mon(13, 2197, 0)), 1);
         assert_eq!(r.engine_exp(&mon(20, 8000, 0)), 1);
-        assert_eq!(Rewards::new(lookup(), 0).cap, NO_CAP, "0 = the relay didn't say");
+        assert_eq!(Rewards::new(lookup(), 0, 252).cap, NO_CAP, "0 = the relay didn't say");
     }
 
     #[test]
     fn evs_by_the_games_rule() {
-        let mut r = Rewards::new(lookup(), 100);
+        let mut r = Rewards::new(lookup(), 100, 252);
         let power_bracer = Earner { item: 289, ..mon(10, 1000, 0) };
         let macho = Earner { ident: 1, item: MACHO_BRACE, pokerus: 1, ..mon(10, 1000, 0) };
-        let full = Earner { ident: 2, evs: [0, 254, 0, 0, 0, 0], ..mon(10, 1000, 0) };
+        let full = Earner { ident: 2, evs: [0, 251, 0, 0, 0, 0], ..mon(10, 1000, 0) };
         r.add(power_bracer);
         r.add(macho);
         r.add(full);
@@ -274,15 +274,39 @@ mod tests {
         r.foe_fainted(504, 0); // two foes in one turn: one EXP line each
         assert_eq!(r.award(0, 10).unwrap().evs, [0, 10, 0, 0, 0, 0], "(1 + 4) per foe");
         assert_eq!(r.award(1, 10).unwrap().evs, [0, 8, 0, 0, 0, 0], "1 × 2 × 2 per foe");
-        assert_eq!(r.award(2, 10).unwrap().evs, [0, 1, 0, 0, 0, 0], "stops at 255");
+        assert_eq!(r.award(2, 10).unwrap().evs, [0, 1, 0, 0, 0, 0], "stops at 252");
         // the next faint starts a new list
         r.foe_fainted(504, 0);
         assert_eq!(r.award(0, 10).unwrap().evs, [0, 5, 0, 0, 0, 0]);
     }
 
     #[test]
+    fn the_ev_ceiling_stops_battle_evs_and_the_rest_is_lost() {
+        // 0 badges: 32 a stat; a Pokémon at 30 Attack beating two Patrat with a Power Bracer
+        let mut r = Rewards::new(lookup(), 100, 32);
+        r.add(Earner { item: 289, evs: [0, 30, 0, 0, 0, 0], ..mon(10, 1000, 0) });
+        r.foe_fainted(504, 0);
+        r.foe_fainted(504, 0);
+        assert_eq!(r.award(0, 10).unwrap().evs, [0, 2, 0, 0, 0, 0], "10 earned, 2 under the ceiling");
+        assert_eq!(r.mons[0].evs[1], 32);
+        r.foe_fainted(504, 0);
+        assert_eq!(r.award(0, 10).unwrap().evs, [0; 6], "at the ceiling: none (no bank for EVs)");
+        // over the ceiling already (an old save): kept, not taken away
+        let mut r = Rewards::new(lookup(), 100, 32);
+        r.add(Earner { evs: [0, 100, 0, 0, 0, 0], ..mon(10, 1000, 0) });
+        r.foe_fainted(504, 0);
+        assert_eq!(r.award(0, 10).unwrap().evs, [0; 6]);
+        assert_eq!(r.mons[0].evs[1], 100);
+        // 510 in all
+        let mut r = Rewards::new(lookup(), 100, 252);
+        r.add(Earner { evs: [252, 0, 252, 0, 6, 0], ..mon(10, 1000, 0) });
+        r.foe_fainted(504, 0);
+        assert_eq!(r.award(0, 10).unwrap().evs, [0; 6], "510 reached");
+    }
+
+    #[test]
     fn an_amulet_coin_doubles_the_money_once_it_took_the_field() {
-        let mut r = Rewards::new(lookup(), 100);
+        let mut r = Rewards::new(lookup(), 100, 252);
         r.add(Earner { ident: 1, item: AMULET_COIN, appeared: false, ..mon(10, 1000, 0) });
         assert!(!r.money_doubled());
         r.appeared(1);

@@ -361,6 +361,8 @@ impl Guest {
             seq: done.seq,
             data: snap.answers[0].data.clone(),
             level_cap: snap.level_cap,
+            badges: snap.badges,
+            level_cap_off: snap.level_cap_off,
             ..Default::default()
         };
         if matches!(done.request, Request::Send { cmd: crate::host::ACMD_CHOOSE, .. }) {

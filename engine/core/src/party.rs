@@ -360,6 +360,19 @@ impl MonAfter {
 
     /// Writes the result into the Pokémon it came from: HP, PP, status, level, EXP, friendship,
     /// EVs, species / form. The held item is left to the translator (see [`MonAfter::item`]).
+    /// The PP the end request writes: all four slots, the engine's PP where it has a move there,
+    /// else what the slot started with (`start`), else 0. The relay keeps the game's own PP in a
+    /// slot whose move changed in the battle (relay.cpp `finish`): a move learned there has the
+    /// game's full PP. Filling only the slots it started with gave a move learned into a free
+    /// slot 0 PP (the lead's report, 2026-12-09).
+    pub fn end_pp(&self, start: &[MoveSlot]) -> [u8; 4] {
+        let mut pp = [0u8; 4];
+        for (k, out) in pp.iter_mut().enumerate() {
+            *out = self.pp.get(k).copied().or_else(|| start.get(k).map(|s| s.pp)).unwrap_or(0);
+        }
+        pp
+    }
+
     pub fn apply_to(&self, mon: &mut PartyMon) {
         mon.species = self.species;
         mon.form = self.form;
@@ -383,6 +396,42 @@ impl MonAfter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // One Pokémon as the engine leaves it, with the PP of its moves.
+    fn after_with_pp(pp: &[u8]) -> MonAfter {
+        MonAfter {
+            slot: 0,
+            species: 498,
+            form: 0,
+            level: 12,
+            experience: 0,
+            hp: 30,
+            status: None,
+            status_time: None,
+            pp: pp.to_vec(),
+            friendship: 70,
+            evs: Stats::default(),
+            item: None,
+            item_at_start: None,
+        }
+    }
+
+    fn slots(moves: &[(u16, u8)]) -> Vec<MoveSlot> {
+        moves.iter().map(|&(id, pp)| MoveSlot { id, pp, pp_ups: 0 }).collect()
+    }
+
+    #[test]
+    fn end_pp_fills_a_move_learned_into_a_free_slot() {
+        // three moves at the start, a fourth learned in the battle (battler: full PP): the old
+        // end filled only the three and wrote 0 over the fourth
+        let pp = after_with_pp(&[30, 20, 14, 20]).end_pp(&slots(&[(33, 35), (52, 25), (422, 15)]));
+        assert_eq!(pp, [30, 20, 14, 20]);
+    }
+
+    #[test]
+    fn end_pp_slots_the_engine_lacks_keep_what_they_started_with() {
+        assert_eq!(after_with_pp(&[30]).end_pp(&slots(&[(33, 35), (52, 25)])), [30, 25, 0, 0]);
+    }
 
     #[test]
     fn status_words_round_trip() {

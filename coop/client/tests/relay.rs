@@ -156,6 +156,30 @@ fn each_game_hears_whether_the_other_is_busy() {
     wait_for("Nate free again", || rosa.peers().iter().any(|p| p.name == "Nate" && !p.busy));
 }
 
+/// Protocol 20 (docs/MOVES_SCREEN.md "Co-op"): our Pokemon's move offer reaches the partner on a
+/// busy, a name too long is cut by the relay, every later busy repeats it, and `None` clears it.
+#[test]
+fn the_partner_hears_who_is_choosing_a_move() {
+    use coop_protocol::{Learning, MAX_LEARNING_NAME};
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    wait_for("Rosa to see Nate", || rosa.peers().iter().any(|p| p.name == "Nate"));
+    assert_eq!(rosa.peers()[0].learning, None, "not choosing until they say so");
+    let pignite = Learning { species: 499, name: "Pignite".into() };
+    nate.set_learning(Some(pignite.clone())).unwrap();
+    wait_for("Rosa to hear Pignite", || rosa.peers()[0].learning.as_ref() == Some(&pignite));
+    nate.send_busy(true).unwrap(); // a plain busy carries it on
+    wait_for("Nate busy", || rosa.peers()[0].busy);
+    assert_eq!(rosa.peers()[0].learning.as_ref(), Some(&pignite));
+    nate.set_learning(Some(Learning { species: 1, name: "A".repeat(40) })).unwrap();
+    wait_for("the long name, cut", || {
+        rosa.peers()[0].learning.as_ref().is_some_and(|l| l.name.chars().count() == MAX_LEARNING_NAME)
+    });
+    nate.set_learning(None).unwrap();
+    wait_for("the offer over", || rosa.peers()[0].learning.is_none());
+}
+
 /// A relay that counts a player as gone after `secs` seconds of silence.
 fn start_relay_with_timeout(max_players: usize, secs: u64) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

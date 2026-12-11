@@ -5,7 +5,7 @@
 //! The reader's memory side stays read-only ([`crate::memory`]); this only decodes, edits and
 //! encodes again with a fresh checksum, so every screen that changes a Pokémon (the EV training
 //! mini-games, the tests' party boost, the summary's move order and markings) does it with the
-//! one codec. Stats are worked out again
+//! one codec (the Moves screen's anytime swap too). Stats are worked out again
 //! from the tables' base stats ([`crate::growth::stats_for`]), as the game would on a level-up.
 use anyhow::{Result, bail};
 
@@ -113,6 +113,31 @@ pub fn swap_moves(raw: &mut [u8], a: usize, b: usize) -> Result<(u16, u16)> {
     Ok((ma, mb))
 }
 
+/// Puts `mv` into place `slot` (0-3) with `pp` PP and no PP Ups, as the game's
+/// `PokeParty_SetMove` does (docs/MOVES_SCREEN.md: a move put back gets full PP; the caller passes
+/// the move's base PP from the ROM's move data). Returns the move that was there (0 = empty).
+/// Fails (and changes nothing) when `mv` is 0, it is already known in another place, or the bytes
+/// aren't a Pokémon.
+pub fn set_move(raw: &mut [u8], slot: usize, mv: u16, pp: u8) -> Result<u16> {
+    if slot > 3 {
+        bail!("move places are 0-3, got {slot}");
+    }
+    if mv == 0 {
+        bail!("no move to put in");
+    }
+    let mut p = decode_blocks(raw)?;
+    let blk = &mut p.blocks[1];
+    if (0..4).any(|k| k != slot && u16_at(blk, MOVES + 2 * k) == mv) {
+        bail!("move {mv} is known already");
+    }
+    let old = u16_at(blk, MOVES + 2 * slot);
+    put16(blk, MOVES + 2 * slot, mv);
+    blk[PP + slot] = pp;
+    blk[PP_UPS + slot] = 0;
+    put_blocks(raw, &p);
+    Ok(old)
+}
+
 /// Flips marking `mark` (0-5). Returns whether it's on now; fails (and changes nothing) when the
 /// bytes aren't a Pokémon.
 pub fn toggle_marking(raw: &mut [u8], mark: u8) -> Result<bool> {
@@ -207,6 +232,31 @@ mod tests {
     }
 
     #[test]
+    fn a_move_goes_in_with_full_pp_and_no_pp_ups() {
+        let mut raw = snivy(5, 20, 20);
+        let mut p = PartyBytes::decode(&raw).unwrap();
+        put16(&mut p.blocks[1], 0, 33);
+        put16(&mut p.blocks[1], 2, 22);
+        p.blocks[1][9] = 3;
+        p.blocks[1][0xD] = 2;
+        raw = p.encode();
+        let stats_before = raw[BOX_SIZE..].to_vec();
+        assert_eq!(set_move(&mut raw, 1, 74, 20).unwrap(), 22);
+        let m = read_mon(&raw).unwrap();
+        assert_eq!((m.moves[0], m.moves[1], m.pp[1], m.pp_ups[1]), (33, 74, 20, 0));
+        assert_eq!(raw[BOX_SIZE..], stats_before[..], "the battle stats part is untouched");
+        let before = raw;
+        assert!(set_move(&mut raw, 2, 33, 35).is_err(), "Tackle is known in place 0");
+        assert!(set_move(&mut raw, 2, 0, 35).is_err(), "no move");
+        assert!(set_move(&mut raw, 4, 45, 35).is_err(), "no place 4");
+        assert_eq!(raw, before);
+        // into an empty place; the same move into its own place is allowed
+        assert_eq!(set_move(&mut raw, 3, 45, 40).unwrap(), 0);
+        assert_eq!(set_move(&mut raw, 3, 45, 40).unwrap(), 45);
+        assert_eq!(read_mon(&raw).unwrap().moves[3], 45);
+    }
+
+    #[test]
     fn a_marking_flips() {
         let mut raw = snivy(5, 20, 20);
         assert!(toggle_marking(&mut raw, 3).unwrap());
@@ -223,6 +273,7 @@ mod tests {
         assert!(set_level(&mut raw, 9, &t).is_err());
         assert!(swap_moves(&mut raw, 0, 1).is_err());
         assert!(toggle_marking(&mut raw, 0).is_err());
+        assert!(set_move(&mut raw, 0, 33, 35).is_err());
         assert_eq!(raw, [7u8; PARTY_SIZE]);
     }
 }

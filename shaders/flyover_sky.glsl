@@ -2,7 +2,11 @@
 //
 // post only. Made for Map Studio's flythroughs (mapstudio --flythrough, studio/src/flythrough.rs),
 // which pass their numbers in the screen shader's values:
-//   duo_effect    = the light: 0 dawn, 1 golden hour, 2 day, 3 cool dusk, 4 cave (no sky, dark haze)
+//   duo_effect    = the light: 0 dawn, 1 golden hour, 2 day, 3 cool dusk, 4 cave (no sky, dark haze);
+//                   the game's parts of the day (flyview's daytime.rs: an opening's "clock" light),
+//                   the town graded as the game grades its field (measured from the game's own
+//                   frames of one spot at each part against midday): 5 morning, (2 day), 7 evening,
+//                   8 night, 9 late night
 //   duo_color     = (fog start, fog full (world units), wind direction (radians, 0 = +x), sun yaw (radians))
 //   duo_strength  = the sun's height above the horizon (radians)
 // Picked by hand in the 3D view's Screen list it shows golden hour with the editor's numbers.
@@ -33,9 +37,25 @@ void sky_palette(int e, out vec3 zen, out vec3 hor, out vec3 sun, out float clou
         zen = vec3(0.30, 0.52, 0.86); hor = vec3(0.78, 0.88, 0.96); sun = vec3(1.0, 0.97, 0.88); clouds = 0.5;
     } else if (e == 3) { // cool dusk: the mystery
         zen = vec3(0.07, 0.09, 0.20); hor = vec3(0.36, 0.34, 0.52); sun = vec3(0.70, 0.62, 0.95); clouds = 0.65;
+    } else if (e == 5) { // the game's morning: a cool, pale sky
+        zen = vec3(0.34, 0.48, 0.78); hor = vec3(0.80, 0.84, 0.94); sun = vec3(0.92, 0.92, 1.0); clouds = 0.5;
+    } else if (e == 7) { // the game's evening: amber
+        zen = vec3(0.22, 0.24, 0.46); hor = vec3(0.96, 0.62, 0.36); sun = vec3(1.0, 0.66, 0.36); clouds = 0.6;
+    } else if (e == 8 || e == 9) { // the game's night (late night: the same sky, no lit windows in the game)
+        zen = vec3(0.02, 0.03, 0.10); hor = vec3(0.10, 0.14, 0.32); sun = vec3(0.0); clouds = 0.35;
     } else {             // cave: a dark violet haze
         zen = vec3(0.03, 0.025, 0.06); hor = vec3(0.10, 0.07, 0.16); sun = vec3(0.0); clouds = 0.0;
     }
+}
+
+// the town's colour at the game's parts of the day (red, green, blue gains against midday,
+// measured from the game's field); 1 for the hand-picked lights 0-4
+vec3 sky_grade(int e) {
+    if (e == 5) return vec3(0.77, 0.77, 1.00);
+    if (e == 7) return vec3(0.89, 0.67, 0.52);
+    if (e == 8) return vec3(0.48, 0.53, 1.00);
+    if (e == 9) return vec3(0.46, 0.52, 1.00);
+    return vec3(1.0);
 }
 
 vec3 sky_dir(vec2 uv) {
@@ -58,7 +78,7 @@ vec3 sky_base(vec3 dir, int e) {
     vec3 c = mix(hor, zen, pow(smoothstep(0.0, 0.42, h), 0.6));
     c = mix(c, hor * 0.82, smoothstep(0.0, -0.25, h));          // below the horizon: haze
     float s = max(dot(dir, sky_sun_dir()), 0.0);
-    c += sunc * (0.22 * pow(s, 6.0) + 0.10 * pow(s, 2.0)) * (e == 4 ? 0.0 : 1.0);
+    c += sunc * (0.22 * pow(s, 6.0) + 0.10 * pow(s, 2.0));
     return c;
 }
 
@@ -103,15 +123,15 @@ vec4 duo_post(vec2 uv) {
         float k = smoothstep(duo_color.x, max(duo_color.y, duo_color.x + 1.0), d);
         // the far ground fades into the horizon's colour, lifted a little toward the sky above
         vec3 haze = sky_base(normalize(vec3(dir.x, max(dir.y, 0.0) * 0.3 + 0.02, dir.z)), e);
-        c = mix(src.rgb, haze, k);
+        c = mix(src.rgb * sky_grade(e), haze, k);
     }
     // light shafts: where the sky shows between things on the way to the sun
     vec3 sd = sky_sun_dir();
     vec4 sp = duo_proj * duo_view * vec4(duo_camera_pos + sd * 10000.0, 1.0);
-    if (e != 4 && sp.w > 0.0) {
+    vec3 zen, hor, sunc; float cl;
+    sky_palette(e, zen, hor, sunc, cl);
+    if (sunc != vec3(0.0) && sp.w > 0.0) {   // (none without a sun: the cave, the night)
         vec2 sun_uv = sp.xy / sp.w * 0.5 + 0.5;
-        vec3 zen, hor, sunc; float cl;
-        sky_palette(e, zen, hor, sunc, cl);
         float lit = 0.0;
         const int N = 24;
         for (int i = 0; i < N; i++) {

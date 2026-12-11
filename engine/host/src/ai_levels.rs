@@ -1,5 +1,6 @@
-//! Each trainer's Foe AI level and archetype (Engine 6), and the affixes of its Pokémon
-//! (Engine 9), from `src/vgc/ai_levels.json`.
+//! Each trainer's Foe AI level and archetype (Engine 6), the affixes of its Pokémon (Engine 9)
+//! and the badges the player has when meeting it (its EV ceiling, Pocket piece 7), from
+//! `src/vgc/ai_levels.json`.
 //!
 //! That file is written by `tools/gen_ai_levels.py` (`make ai-levels`) from src/vgc/teams.json:
 //! Gym trainers play at the Gym level, Gym Leaders / the Elite Four / the Champion at the Leader
@@ -40,6 +41,9 @@ pub struct SlotAffixes {
 struct File {
     default: String,
     trainers: HashMap<String, Entry>,
+    /// Every trainer with a party → badges when met (tools/gen_ai_levels.py `trainer_badges`).
+    #[serde(default)]
+    badges: HashMap<String, u8>,
 }
 
 /// The parsed table: trainer id → (level, archetype), and the level of everyone not listed.
@@ -47,6 +51,7 @@ struct Table {
     default: Level,
     trainers: HashMap<u32, (Level, Archetype)>,
     affixes: HashMap<u32, Vec<Option<SlotAffixes>>>,
+    badges: HashMap<u32, u8>,
 }
 
 fn table() -> &'static Table {
@@ -70,7 +75,8 @@ fn table() -> &'static Table {
             .filter(|(_, e)| !e.affixes.is_empty())
             .filter_map(|(id, e)| Some((id.parse().ok()?, e.affixes.clone())))
             .collect();
-        Table { default: Level::parse(&file.default).unwrap_or(Level::Route), trainers, affixes }
+        let badges = file.badges.iter().filter_map(|(id, &b)| Some((id.parse().ok()?, b))).collect();
+        Table { default: Level::parse(&file.default).unwrap_or(Level::Route), trainers, affixes, badges }
     })
 }
 
@@ -94,6 +100,12 @@ pub fn affixes_by_slot(trainer: u32, slot: usize) -> Option<&'static SlotAffixes
     table().affixes.get(&trainer)?.get(slot)?.as_ref()
 }
 
+/// The badges the player has when meeting this trainer: its Pokémon's EV ceiling
+/// (crate::ev_ceiling). `None` = not in the table (no EVs given).
+pub fn badges_for(trainer: u32) -> Option<u8> {
+    table().badges.get(&trainer).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +116,14 @@ mod tests {
         assert_eq!(for_trainer(171).0, Level::Gym); // Aspertia Gym
         assert_eq!(for_trainer(164).0, Level::Route); // Route 20
         assert_eq!(for_trainer(157), (Level::Leader, Archetype::Setup)); // Leader Roxie
+    }
+
+    #[test]
+    fn trainers_are_met_with_their_gyms_badges() {
+        assert_eq!(badges_for(156), Some(0)); // Cheren
+        assert_eq!(badges_for(164), Some(0)); // Route 20, Floccesy side
+        assert_eq!(badges_for(16), Some(0), "the Woods boss: its area's party, not the old trainer's");
+        assert_eq!(badges_for(157), Some(1)); // Roxie
+        assert_eq!(badges_for(341), Some(8)); // Champion Iris
     }
 }

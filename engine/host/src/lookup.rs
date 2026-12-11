@@ -121,6 +121,12 @@ impl Lookup {
         (1..=100u8).rev().find(|&l| self.exp_at(species, form, l) <= exp).unwrap_or(1)
     }
 
+    /// A form's data: (species, form)'s own, else the species' base form's (forms our data
+    /// doesn't list battle with the base form's numbers).
+    pub fn form_of(&self, species: u16, form: u8) -> Option<&FormData> {
+        self.form_data.get(&(species, form)).or_else(|| self.form_data.get(&(species, 0)))
+    }
+
     fn curve(&self, species: u16, form: u8) -> Option<&Vec<u32>> {
         let data = self.form_data.get(&(species, form)).filter(|d| d.curve.is_some());
         let data = data.or_else(|| self.form_data.get(&(species, 0)))?;

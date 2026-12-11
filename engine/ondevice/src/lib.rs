@@ -18,12 +18,14 @@
 //! (`duo_ondevice_*`), so it lives in the app's one Rust library.
 //!
 //! Reading order: [`nds`] (ROM + NARC files), [`text`], [`battle_data`], [`png`], [`icons`],
-//! [`kyurem`], [`check`], then this file.
+//! [`kyurem`], [`check`], then this file. Apart: [`learnable`], the Moves screen's "Can learn" list
+//! from the ROM's learnsets (called through the C API while playing, not at first start).
 
 pub mod battle_data;
 pub mod check;
 pub mod icons;
 pub mod kyurem;
+pub mod learnable;
 pub mod nds;
 pub mod png;
 pub mod text;

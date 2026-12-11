@@ -1,0 +1,20 @@
+[package]
+name = "flyview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Map Studio's flyover renderer: a town read from the ROM's bytes, drawn with OpenGL along a camera path (shared by Map Studio and the app)"
+
+# No window toolkit: the caller makes the OpenGL context and hands us a `glow::Context` on it.
+# `glow` must stay the version eframe uses (Map Studio passes eframe's context in).
+[dependencies]
+ndsfs = { workspace = true }
+mapfmt = { workspace = true }
+mapmodel = { workspace = true }
+glow = "0.17"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# the workspace's clippy checks (its Cargo.toml)
+[lints]
+workspace = true

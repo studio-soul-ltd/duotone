@@ -25,6 +25,15 @@ duo-engine-host = { path = "../host" }
 coop-client = { path = "../../coop/client" }
 # the files the app makes on the player's device from their own ROM (duo_ondevice_*, src/ondevice.rs)
 duo-ondevice = { path = "../ondevice" }
+# the opening (duo_opening_*, src/opening.rs): Map Studio's flyover renderer, the town read from
+# the ROM bytes the app holds (mapstudio/crates/flyview; ndsfs reads the ROM in place)
+flyview = { path = "../../mapstudio/crates/flyview" }
+ndsfs = { path = "../../mapstudio/crates/ndsfs" }
+# the Pocket Dimension's rules: the island's layout is made from its store and stations
+# (src/island.rs's layout_of)
+duo-pocket = { path = "../pocket" }
+# the opening's JSON as typed structs (src/opening.rs: State, Info)
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # the player build (make release): the host's test switches left out (engine/host's `release`)

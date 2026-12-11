@@ -11,6 +11,9 @@
 #   bash emulator/android/build.sh --install --dev-push  + copy this Mac's build/Duotone.nds and its files (the
 #                                                        developer's own phone only: faster than the first start)
 # With several devices connected, pick one with ANDROID_SERIAL=<serial> (adb devices).
+# DUOTONE_ANDROID_PACKAGE=<id> (e.g. com.duotone.melonds.test) = a test app with its own package id
+# (not with --release): it installs beside the player's app with its own data folder
+# (Android/data/<id>/files) and is built in its own folder: build/Duotone.<id>.apk.
 # DUOTONE_VERSION=X.Y.Z = the app's version name (default 0.1.0, as the Windows exe's); version
 # code = X*10000 + Y*100 + Z (each part < 100; must only ever go up, or phones refuse the update).
 # Signing: the player's APK is signed with the release keystore when there is one, OUTSIDE the
@@ -46,7 +49,9 @@ QTV=6.8.3
 QT=$TP/qt/$QTV
 DEPS=$TP/android-deps
 ADB=$SDK/platform-tools/adb
-PKG=com.duotone.melonds
+PKG=${DUOTONE_ANDROID_PACKAGE:-com.duotone.melonds}
+[[ "$PKG" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]] || { echo "error: DUOTONE_ANDROID_PACKAGE: not a package id: $PKG" >&2; exit 1; }
+[ $RELEASE = 1 ] && [ "$PKG" != com.duotone.melonds ] && { echo "error: --release is com.duotone.melonds only" >&2; exit 1; }
 [ -d "$NDK" ] || { echo "error: Android NDK 27 not found in $SDK/ndk" >&2; exit 1; }
 [ -x "$CM/cmake" ] || { echo "error: CMake 3.22 not found in $SDK/cmake (SDK Manager: CMake 3.22.1)" >&2; exit 1; }
 [ -d "$SDK/platforms/$PLATFORM" ] || { echo "error: $PLATFORM not found in $SDK/platforms (SDK Manager: Android 16 SDK Platform)" >&2; exit 1; }
@@ -148,14 +153,25 @@ ENGINE_ARGS=()
 if [ -x "$RUSTUP" ] && [ -d "$ROOT/third_party/battler/battler" ]; then
     NIGHTLY=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$ROOT/engine/rust-toolchain.toml")
     CLANG=$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android28-clang
-    (cd "$ROOT/engine" && RUSTC=$("$RUSTUP" which --toolchain "$NIGHTLY" rustc) CC_aarch64_linux_android=$CLANG \
+    # the player's APK: the build machine's paths taken out of panic messages, as
+    # build_melonds.sh --release does (/Users/<name>/.cargo became /cargo; check.py apk counts
+    # what's left), in its own target folder (other flags: sharing one would rebuild everything
+    # at each switch)
+    OUT=$ROOT/engine/target
+    RUST_ENV=()
+    if [ $RELEASE = 1 ]; then
+        OUT=$ROOT/engine/target/player-android-build
+        RUST_ENV=(CARGO_TARGET_DIR="$OUT" RUSTFLAGS="--remap-path-prefix=$ROOT=/duotone --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup")
+    fi
+    # (`${A[@]+"${A[@]}"}`: an empty array, without bash 3.2's "unbound variable" under set -u)
+    (cd "$ROOT/engine" && env ${RUST_ENV[@]+"${RUST_ENV[@]}"} RUSTC=$("$RUSTUP" which --toolchain "$NIGHTLY" rustc) CC_aarch64_linux_android=$CLANG \
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG \
         "$("$RUSTUP" which --toolchain "$NIGHTLY" cargo)" build -q --release --target aarch64-linux-android -p duo-engine-capi \
         $([ $RELEASE = 1 ] && echo "--features release"))
     ENGINE_ARGS=(-DIRON_ENGINE_DIR="$ROOT/engine")
     if [ $RELEASE = 1 ]; then   # (copied aside, as build_melonds.sh --release does)
         mkdir -p "$ROOT/engine/target/player-android"
-        cp "$ROOT/engine/target/aarch64-linux-android/release/libduo_engine_c.a" "$ROOT/engine/target/player-android/"
+        cp "$OUT/aarch64-linux-android/release/libduo_engine_c.a" "$ROOT/engine/target/player-android/"
         ENGINE_ARGS+=(-DIRON_ENGINE_LIB="$ROOT/engine/target/player-android/libduo_engine_c.a")
     fi
     # its battle data (battler's battle-data/data, MIT, ~4 MB of JSON; our items overlay is compiled
@@ -173,11 +189,16 @@ else
 fi
 B=$SRC/build-android
 [ $RELEASE = 1 ] && B=$SRC/build-android-release
+[ "$PKG" != com.duotone.melonds ] && B=$SRC/build-android-$PKG
 VERSION=${DUOTONE_VERSION:-0.1.0}
 IFS=. read -r VMAJ VMIN VPAT <<< "$VERSION"
 case "$VMAJ.$VMIN.$VPAT" in *[!0-9.]*|.*|*..*|*.) echo "error: DUOTONE_VERSION must be X.Y.Z (got $VERSION)" >&2; exit 1 ;; esac
 VCODE=$((10#$VMAJ * 10000 + 10#$VMIN * 100 + 10#$VPAT))
-cmake -S "$SRC" -B "$B" -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_VERSION_CODE="$VCODE" -DIRON_MAILBOX_DIR="$ROOT/src/mailboxes" "${COOP_ARGS[@]}" "${ENGINE_ARGS[@]}" -DIRON_RELEASE=$([ $RELEASE = 1 ] && echo ON || echo OFF) -G Ninja -DCMAKE_MAKE_PROGRAM=$CM/ninja \
+# the player's APK: C / C++ __FILE__ paths without the build machine's folders (as the engine above)
+FLAG_ARGS=()
+PM="-ffile-prefix-map=$ROOT=/duotone -ffile-prefix-map=$SRC=/melonds -ffile-prefix-map=$HOME=/home"
+[ $RELEASE = 1 ] && FLAG_ARGS=(-DCMAKE_C_FLAGS="$PM" -DCMAKE_CXX_FLAGS="$PM")
+cmake -S "$SRC" -B "$B" -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_VERSION_CODE="$VCODE" -DIRON_MAILBOX_DIR="$ROOT/src/mailboxes" -DIRON_ANDROID_PACKAGE="$PKG" ${COOP_ARGS[@]+"${COOP_ARGS[@]}"} ${ENGINE_ARGS[@]+"${ENGINE_ARGS[@]}"} -DIRON_RELEASE=$([ $RELEASE = 1 ] && echo ON || echo OFF) ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"} -G Ninja -DCMAKE_MAKE_PROGRAM=$CM/ninja \
     -DCMAKE_TOOLCHAIN_FILE=$QT/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake \
     -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QT/macos -DANDROID_SDK_ROOT=$SDK -DANDROID_NDK_ROOT=$NDK \
     -DANDROID_DEPS=$DEPS/arm64 -DENABLE_GDBSTUB=OFF -DENABLE_JIT=ON -DENABLE_LTO_RELEASE=OFF -Wno-dev >/dev/null
@@ -198,6 +219,7 @@ elif [ $RELEASE = 1 ]; then
 fi
 APK=$ROOT/build/Duotone.apk
 [ $RELEASE = 1 ] && APK=$ROOT/build/Duotone-release.apk
+[ "$PKG" != com.duotone.melonds ] && APK=$ROOT/build/Duotone.$PKG.apk
 mkdir -p "$ROOT/build"
 "$BT/zipalign" -f 4 "$B"/src/frontend/qt_sdl/android-build/build/outputs/apk/release/*-unsigned.apk "$APK.tmp"
 JAVA_HOME=$JDK "$BT/apksigner" sign "${SIGN[@]}" --out "$APK" "$APK.tmp"

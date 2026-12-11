@@ -12,7 +12,7 @@ plan for the whole feature is in [docs/COOP.md](../docs/COOP.md).
 
 | Folder | What it is | Start reading at |
 |---|---|---|
-| `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle starts, whether a game is busy, pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
+| `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle starts, whether a game is busy (with, protocol 18, its dungeon claim and, protocol 20, whose Pokemon is choosing a move in a battle together), pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
 | `relay/` | The server both games connect to; it passes each player's messages to the others in their room, keeps a dropped player's place for 2 minutes, and hangs up on players too slow to keep up | `src/lib.rs`, then `src/main.rs` |
 | `client/` | The library the emulator uses: connect, send your position (zone, tile, height, facing, model), read everyone else's; and, for playing on one Wi-Fi with no server, hosting the relay inside the game and finding games nearby | `src/lib.rs`, then `src/lan.rs`, `src/ffi.rs` (the C API) and `include/coop.h` |
 
@@ -78,6 +78,8 @@ about 1,000 rooms is the most you can try: the system caps threads.)
 | `VecDeque`, `drain` | A queue: add at the back, take from the front | `client/src/lib.rs` (chats) |
 | Closure traits `Fn` / `FnMut` / `FnOnce` | What a closure may do with what it captured | `client/tests/relay.rs` (`wait_for`) |
 | Struct update syntax `..other` | Copy the fields you didn't list from another value | `client/examples/demo.rs` |
+| Optional fields that old readers never see | `Option` + `skip_serializing_if`: `None` writes the very bytes an older game wrote | `protocol/src/lib.rs` (`Busy`'s `dungeon`, `learning`) |
+| Passing ownership in | A function that takes a value (not `&`) keeps it without a copy | `client/src/lib.rs` (`set_learning`) |
 | Iterator pipelines: `map`, `filter_map`, `chunks`, `collect` into `Option` | Transform a list step by step; stop at the first failure | `protocol/src/lib.rs` (`to_hex` / `from_hex`), `client/src/lib.rs` (`Party`) |
 | Raw slices from C: `slice::from_raw_parts` | Look at C's bytes as a Rust slice (unsafe: you promise the length) | `client/src/ffi.rs` (`coop_send_party`) |
 | `Option::take`, `zip` | Hand a value out once; walk two lists together | `client/src/lib.rs` (`take_battle_start`), `client/src/dungeon.rs` (answers) |

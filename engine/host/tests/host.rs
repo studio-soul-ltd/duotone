@@ -424,11 +424,20 @@ fn level_up_battle(
     learn: Option<(u32, usize, u16)>,
     mons_once: bool,
 ) -> (Vec<String>, Vec<EndMon>, Vec<String>, Vec<Vec<u8>>) {
+    level_up_battle_with(banked_charizard(), learn, mons_once)
+}
+
+/// The same battle with another lead.
+fn level_up_battle_with(
+    lead: GameMon,
+    learn: Option<(u32, usize, u16)>,
+    mons_once: bool,
+) -> (Vec<String>, Vec<EndMon>, Vec<String>, Vec<Vec<u8>>) {
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
     let bulbasaur = mon(12, 1, 45, 30, 65, &[TACKLE]);
-    let mut game = Game::new(vec![banked_charizard()], vec![bulbasaur], 1, vec![vec![Act::Fight(2, 1)]; 6]);
+    let mut game = Game::new(vec![lead], vec![bulbasaur], 1, vec![vec![Act::Fight(2, 1)]; 6]);
     game.learn = learn;
     game.mons_once = mons_once;
     let (result, mons) = game.run(&mut h);
@@ -459,6 +468,18 @@ fn the_games_move_screen_decides_what_the_engine_learns() {
     let all: Vec<_> = sent.iter().flat_map(|d| scq::decode(d).unwrap()).collect();
     let exp = all.iter().position(|c| c.0 == EXPERIENCE).expect("the EXP");
     assert!(!all[exp..].iter().any(|c| c.0 == ADD_HP || c.0 == SUBTRACT_HP), "{}", scq::show(&all[exp..]));
+}
+
+#[test]
+fn a_move_learned_into_a_free_slot_ends_with_its_pp() {
+    // the lead's report (2026-12-09): with three moves the engine learns Inferno into the free
+    // slot at once (no request); the end used to fill only the three slots it started with, and
+    // the relay wrote 0 PP over the fourth
+    let lead = GameMon { exp: 150_476, ..mon(0, 6, 78, 50, 66, &[EMBER, 10, 53]) };
+    let (choices, mons, log, _) = level_up_battle_with(lead, None, false);
+    assert!(!choices.iter().any(|c| c.starts_with("learnmove")), "{choices:?}");
+    let lead = mons.iter().find(|m| m.id == 0).unwrap();
+    assert_eq!(lead.pp[3], 5, "Inferno's PP\n{lead:?}\n{}", log.join("\n"));
 }
 
 #[test]
@@ -1003,6 +1024,43 @@ fn evs_by_the_games_rule_and_the_amulet_coin() {
     assert_eq!(game.end.unwrap().0 & END_MONEY_DOUBLE, END_MONEY_DOUBLE, "{}", log.join("\n"));
 }
 
+#[test]
+fn the_ev_ceiling_stops_battle_evs() {
+    // 0 badges: 32 a stat. A Tepig at 30 Attack with a Power Bracer earns 5 (1 + 4): 2 fit.
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
+    let near = GameMon { item: POWER_BRACER, evs: [0, 30, 0, 0, 0, 0], ..tepig(0, 10) };
+    let mut game = Game::new(vec![near], vec![patrat(12, 2)], 1, vec![vec![Act::Fight(0, 1)]; 10]);
+    game.level_cap = 17; // (a cap of 0 / 100 = none: no EV ceiling either)
+    game.badges = Some(0);
+    let (result, _) = game.run(&mut h);
+    let log = h.take_log();
+    assert_eq!(result, RESULT_WON, "{}", log.join("\n"));
+    assert_eq!(game.evs_shown, vec![vec![0, 0, 2, 0, 0, 0, 0]], "only what the ceiling has room for");
+    assert_eq!(game.rewards[0].evs, [0, 32, 0, 0, 0, 0]);
+    assert!(log.iter().any(|l| l.contains("EV ceiling 32")), "{}", log.join("\n"));
+}
+
+#[test]
+fn the_level_cap_turned_off_turns_the_ev_ceiling_off() {
+    // the new-game setting (bit 10; the cap reads 100): 0 badges, yet the whole 5 counts
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
+    let near = GameMon { item: POWER_BRACER, evs: [0, 30, 0, 0, 0, 0], ..tepig(0, 10) };
+    let mut game = Game::new(vec![near], vec![patrat(12, 2)], 1, vec![vec![Act::Fight(0, 1)]; 10]);
+    game.level_cap = 100;
+    game.level_cap_off = true;
+    game.badges = Some(0);
+    let (result, _) = game.run(&mut h);
+    let log = h.take_log();
+    assert_eq!(result, RESULT_WON, "{}", log.join("\n"));
+    assert_eq!(game.evs_shown, vec![vec![0, 0, 5, 0, 0, 0, 0]]);
+    assert_eq!(game.rewards[0].evs, [0, 35, 0, 0, 0, 0]);
+    assert!(log.iter().any(|l| l.contains("EV ceiling 252")), "{}", log.join("\n"));
+}
+
 // --- Exp. Share and the Gen 5 split (docs/BATTLE_ENGINE.md "Engine 3: rewards") -----------
 
 const EXP_SHARE: u16 = 216;
@@ -1431,6 +1489,37 @@ fn only_leaders_pick_four() {
     assert!(!wild.pick_four(), "never in a wild battle");
 }
 
+/// Pocket piece 7 (Playwright, 2026-12-10): the new-game setting "level cap off" (the relay's
+/// `levelCap` bit 10) lifts the trainers' EV ceiling too: trainer 164, met at 0 badges, carries
+/// full EVs. Croagunk (Attack = Sp. Atk 61: Attack first) gets 252 Attack, 252 Speed, 6 Defense.
+#[test]
+fn the_level_cap_off_gives_trainers_full_evs() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut setup = HostSetup::new(SETUP_TRAINER, RULE_DOUBLE, CLIENTS_TWO);
+    setup.seed = Some(0xE12);
+    let mut h = Host::new(&engine, &data, setup).unwrap();
+    h.set_foe(Some(164), false);
+    let plan = vec![vec![Act::Fight(0, 1), Act::Fight(0, 1)]; 8];
+    let croagunk = mon(12, 453, 48, 25, 107, &[252, 398, 185, PROTECT]);
+    let yamask = mon(13, 562, 38, 25, 152, &[433, 261, 101, PROTECT]);
+    let mut game = Game::new(vec![tepig(0, 30), cottonee(1, 30)], vec![croagunk, yamask], 2, plan);
+    game.level_cap = 100;
+    game.level_cap_off = true;
+    game.badges = Some(0);
+    game.run(&mut h);
+    let value = h.record().expect("a record");
+    let record: duo_engine::record::Record = serde_json::from_value(value).unwrap();
+    let foe = serde_json::to_value(&record.setup.sides[1][0].team).unwrap();
+    let evs = &foe["members"][0]["evs"];
+    assert_eq!(
+        [&evs["hp"], &evs["atk"], &evs["def"], &evs["spa"], &evs["spd"], &evs["spe"]]
+            .map(serde_json::Value::as_u64),
+        [Some(0), Some(252), Some(6), Some(0), Some(0), Some(252)],
+        "{foe}"
+    );
+}
+
 /// Engine 11: a battle through the host is recorded (setup, seed, every choice incl. the Foe
 /// AI's, the log), kept in the recorder, and replays line for line from the record alone.
 #[test]
@@ -1465,6 +1554,16 @@ fn a_hosted_battle_is_recorded_and_replays_exactly() {
     assert!(value["meta"]["notes"].as_array().is_some_and(|n| !n.is_empty()));
     let record: duo_engine::record::Record = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(record.setup.seed, Some(0xE11));
+    // Pocket piece 7: trainer 164 (Route 20) is met with 0 badges, and trainers are one step
+    // behind the player, so its Pokémon carry no EVs
+    let foe = serde_json::to_value(&record.setup.sides[1][0].team).unwrap();
+    let evs = &foe["members"][0]["evs"];
+    assert_eq!(
+        [&evs["hp"], &evs["atk"], &evs["def"], &evs["spa"], &evs["spd"], &evs["spe"]]
+            .map(serde_json::Value::as_u64),
+        [Some(0), Some(0), Some(0), Some(0), Some(0), Some(0)],
+        "{foe}"
+    );
     assert!(record.ended);
     assert!(record.choices.iter().any(|c| c.player == "foe"), "the Foe AI's choices are recorded");
     let replay = engine.replay(&record).unwrap();

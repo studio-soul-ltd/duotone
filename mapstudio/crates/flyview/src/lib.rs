@@ -1,0 +1,81 @@
+//! Map Studio's flyover renderer as a small library: a town read straight from the ROM's bytes,
+//! drawn with OpenGL along a camera path, with its people walking about. Map Studio uses it for
+//! its 3D view and `mapstudio --flythrough`; the app will use it (through `engine/capi`) to draw
+//! the opening scene (docs/OPENING_SCENE_PLAN.md).
+//!
+//! No window toolkit: whoever uses it makes the OpenGL context (OpenGL 3.3 core or newer, or
+//! GLES 3 / WebGL2), makes it current and passes a `glow::Context` on it. The ROM is read in
+//! place ([`ndsfs::Rom`] over borrowed bytes): nothing made from it is written anywhere.
+//!
+//! Reading order:
+//!
+//! - [`model`]: tiles and 3D models (meshes, materials, pictures), and the conversion from
+//!   `mapmodel`'s.
+//! - [`scene`]: zones of the ROM → blocks with their buildings, tiles, heights, people.
+//! - [`scenery`]: far mountains in a ring and forest past the town's edges, drawn only in a
+//!   flight; [`woods`]: the forest's trees scattered off the game's rows; [`water`]: the
+//!   floor that keeps a pond showing the sky.
+//! - [`ground`]: the ground's real slopes under people's feet.
+//! - [`plan`]: the flythrough file: camera keys on a smooth curve, sky, fog, wind, extras.
+//! - [`crowd`], [`people`]: how people move, and everyone at one moment as figures.
+//! - [`billboard`]: people as pictures standing in the world (cards, facing, shadows).
+//! - [`battlers`]: Pokémon's battle pictures read from the ROM in place (the island's).
+//! - [`sprites`]: the editor's 3D view's flat pictures turned to the camera.
+//! - [`leaves`]: leaves blowing past the camera.
+//! - [`flyover`]: a plan over a scene, played: each frame's sprites, camera and options.
+//! - [`timeline`], [`cards`], [`opening`]: the opening's file (actors, title cards, music,
+//!   the choice), its card words, and a timeline played over its town.
+//! - [`checks`]: what a timeline file may not do (times, moves, cards, the choice, the ground).
+//! - [`crossings`]: nobody in an opening walks through anybody.
+//! - [`island`]: the Pocket Dimension's island (places, stations, Pokémon as battle pictures),
+//!   its orbit camera and tap picking.
+//! - [`vec3`]: 3D points and the sums on them.
+//! - [`gl`]: the camera matrices, the renderer ([`gl::GlScene`]), the shared shaders, and
+//!   drawing a frame off-screen ([`gl::Capture`]).
+//!
+//! ```no_run
+//! # fn draw(gl: &glow::Context) -> Result<(), String> {
+//! let bytes = std::fs::read("rom/base.nds").map_err(|e| e.to_string())?;
+//! let rom = ndsfs::Rom::from_bytes(&bytes[..]).map_err(|e| e.to_string())?;
+//! let scene = flyview::scene::Scene::read(&rom, &[427])?;
+//! let mut gpu = flyview::gl::GlScene::default();
+//! gpu.upload(gl, flyview::gl::Layer::Models, &scene.models(Default::default(), &[]));
+//! // a whole flight: `flyview::flyover`'s example
+//! # Ok(()) }
+//! ```
+
+// Rust note: `pub mod name;` declares a module whose code is in `src/name.rs` (or
+// `src/name/mod.rs`); `pub` lets other crates use it as `flyview::name`.
+pub mod battlers;
+pub mod billboard;
+pub mod cards;
+pub mod checks;
+pub mod clearings;
+pub mod crossings;
+pub mod crowd;
+mod cut;
+pub mod daytime;
+pub mod door;
+pub mod flyover;
+pub mod gl;
+pub mod ground;
+pub mod hills;
+pub mod island;
+pub mod leaves;
+pub mod model;
+pub mod opening;
+pub mod people;
+pub mod plan;
+pub mod scene;
+pub mod scenery;
+pub mod season;
+mod seeded;
+pub mod sprites;
+pub mod timeline;
+pub mod town;
+pub mod vec3;
+pub mod water;
+pub mod woods;
+
+// glow, re-exported: callers make their `glow::Context` with the very version we draw with.
+pub use glow;

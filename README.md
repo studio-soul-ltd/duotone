@@ -173,6 +173,7 @@ player pages in `docs/`. The rest of the project (the game patch's tools, data a
 - `art/`, `tools/`: packaging the apps: bundle, checks, third-party notices, Mac / Windows release scripts, the app icon
 - `.github/`: the README's pictures: the Duotone logo and its cards
 - `docs/`: pages for players: getting started, what's different, affixes and rarity, dungeons
+- `mapstudio/`, `src/`: the opening's renderer and the DS file readers it uses (Rust), linked into the app
 
 <details>
 <summary><b>Building the app</b></summary>

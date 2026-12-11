@@ -52,6 +52,7 @@ BUNDLE_ALLOWED = [
     r"Duotone\.bps",
     r"VERSION",
     r"shaders/[\w./-]+\.glsl",
+    r"opening/[\w-]+\.json",
     r"assets/[\w-]+\.(ttf|otf)",
     r"assets/OFL-[\w-]+\.txt",
     r"assets/logos/duotone\.png",
@@ -248,6 +249,18 @@ def check_apk(apk: Path, dev_art: bool, release: bool = True) -> int:
             else ""
         )
         problems += notices_problems(text, "android", libs)
+    # the build machine's home folder in our own library (melonDS + the engine: Rust panic
+    # messages, C __FILE__), as the Mac and Windows checks: android/build.sh --release remaps them.
+    # (Qt's and FFmpeg's prebuilt libraries name their own builders' home folders: not ours.)
+    z = zipfile.ZipFile(apk)
+    for n in names if release else []:
+        if re.match(r"lib/[\w-]+/libmelonDS[^/]*\.so$", n):
+            users = re.findall(rb"/Users/[\w.-]+/", z.read(n))
+            if users:
+                problems.append(
+                    f"{len(users)} build machine path(s) in {n} "
+                    f"({', '.join(sorted({u.decode(errors='replace') for u in users}))}…): remap-path-prefix?"
+                )
     return fail(problems, f"apk {apk.name}")
 
 
