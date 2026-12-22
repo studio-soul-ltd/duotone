@@ -22,6 +22,7 @@ fn team(n: usize, guard: &str) -> battler::TeamData {
 fn guards_that_worked(format: Format, n: usize, guard: &str, turns: usize, seed: u64) -> usize {
     let engine = Engine::load_default().unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format,
         seed: Some(seed),
         mega: false,

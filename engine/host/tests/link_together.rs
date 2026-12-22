@@ -10,7 +10,8 @@
 use duo_engine::Engine;
 use duo_engine_host::host::*;
 use duo_engine_host::link::{
-    EngineState, LINGER_MS, Link, LinkSettings, Mode, PartnerEvent, SHARED_WAIT_FRAMES, Shared, WAITING_AFTER,
+    EngineState, LINGER_MS, Link, LinkSettings, Mode, PartnerEvent, RESUME_MS, SHARED_WAIT_FRAMES, Shared,
+    WAITING_AFTER,
 };
 use duo_engine_host::mailbox::*;
 
@@ -36,6 +37,7 @@ fn shared(host: bool, kind: u32) -> Shared {
         partner: if host { "Rosa".to_owned() } else { "Nate".to_owned() },
         partner_panel: true,
         partner_affixes: true,
+        partner_cap: Default::default(),
     }
 }
 
@@ -93,6 +95,11 @@ impl<'e> Pair<'e> {
 
     /// One frame of both games, then the co-op messages across (the app's third job).
     fn frame(&mut self) {
+        self.host_frame();
+        self.guest_frame();
+    }
+
+    fn host_frame(&mut self) {
         self.host_ds.frame(&mut self.host, self.engine, Mode::Engine);
         while let Some((battle, piece)) = self.host.next_outgoing() {
             self.host_sent.push(battle);
@@ -100,8 +107,15 @@ impl<'e> Pair<'e> {
                 self.guest.receive(&piece);
             }
         }
+    }
+
+    fn guest_frame(&mut self) {
         // (the Guest's game has no engine of its own to give)
         self.guest_ds.frame(&mut self.guest, EngineState::Failed, Mode::Engine);
+        self.carry_to_host();
+    }
+
+    fn carry_to_host(&mut self) {
         while let Some((battle, piece)) = self.guest.next_outgoing() {
             self.guest_sent.push(battle);
             if !self.down {
@@ -263,6 +277,84 @@ fn the_co_op_session_can_call_a_pending_battle_off() {
     // ... but by our own game leaving the room
     link.partner_event(PartnerEvent::Abandon);
     assert_eq!(link.state::<Ds<Game>>(None).shared.battle, 0);
+}
+
+#[test]
+fn a_guest_who_left_before_the_battle_asked_is_not_waited_for() {
+    // (2026-12-22, card wzs3z3k4: they left the room while the Host's game still loaded the battle;
+    // the Host waited for them for ever)
+    let (engine, data) = loaded();
+    for loading in [false, true] {
+        let first = if loading { EngineState::Loading } else { EngineState::Ready(&engine, &data) };
+        let mut pair = Pair::together(first, 9, vec![1; 8]);
+        if loading {
+            pair.frame(); // (its battle asked, our engine isn't there yet)
+        }
+        pair.host.partner_event(PartnerEvent::GuestGone);
+        pair.down = true;
+        pair.engine = EngineState::Ready(&engine, &data);
+        pair.frames_until(20_000, |p| over(&p.host_ds));
+    }
+}
+
+/// A Battle together whose start or first pieces the Guest's dropped connection lost: the Host's
+/// battle has run `frames` without it.
+fn guest_missed_the_start<'e>(engine: EngineState<'e>, frames: usize) -> Pair<'e> {
+    let mut pair = Pair::together(engine, 4, vec![1, 0]);
+    pair.down = true;
+    for _ in 0..frames {
+        pair.frame();
+    }
+    pair
+}
+
+#[test]
+fn a_guest_who_comes_back_without_the_battle_is_not_waited_for() {
+    // (card wzs3z3k4, review M2: the start, or the Guest's "can't come", was lost with its old
+    // connection. The Host waited for its set-up for ever)
+    let (engine, data) = loaded();
+    for (frames, dropped_seen) in [(0, true), (400, true), (400, false)] {
+        let mut pair = guest_missed_the_start(EngineState::Ready(&engine, &data), frames);
+        if dropped_seen {
+            pair.host.partner_event(PartnerEvent::GuestAway);
+        }
+        pair.host.partner_event(PartnerEvent::GuestBack);
+        let back = pair.host_ds.now_ms;
+        pair.frames_until(20_000, |p| over(&p.host_ds));
+        let waited = pair.host_ds.now_ms - back;
+        assert!((RESUME_MS..2 * RESUME_MS).contains(&waited), "ended {waited} ms after it was back");
+    }
+}
+
+#[test]
+fn a_guest_whose_resume_is_slow_plays_the_battle() {
+    let (engine, data) = loaded();
+    let mut pair = guest_missed_the_start(EngineState::Ready(&engine, &data), 400);
+    pair.host.partner_event(PartnerEvent::GuestBack);
+    let back = pair.host_ds.now_ms;
+    pair.frames_until(20_000, |p| p.host_ds.now_ms - back > RESUME_MS - 500);
+    pair.down = false;
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    assert_eq!(result(&pair.host_ds), result(&pair.guest_ds), "the same result on both games");
+    assert!(pair.turns() > 0, "it was played");
+}
+
+#[test]
+fn a_guest_still_loading_the_battle_asks_for_it_when_it_is_back() {
+    let (engine, data) = loaded();
+    let mut pair = Pair::together(EngineState::Ready(&engine, &data), 4, vec![1, 0]);
+    pair.host.partner_event(PartnerEvent::GuestBack);
+    pair.guest.partner_event(PartnerEvent::Resume);
+    // (the Guest's game takes longer to load than the Host waits for a Resume)
+    let back = pair.host_ds.now_ms;
+    while pair.host_ds.now_ms - back < 2 * RESUME_MS {
+        pair.host_frame();
+        pair.carry_to_host();
+    }
+    pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    assert_eq!(result(&pair.host_ds), result(&pair.guest_ds), "the same result on both games");
+    assert!(pair.turns() > 0, "it was played");
 }
 
 #[test]

@@ -27,6 +27,12 @@ pub struct FormData {
     pub ev_yield: duo_engine::party::Stats,
     /// Index into [`Lookup::curves`] (`None` = not known: Medium Fast, level³, is used).
     pub curve: Option<usize>,
+    /// Its base EXP yield (battler's `base_exp_yield`: what beating one gives; the Pocket
+    /// Dimension's work EXP, Q19a, through crate::pocket_dex).
+    pub base_exp: u16,
+    /// It doesn't evolve any further (battler's `evos` is empty): the Pocket Dimension's star
+    /// (crate::pocket_dex, duo_pocket::stars).
+    pub fully_evolved: bool,
 }
 
 /// Names (by battler's id rule: "Will-O-Wisp" = "willowisp") → game numbers.
@@ -188,6 +194,8 @@ impl Lookup {
                     abilities,
                     ev_yield: (&d.ev_yield).into(),
                     curve: Some(curve),
+                    base_exp: d.base_exp_yield,
+                    fully_evolved: d.evos.is_empty(),
                 },
             );
         }

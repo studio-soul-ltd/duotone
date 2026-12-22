@@ -1,0 +1,50 @@
+{
+  "_doc": "The dungeons (docs/DUNGEON_REVAMP.md \"Plan\", seam 1): one entry per dungeon, not per room. APPEND-ONLY: saves keep a dungeon's id (record 4 of our save block, docs/SAVE_BLOCK.md \"Record 4\"), so add new dungeons at the end and never renumber or remove one. id = 1, 2, 3 ... in order; key = what an area file names in its \"dungeon\" (src/areas/<area>.json); name = the player's name for it; areas = the area files that are its rooms (file names without .json), the first holds the Way in (its \"join\": where a run starts and the co-op gate stands), exactly one has the boss (its flag = the dungeon cleared); roll_point = where in a run its roll fires (docs/DUNGEON_REVAMP.md D5, D16, \"Built: run-roll\"; codebuild/src/dungeons/roll.rs): null = no roll; {\"at\":\"way_in\"} = as the run starts (Dialga's and Palkia's fixed type effect); {\"at\":\"flag\",\"flag\":\"0x…\"} = the first field step of a run on which that flag, one of the dungeon's own run flags, is set (a set trainer beaten, a puzzle solved); what it rolls is the engine's (src/dungeon_effects.json \"dungeons\"); run_flags / run_vars = the dungeon's LOCKED run order, APPEND-ONLY (record 4's snapshot keeps run flag i as bit i and run variable i as slot i, so a save made mid-run must mean the same flags in every later build): written by `make dungeons-lock` (codebuild dungeons --update), never by hand; the build refuses a list that differs from what the rooms gather; a new flag or variable goes at the end, one no longer gathered stays in its place as {\"gone\": \"0x…\"} (snapshotted, never written back; it comes back in its place if gathered again); switch (optional) = a build switch (src/build_switches.json) without which it is no dungeon at all (its area a plain area: no co-op gate, no runs), so a dungeon new with the runs changes nothing for players until the switch goes on for them (the Rift Grotto). codebuild (codebuild/src/dungeons.rs) reads this file with the area files and gathers every room's run flags (each trainer's beaten flag, each item ball's flag, the area's run_flags) and run_vars into build/code/include/iron_runs.h for the game code (src/code/dungeon) and `codebuild dungeons` for the tools.",
+  "_lines": "What the dungeons' scripts say about a run (src/events/zz_areas.py; drafts for Playwright to approve, docs/DUNGEON_REVAMP.md \"The content\" 4). held / held_many: an item ball's find while a run is on ({item} = the ball's item, {count} = how many); won: after the boss, when the run's finds went to the Bag; owed: some didn't fit and wait for room. drop_held: a leaving trainer's dropped item held for the run ({name} = the trainer, {item} = the item; work/run-loot). The run's card and badge (the app's RunCard, docs/DUNGEON_REVAMP.md D11, D16, Q12, \"Built: run-roll\"; read through the engine's duo_run_view): card_rolled heads a rolled run's effects, card_fixed explains a dungeon's fixed effect (Dialga's, Palkia's: D16), card_none before the roll point, card_held heads the run loot (Q12's words), card_nothing_held when nothing is held, card_money the money held ({money}), card_ok the close button, badge the badge's word. The run loot (work/run-loot, Q7, Q12): note_held / note_money the note for a find or prize money held ({count}, {item}, {money}); the payout card after a run is won: pay_title, pay_money, pay_bag / pay_materials / pay_crates head where things went, pay_waiting the run's items that wait for room in the Bag (Q7: the Crates full or no island), pay_waiting_store its Materials that wait for the island's store (none yet, or full), pay_nothing when nothing was held.",
+  "lines": {
+    "held": "You found {item}!\nIt's held for this run.",
+    "held_many": "You found {count} {item}s!\nThey're held for this run.",
+    "won": "Everything you found here\nis yours to keep now!",
+    "owed": "Your Bag is full: the rest waits\nfor you until there's room.",
+    "drop_held": "{name} dropped {item}!\nIt's held for this run.",
+    "card_rolled": "This run's effects:",
+    "card_fixed": "This place has an effect of its own. Dungeons ahead have effects like it, and more.",
+    "card_none": "No effects yet.",
+    "card_held": "Held until you win:",
+    "card_nothing_held": "Nothing yet.",
+    "card_money": "${money} in prize money",
+    "card_ok": "OK",
+    "badge": "Effects",
+    "note_held": "+{count} {item} (held)",
+    "note_money": "+${money} prize money (held)",
+    "pay_title": "You won the run!",
+    "pay_money": "${money} in prize money",
+    "pay_bag": "Into your Bag:",
+    "pay_materials": "Into your Materials:",
+    "pay_crates": "Into your Crates:",
+    "pay_waiting": "Waiting for room in your Bag:",
+    "pay_waiting_store": "Waiting for a place on your island:",
+    "pay_nothing": "Nothing was found this time."
+  },
+  "dungeons": [
+    {
+      "id": 1,
+      "key": "floccesy_woods",
+      "name": "Floccesy Woods",
+      "areas": ["forest"],
+      "roll_point": {"at":"way_in"},
+      "run_flags": ["0x7a1", "0x7a8", "0x90e", "0x90d", "0x5d6", "0x5d3", "0x5d7", "0x600"],
+      "run_vars": []
+    },
+    {
+      "id": 2,
+      "key": "rift_grotto",
+      "name": "Rift Grotto",
+      "areas": ["grotto"],
+      "roll_point": {"at":"way_in"},
+      "switch": "dungeon_runs",
+      "run_flags": ["0x90f", "0x85f", "0x860", "0x861", "0x5d9", "0x5da", "0x5db", "0x85e"],
+      "run_vars": []
+    }
+  ]
+}

@@ -30,8 +30,9 @@ fi
 
 # player 2's save: their own. With no file melonDS would load player 1's save instead (its rule
 # for a second instance), so a missing one is created blank (512 KB of 0xFF, an erased save chip):
-# the game then starts a new game. To share your progress instead, while melonDS is closed:
-#   cp build/Duotone.sav build/Duotone.sav.2
+# the game then starts a new game. To share your progress instead, while melonDS is closed
+# (the save with its Pocket store files, tools/save_files.py):
+#   .venv/bin/python -m tools.save_files copy build/Duotone.sav build/Duotone.sav.2
 if [ ! -f build/Duotone.sav.2 ]; then
   head -c 524288 /dev/zero | LC_ALL=C tr '\000' '\377' > build/Duotone.sav.2
   echo "player 2 has a blank save: pick New Game in their window"

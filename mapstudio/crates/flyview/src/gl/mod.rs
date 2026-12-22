@@ -32,7 +32,21 @@ impl GlCamera {
     /// for a view `aspect` = width / height. Column-major matrices, right-handed, like OpenGL's
     /// gluLookAt / gluPerspective, so a point projects where Map Studio's CPU painter puts it.
     pub fn look_at(eye: V3, target: V3, fov_y: f32, aspect: f32, near: f32, far: f32) -> GlCamera {
-        let view = view_matrix(eye, target);
+        GlCamera::look_at_rolled(eye, target, 0.0, fov_y, aspect, near, far)
+    }
+
+    /// [`GlCamera::look_at`] leaning `roll` radians about the line of sight (above 0 = the
+    /// picture's top leans right, as a flyer leans into a right turn).
+    pub fn look_at_rolled(
+        eye: V3,
+        target: V3,
+        roll: f32,
+        fov_y: f32,
+        aspect: f32,
+        near: f32,
+        far: f32,
+    ) -> GlCamera {
+        let view = view_matrix(eye, target, roll);
         let t = 1.0 / (fov_y * 0.5).tan();
         #[rustfmt::skip]
         let proj = [
@@ -56,7 +70,7 @@ impl GlCamera {
             0.0, 0.0, -2.0 / (far - near), 0.0,
             0.0, 0.0, -(far + near) / (far - near), 1.0,
         ];
-        GlCamera { view: view_matrix(eye, target), proj, eye, near, far }
+        GlCamera { view: view_matrix(eye, target, 0.0), proj, eye, near, far }
     }
 
     /// Where a world point lands in normalised device coordinates (-1..1 across and up), or
@@ -80,11 +94,18 @@ impl GlCamera {
     }
 }
 
-/// The view matrix of an eye at `eye` looking at `target`, world up = +y (gluLookAt's).
-fn view_matrix(eye: V3, target: V3) -> [f32; 16] {
+/// The view matrix of an eye at `eye` looking at `target`, world up = +y (gluLookAt's), leaning
+/// `roll` radians about the line of sight.
+fn view_matrix(eye: V3, target: V3, roll: f32) -> [f32; 16] {
     let f = norm(sub(target, eye));
-    let r = norm(cross(f, [0.0, 1.0, 0.0]));
-    let u = cross(r, f);
+    let (level_r, level_u) = {
+        let r = norm(cross(f, [0.0, 1.0, 0.0]));
+        (r, cross(r, f))
+    };
+    // the lean: right and up turned about the line of sight, up toward right
+    let (s, c) = roll.sin_cos();
+    let r: V3 = std::array::from_fn(|a| level_r[a] * c - level_u[a] * s);
+    let u: V3 = std::array::from_fn(|a| level_u[a] * c + level_r[a] * s);
     // Rust note: a `[f32; 16]` literal; OpenGL reads it column by column (column-major), so each
     // line below is one column.
     #[rustfmt::skip]

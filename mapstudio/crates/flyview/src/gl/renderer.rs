@@ -27,6 +27,7 @@ use super::upload::{
     colors_blend, fill, has_partial_alpha, upload_rgba, upload_texture, vertex_array, Packer,
 };
 use crate::model::{Cull, Model, PictureMesh};
+use dsmodel::math::Mat4;
 use glow::HasContext as _;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -100,6 +101,9 @@ pub struct DrawOptions {
     /// When set, every object uses these effect values instead of its own (the map view's
     /// strength slider; the battle editor leaves it `None` and gives each Pokémon its own).
     pub params_override: Option<ObjectParams>,
+    /// `duo_wind`: where the wind blows (world x, z; length 1): bending materials
+    /// ([`crate::model::Bend`]) lean that way.
+    pub wind: [f32; 2],
 }
 
 impl Default for DrawOptions {
@@ -114,6 +118,7 @@ impl Default for DrawOptions {
             ds_resolution: false,
             overlay_xray: false,
             params_override: None,
+            wind: [1.0, 0.0],
         }
     }
 }
@@ -163,7 +168,10 @@ struct GpuModel {
     meshes: Vec<GpuMesh>,
     textures: Vec<glow::Texture>,
     model: Arc<Model>,
-    origin: [f32; 3],
+    /// Where it stands, once per place: model → world, column-major, with each one's normal
+    /// matrix ([`normal_matrix`]). One, its `origin` moved, until [`GlScene::set_placements`]
+    /// places it another way (no places: drawn nowhere).
+    placements: Vec<([f32; 16], [f32; 9])>,
     params: ObjectParams,
     /// Drawn (else skipped: [`GlScene::set_shown`]).
     shown: bool,
@@ -188,10 +196,13 @@ const UNIFORMS: &[&str] = &[
     "duo_fog_color",
     "duo_fog_range",
     "duo_model",
+    "duo_normal",
     "duo_texture",
     "duo_textured",
     "duo_poly_mode",
     "duo_lit",
+    "duo_sway",
+    "duo_wind",
     "duo_pass",
     "duo_scene",
     "duo_scene_depth",
@@ -294,6 +305,18 @@ impl GlScene {
         }
     }
 
+    /// Draws one uploaded model once at each of `placements` (model → world, column-major, as
+    /// OpenGL takes it) instead of at its origin, without uploading it again: one upload, many
+    /// copies placed every frame (every sawmill's turning blade on the island:
+    /// `crate::island::animated`). None: it is drawn nowhere. Allocates nothing once the model
+    /// has held as many.
+    pub fn set_placements(&mut self, layer: Layer, index: usize, placements: &[[f32; 16]]) {
+        if let Some(m) = self.layer_mut(layer).get_mut(index) {
+            m.placements.clear();
+            m.placements.extend(placements.iter().map(|p| (*p, normal_matrix(p))));
+        }
+    }
+
     /// Makes `cards` the cards drawn from now on (each frame's people or Pokémon: `super::cards`).
     /// A picture is uploaded the first time it is seen and kept while it is drawn; only the
     /// corners are sent again. Drawn after the overlay and before [`Layer::Sprites`], pulled
@@ -383,6 +406,7 @@ impl GlScene {
             };
             set.f4("duo_fog_color", fog_c);
             set.f2("duo_fog_range", fog_r[0], fog_r[1]);
+            set.f2("duo_wind", opts.wind[0], opts.wind[1]);
             set.i1("duo_texture", 0);
             for pass in 0..2 {
                 set.i1("duo_pass", pass);
@@ -723,6 +747,12 @@ impl Uniforms<'_> {
             unsafe { self.gl.uniform_matrix_4_f32_slice(Some(l), false, m) }
         }
     }
+    pub(super) fn m3(&self, n: &str, m: &[f32; 9]) {
+        if let Some(l) = self.p.locs.get(n) {
+            // SAFETY: rules 1-2, as the impl says.
+            unsafe { self.gl.uniform_matrix_3_f32_slice(Some(l), false, m) }
+        }
+    }
 }
 
 /// Draws one model's meshes for one pass; returns (draw calls, triangles).
@@ -733,12 +763,9 @@ fn draw_model(
     params: ObjectParams,
     translucent: bool,
 ) -> (usize, usize) {
-    if !m.shown {
+    if !m.shown || m.placements.is_empty() {
         return (0, 0);
     }
-    let o = m.origin;
-    let model_mtx = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, o[0], o[1], o[2], 1.0];
-    set.m4("duo_model", &model_mtx);
     set.f4("duo_color", params.color);
     set.f1("duo_strength", params.strength);
     set.i1("duo_effect", params.effect);
@@ -781,10 +808,16 @@ fn draw_model(
         set.i1("duo_textured", tex.is_some() as i32);
         set.i1("duo_poly_mode", mat.polygon_mode as i32);
         set.i1("duo_lit", mat.lit as i32);
-        // SAFETY: as above (rule 3: byte offset = first × 4 bytes per u32 index).
-        unsafe { gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, mesh.first * 4) };
-        calls += 1;
-        tris += mesh.count as usize / 3;
+        set.f2("duo_sway", mat.bend.reach, mat.bend.share.unwrap_or(-1.0));
+        // the same mesh at each place (one sawmill's blade and the next)
+        for (model, normal) in &m.placements {
+            set.m4("duo_model", model);
+            set.m3("duo_normal", normal);
+            // SAFETY: as above (rule 3: byte offset = first × 4 bytes per u32 index).
+            unsafe { gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, mesh.first * 4) };
+            calls += 1;
+            tris += mesh.count as usize / 3;
+        }
     }
     (calls, tris)
 }
@@ -821,10 +854,27 @@ fn upload_model(gl: &glow::Context, inst: &ModelInstance) -> Result<GpuModel, St
         meshes,
         textures,
         model: inst.model.clone(),
-        origin: inst.origin,
+        placements: vec![(moved_to(inst.origin), IDENTITY3)],
         params: inst.params,
         shown: true,
     })
+}
+
+/// The 3 × 3 identity, column-major (the normal matrix of a model only moved).
+pub(super) const IDENTITY3: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+/// The matrix that turns a model's normals as `model` (column-major) turns its points, column-
+/// major: [`Mat4::normal_matrix`] (sign-corrected for a mirrored piece; the vertex shader makes
+/// the normal one long again). A plain `mat3(duo_model)` tilts the normals of a piece grown more
+/// one way than another (review L7).
+pub(super) fn normal_matrix(model: &[f32; 16]) -> [f32; 9] {
+    let rows = Mat4::from_cols(model).normal_matrix();
+    std::array::from_fn(|i| rows[i % 3][i / 3])
+}
+
+/// The transform that moves a model's (0, 0, 0) to `o`, column-major.
+fn moved_to(o: [f32; 3]) -> [f32; 16] {
+    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, o[0], o[1], o[2], 1.0]
 }
 
 /// Frees one model's GPU objects.
@@ -924,5 +974,21 @@ fn link(gl: &glow::Context, vs: &str, fs: &str) -> Result<Program, String> {
             }
         }
         Ok(Program { program, locs })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The column-major list holds the same matrix as dsmodel's rows (the math: dsmodel's tests).
+    #[test]
+    fn the_normal_matrix_goes_column_major() {
+        let m = Mat4::scale([-4.0, 1.0, 2.0]).mul(&Mat4::axis(1, 30.0));
+        let (cols, rows) = (normal_matrix(&m.to_cols()), m.normal_matrix());
+        for (i, x) in cols.iter().enumerate() {
+            assert_eq!(*x, rows[i % 3][i / 3]);
+        }
+        assert_eq!(normal_matrix(&moved_to([1.0, 2.0, 3.0])), IDENTITY3);
     }
 }

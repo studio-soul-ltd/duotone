@@ -5,6 +5,9 @@
 //! expected commands are what the game's own server sent for the same thing (captured with
 //! tools/engine/capture.py; docs/BATTLE_ENGINE.md "Engine 2").
 
+mod common;
+use common::ours;
+
 use std::sync::Arc;
 
 use duo_engine_host::lookup::{FormData, Lookup};
@@ -575,7 +578,7 @@ fn mega_evolution_sends_the_new_forms_numbers() {
     assert_eq!(
         out.commands,
         vec![
-            c(SET_MESSAGE, &[SET_MEGA_REACTING, 0, 641]),
+            c(SET_MESSAGE, &[ours("set", "mega_reacting"), 0, 641]),
             c(CHANGE_FORM, &[0, 1]),
             // level 50, IVs 31, no EVs, neutral nature: Attack 150, Defense 131, Sp. Atk 150, Sp. Def 105, Speed 120
             c(SET_REAL_STAT, &[0, 8, 150]),
@@ -585,7 +588,7 @@ fn mega_evolution_sends_the_new_forms_numbers() {
             c(SET_REAL_STAT, &[0, 12, 120]),
             c(CHANGE_TYPE, &[0, 9 | 15 << 8]),
             c(CHANGE_ABILITY, &[0, 181]),
-            c(SET_MESSAGE, &[SET_MEGA_EVOLVED, 0, 0]), // both blanks are the Pokémon
+            c(SET_MESSAGE, &[ours("set", "mega_evolved_into"), 0, 0]), // both blanks are the Pokémon
         ]
     );
     assert!(out.unmapped.is_empty());

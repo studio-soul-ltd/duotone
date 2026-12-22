@@ -1,7 +1,12 @@
-//! Round trips over the user's ROM: every zone header, matrix, map file and events file must
-//! parse and write back to exactly the same bytes. Skips (passes, with a note) without a ROM.
+//! Round trips over the user's ROM: every zone header, matrix, map file, events file and camera
+//! setup / limits / areas file must
+//! parse and write back to exactly the same bytes, and every zone's field camera must build from
+//! them. Skips (passes, with a note) without a ROM.
 
-use mapfmt::{paths, zone_headers, zone_headers_to_bytes, MapFile, Matrix, ZoneEvents};
+use mapfmt::{
+    camera_areas, camera_areas_to_bytes, camera_limits, camera_limits_to_bytes, camera_setups,
+    camera_setups_to_bytes, paths, zone_headers, zone_headers_to_bytes, MapFile, Matrix, ZoneEvents,
+};
 
 fn rom() -> Option<ndsfs::Rom> {
     // Rust note: `?` works on Option too: `None` makes this function return `None` at once.
@@ -18,6 +23,43 @@ fn every_zone_header_round_trips() {
     assert_eq!(&zone_headers_to_bytes(&zones), table);
     // Aspertia City (zone 427): script 854, story text 169 (CLAUDE.md), world matrix 0.
     assert_eq!((zones[427].scripts(), zones[427].text(), zones[427].matrix()), (854, 169, 0));
+}
+
+#[test]
+fn every_camera_setup_and_limits_file_round_trips() {
+    let Some(rom) = rom() else { return eprintln!("no ROM: skipped") };
+    let table = &rom.narc(paths::CAMERA_SETUPS).unwrap().files[0];
+    let setups = camera_setups(table).unwrap();
+    assert_eq!(setups.len(), 45);
+    assert_eq!(&camera_setups_to_bytes(&setups), table);
+    // The default setup (538 zones): distance 237, pitch 0x25D8 (53.2°), fov 0x0E38 (20°).
+    assert_eq!((setups[0].distance, setups[0].pitch, setups[0].fov), (237, 0x25D8, 0x0E38));
+    let files = &rom.narc(paths::CAMERA_LIMITS).unwrap().files;
+    assert_eq!(files.len(), 444);
+    for (i, f) in files.iter().enumerate() {
+        let limits = camera_limits(f).unwrap_or_else(|e| panic!("camera limits {i}: {e}"));
+        assert_eq!(&camera_limits_to_bytes(&limits), f, "camera limits {i}");
+    }
+    let zones = zone_headers(&rom.narc(paths::ZONE_HEADERS).unwrap().files[0]).unwrap();
+    // Aspertia's Pokémon Center (435): the Centers' camera setup 3 and its matrix's limits (13).
+    assert_eq!((zones[435].camera_setup(), zones[435].camera_limits()), (3, Some(13)));
+}
+
+#[test]
+fn every_camera_areas_file_round_trips() {
+    let Some(rom) = rom() else { return eprintln!("no ROM: skipped") };
+    let files = &rom.narc(paths::CAMERA_AREAS).unwrap().files;
+    assert_eq!(files.len(), 8); // the game's (tools/data/camera.py GAME_AREA_FILES, codebuild camera_areas.rs)
+    for (i, f) in files.iter().enumerate() {
+        let areas = camera_areas(f).unwrap_or_else(|e| panic!("camera areas {i}: {e}"));
+        assert_eq!(&camera_areas_to_bytes(&areas), f, "camera areas {i}");
+    }
+    // file 6: two one-row pitch blends, 9688 -> 3288 -> 1496, rectangles from tile (408, 441)
+    let six = camera_areas(&files[6]).unwrap();
+    assert_eq!(
+        (six[0].x, six[0].z, six[0].pitch1, six[1].pitch2, six[1].functions),
+        (408, 441, 9688, 1496, [1, 2, 3, 4])
+    );
 }
 
 #[test]
@@ -215,4 +257,32 @@ fn building_packs_round_trip_and_match_the_zones() {
     // Floccesy Ranch (445): outdoor pack 53; Aspertia (427): 52
     assert_eq!(PackKey::for_zone(&areas, &zones[445]), Some(PackKey { outdoors: true, pack: 53 }));
     assert_eq!(PackKey::for_zone(&areas, &zones[427]), Some(PackKey { outdoors: true, pack: 52 }));
+}
+
+#[test]
+fn every_zones_field_camera_builds_and_places_the_eye() {
+    use mapfmt::fieldcam::{tile_centre, FieldCamera, FX};
+    let Some(rom) = rom() else { return eprintln!("no ROM: skipped") };
+    let zones = zone_headers(&rom.narc(paths::ZONE_HEADERS).unwrap().files[0]).unwrap();
+    let setups = camera_setups(&rom.narc(paths::CAMERA_SETUPS).unwrap().files[0]).unwrap();
+    let limits = &rom.narc(paths::CAMERA_LIMITS).unwrap().files;
+    let areas = &rom.narc(paths::CAMERA_AREAS).unwrap().files;
+    for (zone, header) in zones.iter().enumerate() {
+        // Rust note: `find_map` stops at the first entry the closure answers with `Some`.
+        let file = mapfmt::camera::GAME_ZONE_AREAS
+            .iter()
+            .find_map(|&(z, f)| (usize::from(z) == zone).then(|| areas[usize::from(f)].as_slice()));
+        let mut cam = FieldCamera::for_zone(header, &setups, limits, file)
+            .unwrap_or_else(|e| panic!("zone {zone}: {e}"));
+        let shot = cam.follow([tile_centre(10), 0, tile_centre(10)]);
+        // The eye is `distance` from the target (to the fx32 rounding of a unit vector), and
+        // never below it (pitch 0 in setup 4, the fixed camera of zone 250: level).
+        let d: f64 = (0..3).map(|i| f64::from(shot.eye[i] - shot.target[i]).powi(2)).sum::<f64>().sqrt();
+        let want = f64::from(shot.pose.distance);
+        assert!(
+            (d - want).abs() <= want / 500.0 + 2.0 * f64::from(FX),
+            "zone {zone}: eye {d} from the target, distance {want}"
+        );
+        assert!(shot.eye[1] >= shot.target[1], "zone {zone}: the eye is below the target");
+    }
 }

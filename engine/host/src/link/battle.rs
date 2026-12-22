@@ -76,6 +76,9 @@ impl<'e> Link<'e> {
         self.hand_in_picks(input.frame); // Pick four: the screen's picks, before the step
         let stepped = self.step(&copy);
         self.host_notes(input.frame);
+        if let Some(Side::Host(h)) = &mut self.battle {
+            self.run_finds.extend(h.take_run_finds()); // (a run's loot: Link::take_run_finds)
+        }
         let writes = self.take_record_writes();
         self.write_records(mem, writes, input.frame); // Engine 9: a wild roll into the game's copies
         if matches!(&self.battle, Some(Side::Host(h)) if h.wants_view()) {

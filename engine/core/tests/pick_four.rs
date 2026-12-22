@@ -45,6 +45,7 @@ fn player(moves_of_the_first: &[&str], item: Option<&str>) -> battler::TeamData 
 
 fn setup(a: battler::TeamData, b: battler::TeamData) -> Setup {
     Setup {
+        run_effects: Default::default(),
         format: Format::Doubles,
         seed: Some(5),
         mega: false,

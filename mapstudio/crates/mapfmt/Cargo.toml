@@ -7,6 +7,10 @@ license.workspace = true
 [dependencies]
 ndsfs = { workspace = true }
 
+[dev-dependencies]
+# tests/fieldcam.rs reads the game's camera readings (JSON)
+serde_json = { workspace = true }
+
 # the workspace's clippy checks (its Cargo.toml)
 [lints]
 workspace = true

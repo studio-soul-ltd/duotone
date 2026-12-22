@@ -6,7 +6,7 @@
 //! `include_str!`. `rerun-if-changed` on the folder makes cargo run it again whenever a file there
 //! changes.
 //!
-//! Only the parts the host reads go in: each area's `zone`, `name` and `wild`, with every key
+//! Only the parts the host reads go in: each area's `zone`, `name`, `wild` and `dungeon`, with every key
 //! starting with `_` (our notes, `_doc`) left out at any depth. The rest of an area file (the map,
 //! the boss, its lines …) is for the ROM build, not the app. So the program carries no more than
 //! it uses, and the public source (tools/release/export_public.py) can carry the same trimmed
@@ -16,8 +16,9 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-/// The keys of an area file the host reads (engine/host/src/dungeons.rs).
-const KEEP: [&str; 3] = ["zone", "name", "wild"];
+/// The keys of an area file the host reads (engine/host/src/dungeons.rs; `dungeon`: the dungeon
+/// whose room it is, for the run's effects, src/runs.rs).
+const KEEP: [&str; 4] = ["zone", "name", "wild", "dungeon"];
 
 /// `v` without any `_`-prefixed key, at every depth.
 fn without_notes(v: &Value) -> Value {

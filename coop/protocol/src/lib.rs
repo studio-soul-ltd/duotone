@@ -62,11 +62,22 @@ use std::io::{self, BufRead, Write};
 /// together (docs/MOVES_SCREEN.md "Co-op"), so the partner shows "<Name> is choosing a move for
 /// <Pokemon>" instead of "Waiting for <Name>...". Version 19 games still join: a `busy` without it
 /// reads as "not choosing", and they ignore the field in what they get.)
-pub const PROTOCOL_VERSION: u32 = 20;
+/// 21: `busy` may carry `lesson`: the sender's player is in one of Duotone's tutorials (the first
+/// is Pick four's question and tutorial at the team preview: docs/EMULATOR_BATTLE_UI.md "Pick four
+/// team preview"), so the partner, waiting for them, shows "<Name> is learning how picking works..."
+/// instead of "Waiting for <Name>...". Version 19 and 20 games still join: a `busy` without it
+/// reads as "no lesson", and they ignore the field in what they get.
+/// 22: `engine` gains `level_cap` and `level_cap_off`: the sender's level cap now, as its game
+/// uses it in battles (docs/COOP.md "The partner's level cap"), so a host knows the guest's cap
+/// before a battle together's first command (level sync: each player's Pokemon above their own
+/// cap battle at it, docs/PARTY_TIER.md "Built: branch 4"). Sent with `on` and again whenever the
+/// cap changes. Version 19-21 games still join: an `engine` without it reads as 0, "not said"
+/// (their Pokemon battle at their own levels), and they ignore the fields in what they get.)
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// The oldest protocol version a game may still join with ([`protocol_compatible`]): a bump that
 /// only adds a field old games can leave out (with `#[serde(default)]`) keeps the older version in
-/// (16-18 let 15 in, 20 lets 19 in); one that removes or reshapes a message moves it up to itself (19).
+/// (16-18 let 15 in, 20-22 let 19 in); one that removes or reshapes a message moves it up to itself (19).
 pub const OLDEST_PROTOCOL_VERSION: u32 = 19;
 
 /// Whether a game speaking protocol `version` can play with this one (relay hello, games found on
@@ -123,6 +134,22 @@ pub struct Learning {
     pub species: u16,
     /// Its name as the sender's game shows it (the nickname, else the species' name).
     pub name: String,
+}
+
+/// A Duotone tutorial the sender's player is in (protocol 21), sent on every `busy` while it lasts:
+/// the partner's game says why it waits. One name per tutorial, so a later one is a new variant.
+///
+/// serde note: `rename_all = "snake_case"` writes `PickFour` as `"pick_four"`; `#[serde(other)]`
+/// reads any name this build doesn't know as [`Lesson::Other`] (a newer game's tutorial), so the
+/// whole `busy` still reads instead of being dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lesson {
+    /// Pick four's "Played VGC-style battles before?" question and its tutorial.
+    PickFour,
+    /// A tutorial a newer game has and this one doesn't know (shown as a plain lesson).
+    #[serde(other)]
+    Other,
 }
 
 /// Which dungeon a game holds or asks for (protocol 18; docs/COOP.md "Dungeons: one player at a
@@ -451,6 +478,9 @@ pub enum Message {
     /// `learning` (v20): the sender's own Pokemon has a move offer up in a battle together
     /// ([`Learning`]). Left out (`None`) = not choosing; a v19 game never sends it.
     ///
+    /// `lesson` (v21): the sender's player is in a tutorial ([`Lesson`]). Left out (`None`) = none;
+    /// a v19 / v20 game never sends it.
+    ///
     /// serde note: `skip_serializing_if` leaves the field out of the JSON when it's `None`, so a
     /// plain `busy` looks exactly as it did before version 18 (and 20).
     Busy {
@@ -460,6 +490,8 @@ pub enum Message {
         dungeon: Option<DungeonClaim>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         learning: Option<Learning>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lesson: Option<Lesson>,
     },
     /// Game -> relay every [`HEARTBEAT`]: "still here". The relay answers each with a ping of its
     /// own (to that game only), so both ends hear something regularly.
@@ -482,6 +514,9 @@ pub enum Message {
     /// shared battle (Engine 7); a v15 game leaves it out, which reads as false.
     /// `affixes` (v17): the sender's game takes the Host's affix view and wild rolls (Engine 9);
     /// a v15 / v16 game leaves it out (false).
+    /// `level_cap` (v22): the sender's level cap now (1-100, 100 = none), as its game publishes it
+    /// (IRONCOOP v12 `levelCap`); 0 = not said (an older game or ROM, or not known yet).
+    /// `level_cap_off`: its new-game setting "level cap off". Sent again when either changes.
     ///
     /// Rust note: `#[serde(default)]` fills a field that isn't in the JSON with its type's default
     /// (`false`), so messages from older games still read.
@@ -492,6 +527,10 @@ pub enum Message {
         panel: bool,
         #[serde(default)]
         affixes: bool,
+        #[serde(default)]
+        level_cap: u8,
+        #[serde(default)]
+        level_cap_off: bool,
     },
     /// Both ways (v15): one piece of a battle on the Host's battle engine (number `battle`):
     /// the host's requests for the guest's game, the guest's answers. `body` is the engine's own
@@ -737,7 +776,14 @@ mod tests {
                 trainer: 0,
                 level50: true,
             },
-            Message::Engine { player_id: 1, on: true, panel: true, affixes: true },
+            Message::Engine {
+                player_id: 1,
+                on: true,
+                panel: true,
+                affixes: true,
+                level_cap: 17,
+                level_cap_off: false,
+            },
             Message::EngineBattle {
                 player_id: 0,
                 battle: 5,
@@ -745,18 +791,27 @@ mod tests {
             },
             Message::VsAsk { player_id: 1, battle: 6, level50: true },
             Message::VsAnswer { player_id: 0, battle: 6, accept: false },
-            Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None },
+            Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None, lesson: None },
             Message::Busy {
                 player_id: 0,
                 busy: false,
                 dungeon: Some(DungeonClaim { zone: 220, asking: true, inside: false, seq: 3, seen: 2 }),
                 learning: None,
+                lesson: None,
             },
             Message::Busy {
                 player_id: 1,
                 busy: true,
                 dungeon: None,
                 learning: Some(Learning { species: 499, name: "Pignite".into() }),
+                lesson: None,
+            },
+            Message::Busy {
+                player_id: 0,
+                busy: true,
+                dungeon: None,
+                learning: None,
+                lesson: Some(Lesson::PickFour),
             },
             Message::Ping,
         ];
@@ -791,13 +846,19 @@ mod tests {
     fn busy_without_a_dungeon_looks_as_before_version_18() {
         // a plain busy is written exactly as v8-17 wrote it, and an old game's busy reads as "no news"
         let mut wire = Vec::new();
-        write_message(&mut wire, &Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None })
-            .unwrap();
+        write_message(
+            &mut wire,
+            &Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None, lesson: None },
+        )
+        .unwrap();
         assert_eq!(String::from_utf8(wire).unwrap(), "{\"type\":\"busy\",\"player_id\":1,\"busy\":true}\n");
         let old =
             read_message(&mut Cursor::new(b"{\"type\":\"busy\",\"player_id\":2,\"busy\":false}\n".to_vec()))
                 .unwrap();
-        assert_eq!(old, Some(Message::Busy { player_id: 2, busy: false, dungeon: None, learning: None }));
+        assert_eq!(
+            old,
+            Some(Message::Busy { player_id: 2, busy: false, dungeon: None, learning: None, lesson: None })
+        );
         // a claim with fields left out still reads (the rest default)
         let part = read_message(&mut Cursor::new(
             b"{\"type\":\"busy\",\"player_id\":2,\"busy\":false,\"dungeon\":{\"zone\":220}}\n".to_vec(),
@@ -810,6 +871,7 @@ mod tests {
                 busy: false,
                 dungeon: Some(DungeonClaim { zone: 220, ..Default::default() }),
                 learning: None,
+                lesson: None,
             })
         );
     }
@@ -821,7 +883,7 @@ mod tests {
         let mut wire = Vec::new();
         write_message(
             &mut wire,
-            &Message::Busy { player_id: 1, busy: true, dungeon: Some(claim), learning: None },
+            &Message::Busy { player_id: 1, busy: true, dungeon: Some(claim), learning: None, lesson: None },
         )
         .unwrap();
         assert_eq!(
@@ -834,6 +896,7 @@ mod tests {
             busy: true,
             dungeon: None,
             learning: Some(Learning { species: 498, name: "Tepig".into() }),
+            lesson: None,
         };
         let mut wire = Vec::new();
         write_message(&mut wire, &choosing).unwrap();
@@ -844,6 +907,50 @@ mod tests {
         assert_eq!(read_message(&mut Cursor::new(wire)).unwrap(), Some(choosing));
         // 19 games still join
         assert!(protocol_compatible(19) && protocol_compatible(20));
+    }
+
+    #[test]
+    fn busy_without_a_lesson_looks_as_before_version_21() {
+        // no lesson: the very bytes a v20 game writes
+        let mut wire = Vec::new();
+        write_message(
+            &mut wire,
+            &Message::Busy { player_id: 1, busy: true, dungeon: None, learning: None, lesson: None },
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(wire).unwrap(), "{\"type\":\"busy\",\"player_id\":1,\"busy\":true}\n");
+        // Pick four's tutorial: the field written as its name, and read back
+        let teaching = Message::Busy {
+            player_id: 0,
+            busy: true,
+            dungeon: None,
+            learning: None,
+            lesson: Some(Lesson::PickFour),
+        };
+        let mut wire = Vec::new();
+        write_message(&mut wire, &teaching).unwrap();
+        assert_eq!(
+            String::from_utf8(wire.clone()).unwrap(),
+            "{\"type\":\"busy\",\"player_id\":0,\"busy\":true,\"lesson\":\"pick_four\"}\n"
+        );
+        assert_eq!(read_message(&mut Cursor::new(wire)).unwrap(), Some(teaching));
+        // a newer game's tutorial this build doesn't know still reads (as Other), busy and all
+        let newer = read_message(&mut Cursor::new(
+            b"{\"type\":\"busy\",\"player_id\":2,\"busy\":true,\"lesson\":\"crates\"}\n".to_vec(),
+        ))
+        .unwrap();
+        assert_eq!(
+            newer,
+            Some(Message::Busy {
+                player_id: 2,
+                busy: true,
+                dungeon: None,
+                learning: None,
+                lesson: Some(Lesson::Other)
+            })
+        );
+        // 19 and 20 games still join
+        assert!(protocol_compatible(19) && protocol_compatible(20) && protocol_compatible(21));
     }
 
     #[test]

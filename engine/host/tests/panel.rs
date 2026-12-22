@@ -6,6 +6,7 @@
 //! Needs `make engine-setup` (the battle data).
 
 use duo_engine::ai::seen::Seen;
+use duo_engine::run_effects::{self, Roll};
 use duo_engine::{Battle, Engine, Format, Kind, Player, Setup};
 use duo_engine_host::panel::{PanelAsk, PanelMove, PanelTarget, PanelView};
 use serde_json::{Value, json};
@@ -38,7 +39,20 @@ fn start<'e>(
     theirs: &[Spec],
     seed: u64,
 ) -> (Battle<'e>, Seen) {
+    start_in_run(engine, format, ours, theirs, seed, Roll::default())
+}
+
+/// [`start`] in a dungeon run with these effects (docs/DUNGEON_REVAMP.md).
+fn start_in_run<'e>(
+    engine: &'e Engine,
+    format: Format,
+    ours: &[Spec],
+    theirs: &[Spec],
+    seed: u64,
+    run_effects: Roll,
+) -> (Battle<'e>, Seen) {
     let setup = Setup {
+        run_effects,
         format,
         seed: Some(seed),
         mega: true,
@@ -178,6 +192,36 @@ fn tailwind_and_screens_count_their_turns() {
     turn(&mut battle, &mut seen, "move 1,1;move 3", "move 1;move 0");
     let v = panel(&battle, &seen);
     assert_eq!(v.field.sides[0].iter().find(|e| e.id == "tailwind").unwrap().turns, Some(2));
+}
+
+#[test]
+fn a_run_s_effects_stay_out_of_the_field_strip() {
+    // Keen Eye (a side condition on ours), Still Air (a field-wide one): the app's run badge shows
+    // them by name; the strip would show battler's ids ("runkeeneye"). Tailwind still shows.
+    let engine = Engine::load_default().unwrap();
+    let t = run_effects::table();
+    let roll = Roll { slots: ["keen_eye", "still_air"].iter().map(|k| t.by_key(k).unwrap().0).collect() };
+    let (mut battle, mut seen) = start_in_run(
+        &engine,
+        Format::Doubles,
+        &[
+            ("Whimsicott", "Prankster", None, &["Tailwind", "Moonblast", "Protect", "Helping Hand"], 0),
+            ("Meowstic", "Prankster", None, &["Reflect", "Light Screen", "Psychic", "Protect"], 0),
+        ],
+        &[
+            ("Hitmontop", "Intimidate", None, &["Fake Out", "Protect", "Close Combat", "Detect"], 0),
+            ("Amoonguss", "Regenerator", None, &["Protect", "Spore", "Rage Powder", "Giga Drain"], 0),
+        ],
+        11,
+        roll,
+    );
+    turn(&mut battle, &mut seen, "move 0;move 3", "move 1;move 0");
+    let v = panel(&battle, &seen);
+    let ids: Vec<&str> =
+        v.field.field.iter().chain(v.field.sides.iter().flatten()).map(|e| e.id.as_str()).collect();
+    assert!(ids.contains(&"tailwind"), "{ids:?}");
+    assert!(!ids.iter().any(|id| run_effects::is_condition(id)), "a run effect in the strip: {ids:?}");
+    assert!(run_effects::is_condition("runkeeneye") && !run_effects::is_condition("tailwind"));
 }
 
 #[test]
@@ -479,6 +523,7 @@ fn the_guests_view_of_a_battle_together() {
 fn the_vs_guest_sees_the_host_as_its_foe() {
     let engine = Engine::load_default().unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Doubles,
         seed: Some(3),
         mega: true,
@@ -589,4 +634,47 @@ fn a_sleeping_chooser_still_gets_numbers() {
     // the real battle: Lapras is still asleep (the panel's copies woke it, not the battle)
     let lapras = battle.full_log();
     assert!(!lapras.iter().any(|l| l.contains("curestatus") && l.contains("Lapras")));
+}
+
+/// Balls in wild doubles (docs/BATTLE_ENGINE.md "Plan: balls in wild doubles"): a foe caught with
+/// the other left stays out of the panel's Pokémon (its HP box: the app's, IRONDIRC caughtFoes).
+#[test]
+fn a_foe_caught_with_one_left_is_not_on_the_field() {
+    let engine = Engine::load_default().unwrap();
+    let setup = Setup {
+        format: Format::Doubles,
+        seed: Some(7),
+        sides: [
+            vec![Player {
+                id: "me".into(),
+                name: "Me".into(),
+                kind: Kind::Player,
+                team: team(&[
+                    ("Emboar", "Blaze", None, &["Bulk Up"], 0),
+                    ("Serperior", "Overgrow", None, &["Coil"], 0),
+                ]),
+            }],
+            vec![Player {
+                id: "foe".into(),
+                name: "Foe".into(),
+                kind: Kind::Wild,
+                team: team(&[
+                    ("Patrat", "Run Away", None, &["Growl"], 0),
+                    ("Patrat", "Run Away", None, &["Growl"], 0),
+                ]),
+            }],
+        ],
+        mega: false,
+        run_effects: Roll::default(),
+    };
+    let mut battle = engine.start(&setup).unwrap();
+    let mut seen = Seen::new();
+    seen.observe(&battle.new_log());
+    assert!(panel(&battle, &seen).mons.iter().any(|m| m.pos == 3));
+    // a Master Ball at the right-hand foe (battler's position 2; the game's battle position 3)
+    let log = turn(&mut battle, &mut seen, "item masterball,2;move 0", "move 0;move 0");
+    assert!(log.iter().any(|l| l.starts_with("catch|")), "{log:#?}");
+    let v = panel(&battle, &seen);
+    assert!(v.mons.iter().all(|m| m.pos != 3), "the caught one isn't on the field");
+    assert!(v.mons.iter().any(|m| m.pos == 1), "the other foe still is");
 }

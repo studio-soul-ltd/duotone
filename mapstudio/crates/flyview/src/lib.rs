@@ -19,9 +19,17 @@
 //! - [`plan`]: the flythrough file: camera keys on a smooth curve, sky, fog, wind, extras.
 //! - [`crowd`], [`people`]: how people move, and everyone at one moment as figures.
 //! - [`billboard`]: people as pictures standing in the world (cards, facing, shadows).
-//! - [`battlers`]: Pokémon's battle pictures read from the ROM in place (the island's).
+//! - [`battlers`]: Pokémon's battle pictures read from the ROM in place (the island's);
+//!   [`puppet`]: their battle animations, drawn frame by frame.
 //! - [`sprites`]: the editor's 3D view's flat pictures turned to the camera.
-//! - [`leaves`]: leaves blowing past the camera.
+//! - [`leaves`]: leaves blowing past the camera; [`gusts`]: the wind as pale wisps streaking past.
+//! - [`dust`]: a cave's dust glinting in the air; [`drips`]: water dripping from its stalactites.
+//! - [`battle_cards`]: Pokémon standing in a flight as their battle pictures (a boss's reveal).
+//! - [`camera_fx`]: mist closing in over time and the camera's shakes.
+//! - [`repaint`]: the map's pictures repainted for a flight (the trees' shadowed lower halves).
+//! - [`sway`], [`grass`]: the map bending in the wind (trees), tall grass as blades.
+//! - [`swarm`]: Unown streaming round a boss and its ruin; [`effects_file`]: the ROM's
+//!   `duo/effects.bin` they come from (the game's own in-game effects file, read).
 //! - [`flyover`]: a plan over a scene, played: each frame's sprites, camera and options.
 //! - [`timeline`], [`cards`], [`opening`]: the opening's file (actors, title cards, music,
 //!   the choice), its card words, and a timeline played over its town.
@@ -46,8 +54,10 @@
 
 // Rust note: `pub mod name;` declares a module whose code is in `src/name.rs` (or
 // `src/name/mod.rs`); `pub` lets other crates use it as `flyview::name`.
+pub mod battle_cards;
 pub mod battlers;
 pub mod billboard;
+pub mod camera_fx;
 pub mod cards;
 pub mod checks;
 pub mod clearings;
@@ -56,21 +66,33 @@ pub mod crowd;
 mod cut;
 pub mod daytime;
 pub mod door;
+pub mod drips;
+pub mod dust;
+pub mod effects;
+pub mod effects_file;
 pub mod flyover;
 pub mod gl;
+pub mod grass;
 pub mod ground;
+pub mod gusts;
 pub mod hills;
 pub mod island;
 pub mod leaves;
 pub mod model;
 pub mod opening;
+pub mod particles;
 pub mod people;
 pub mod plan;
+pub mod puppet;
+pub mod repaint;
+pub mod roof;
 pub mod scene;
 pub mod scenery;
 pub mod season;
 mod seeded;
 pub mod sprites;
+pub mod swarm;
+pub mod sway;
 pub mod timeline;
 pub mod town;
 pub mod vec3;

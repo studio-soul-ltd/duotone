@@ -4,8 +4,9 @@
 //! cargo run -p mapfmt --bin mapfmt-dump -- zone <id>      a zone's header, matrix, map files, events
 //! cargo run -p mapfmt --bin mapfmt-dump -- map <file id>  a map file's sections + its tiles as text
 //! cargo run -p mapfmt --bin mapfmt-dump -- check          round-trip every file, print counts
-//! cargo run -p mapfmt --bin mapfmt-dump -- fields         every zone header, events file and
-//!                                                         matrix as decoded, one line each (the
+//! cargo run -p mapfmt --bin mapfmt-dump -- fields         every zone header, events file,
+//!                                                         matrix, camera setup and camera limit
+//!                                                         as decoded, one line each (the
 //!                                                         Python codec's test compares them)
 //! cargo run -p mapfmt --bin mapfmt-dump -- heights <file id | FILE.bin>
 //!                                                         the ground's height on every tile
@@ -17,7 +18,7 @@
 //! ```
 //! Reads the ROM `ndsfs::default_rom_path()` finds (or `$DUOTONE_ROM`); prints only to stdout.
 
-use mapfmt::{paths, zone_headers, MapFile, Matrix, ZoneEvents};
+use mapfmt::{camera_areas, camera_limits, camera_setups, paths, zone_headers, MapFile, Matrix, ZoneEvents};
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 
@@ -84,7 +85,14 @@ fn zone(id: usize) -> AnyResult<()> {
         h.encounters(),
         h.events()
     );
-    println!("  parent zone {}  place name {}  flags {:#06x}", h.parent_zone(), h.place_name(), h.flags());
+    println!(
+        "  parent zone {}  place name {}  weather {}  camera setup {}  camera limits {:?}",
+        h.parent_zone(),
+        h.place_name(),
+        h.weather(),
+        h.camera_setup(),
+        h.camera_limits()
+    );
     let fields: Vec<String> = (0..24).map(|i| h.field(i).to_string()).collect();
     println!("  fields [{}]", fields.join(", "));
 
@@ -160,15 +168,15 @@ fn join<T: ToString>(values: impl IntoIterator<Item = T>) -> String {
     values.into_iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" ")
 }
 
-/// Every zone header, events file and matrix as this codec decodes them, one line each, every
-/// field in the struct's order. tests/test_zone_codec.py prints the same from tools/data/zones.py
-/// and compares the two.
+/// Every zone header, camera setup, camera limit, events file and matrix as this codec decodes
+/// them, one line each, every field in the struct's order. tests/test_zone_codec.py prints the same
+/// from tools/data/zones.py and camera.py and compares the two.
 fn fields() -> AnyResult<()> {
     let rom = open_rom()?;
     for (i, h) in zone_headers(&rom.narc(paths::ZONE_HEADERS)?.files[0])?.iter().enumerate() {
         let tail = (15..24).map(|f| h.field(f));
         println!(
-            "zone {i} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            "zone {i} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             h.field(0),
             h.texture_set(),
             h.matrix(),
@@ -181,9 +189,30 @@ fn fields() -> AnyResult<()> {
             h.parent_zone(),
             h.place_name(),
             h.field(13) >> 8,
-            h.flags(),
+            h.weather(),
+            h.actor_projection(),
+            h.camera_setup(),
             join(tail)
         );
+    }
+    for (i, s) in camera_setups(&rom.narc(paths::CAMERA_SETUPS)?.files[0])?.iter().enumerate() {
+        let v = [s.distance, s.pitch as i32, s.yaw as i32, s.unknown_12 as i32, s.unknown_16.into()];
+        let w = [s.buffer_mode.into(), s.fov.into(), s.near, s.far, s.bind as i32];
+        println!("camera {i} {} {} {}", join(v), join(w), join(s.target));
+    }
+    for (i, raw) in rom.narc(paths::CAMERA_LIMITS)?.files.iter().enumerate() {
+        for l in camera_limits(raw)? {
+            println!("limits {i} {} {} {}", l.shape, l.applies_to, join(l.values));
+        }
+    }
+    for (i, raw) in rom.narc(paths::CAMERA_AREAS)?.files.iter().enumerate() {
+        for a in camera_areas(raw)? {
+            let v = [a.x, a.z, a.width, a.across, a.length, a.unknown_10, a.pitch1, a.yaw1];
+            let w = [a.distance1, a.pitch2.into(), a.yaw2.into(), a.distance2, a.forbid_delay as i32];
+            let o = a.target_offset1.iter().chain(&a.target_offset2);
+            let f = [a.fov1.into(), a.fov2.into(), a.unknown_60 as i32];
+            println!("areas {i} {} {} {} {} {}", join(v), join(w), join(o), join(f), join(a.functions));
+        }
     }
     for (i, raw) in rom.narc(paths::EVENTS)?.files.iter().enumerate() {
         let e = ZoneEvents::parse(raw)?;
@@ -367,6 +396,13 @@ fn check() -> AnyResult<()> {
     count("matrices", paths::MATRICES, &|b| Ok(Matrix::parse(b)?.to_bytes()))?;
     count("map files", paths::MAPS, &|b| Ok(MapFile::parse(b)?.to_bytes()))?;
     count("events", paths::EVENTS, &|b| Ok(ZoneEvents::parse(b)?.to_bytes()?))?;
+    count("camera setups", paths::CAMERA_SETUPS, &|b| {
+        Ok(mapfmt::camera_setups_to_bytes(&camera_setups(b)?))
+    })?;
+    count("camera limits", paths::CAMERA_LIMITS, &|b| {
+        Ok(mapfmt::camera_limits_to_bytes(&camera_limits(b)?))
+    })?;
+    count("camera areas", paths::CAMERA_AREAS, &|b| Ok(mapfmt::camera_areas_to_bytes(&camera_areas(b)?)))?;
 
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for b in &rom.narc(paths::MAPS)?.files {

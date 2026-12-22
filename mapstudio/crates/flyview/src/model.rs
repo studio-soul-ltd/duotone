@@ -16,28 +16,36 @@ pub const BLOCK_TILES: usize = 32;
 /// World units per tile in the 3D view (the game's own scale).
 pub const TILE_UNITS: f32 = 16.0;
 
-/// Common behaviour values (tile byte 4).
+/// Common behaviour values (tile byte 4): mapfmt's, named for the view.
 pub mod behaviour {
+    use mapfmt::map as m;
     /// Nothing special.
-    pub const NONE: u8 = 0;
-    /// Tall grass (wild Pokémon).
-    pub const GRASS: u8 = 31;
+    pub const NONE: u8 = m::BEHAVIOUR_NONE;
+    /// Tall grass (wild Pokémon; collision 0x24). 31 with 0x80 is the game's plain ground.
+    pub const GRASS: u8 = m::BEHAVIOUR_GRASS;
+    /// Dark (very tall) grass (collision 0x24).
+    pub const DARK_GRASS: u8 = m::BEHAVIOUR_DARK_GRASS;
+    /// The behaviours that are grass.
+    pub const GRASSES: [u8; 2] = m::GRASS_BEHAVIOURS;
     /// Surfable water.
-    pub const WATER: u8 = 63;
+    pub const WATER: u8 = m::BEHAVIOUR_WATER;
 }
 
-/// Common collision values (tile byte 6; bit 0 set = blocked).
+/// Common collision values (tile byte 6; bit 0 set = blocked): mapfmt's, named for the view.
 pub mod collision {
+    use mapfmt::map as m;
     /// Walkable floor.
-    pub const FLOOR: u8 = 0x80;
+    pub const FLOOR: u8 = m::COLLISION_FLOOR;
     /// Walkable floor (a second kind the game uses as much).
-    pub const FLOOR2: u8 = 0x88;
+    pub const FLOOR2: u8 = m::COLLISION_FLOOR2;
     /// A wall, tree, rock: can't walk here.
-    pub const BLOCKED: u8 = 0x81;
+    pub const BLOCKED: u8 = m::COLLISION_BLOCKED;
     /// A ledge tile (jump down it one way; the direction is in the behaviour, 0x72–0x75).
-    pub const LEDGE: u8 = 0x01;
+    pub const LEDGE: u8 = m::COLLISION_LEDGE;
     /// Water (blocked bit clear, but only Surf gets you on it).
-    pub const WATER: u8 = 0x16;
+    pub const WATER: u8 = m::COLLISION_WATER;
+    /// Tall grass: bit 0x04 = a step rolls an encounter (docs/MAP_STUDIO.md "Dungeons").
+    pub const GRASS: u8 = m::COLLISION_GRASS;
 }
 
 /// One tile of a map block: 8 bytes, kept whole so nothing we don't understand is lost.
@@ -60,7 +68,7 @@ impl Tile {
         Tile { raw }
     }
 
-    /// Byte 4: what the tile does (31 grass, 63 water, ...).
+    /// Byte 4: what the tile does (4 grass, 63 water, ...).
     pub fn behaviour(&self) -> u8 {
         self.raw[4]
     }
@@ -120,7 +128,7 @@ impl TileKind {
             (0x72..=0x75, _) => TileKind::Ledge,
             (behaviour::WATER, _) | (_, collision::WATER) => TileKind::Water,
             (_, c) if c & 1 == 1 => TileKind::Blocked,
-            (behaviour::GRASS, _) => TileKind::Grass,
+            (b, _) if behaviour::GRASSES.contains(&b) => TileKind::Grass,
             _ => TileKind::Floor,
         }
     }
@@ -129,7 +137,7 @@ impl TileKind {
     pub fn tile(self) -> Tile {
         match self {
             TileKind::Floor => Tile::new(behaviour::NONE, collision::FLOOR),
-            TileKind::Grass => Tile::new(behaviour::GRASS, collision::FLOOR),
+            TileKind::Grass => Tile::new(behaviour::GRASS, collision::GRASS),
             TileKind::Water => Tile::new(behaviour::WATER, collision::WATER),
             TileKind::Ledge => Tile::new(0x75, collision::LEDGE), // the common (horizontal) ledge
             TileKind::Blocked => Tile::new(behaviour::NONE, collision::BLOCKED),
@@ -224,6 +232,21 @@ pub struct Material {
     pub polygon_mode: u8,
     /// The DS lights light it (else only its vertex colours count, as on most map models).
     pub lit: bool,
+    /// How it bends in the wind (a flight's: [`crate::sway`]); the default stays still.
+    pub bend: Bend,
+}
+
+/// How a material bends in the wind: its top moves up to `reach` world units downwind and back,
+/// each part by its share. The vertex shader moves it (`duo_sway`, `duo_wind`); the model's
+/// numbers never change.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Bend {
+    /// How far its top moves, world units (0 = still).
+    pub reach: f32,
+    /// Each part's share of the reach: `None` = by the picture's height (its top row moves the
+    /// whole reach, its bottom row stays: an upright picture, a tree's sheet or a grass blade);
+    /// `Some(share)` = the whole material by one share (a flat layer at one height, a canopy).
+    pub share: Option<f32>,
 }
 
 /// A picture, 8 bits per channel, row by row.
@@ -280,6 +303,7 @@ fn convert(m: mapmodel::Model, textures: Vec<mapmodel::Texture>, shift: f32) -> 
             flip: [x.flip_s, x.flip_t],
             polygon_mode: x.polygon_mode,
             lit: x.lights != 0,
+            bend: Bend::default(),
         })
         .collect();
     let meshes = m
@@ -311,6 +335,25 @@ pub const CARD_UV: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.
 
 /// A card's two triangles (corners as [`CARD_UV`]).
 pub const CARD_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
+
+/// Adds one quad to `mesh`: its `corners` in [`CARD_UV`]'s order (bottom-left, bottom-right,
+/// top-right, top-left), each with `normal` and `colour`, the picture's `uvs` on them, and its
+/// two triangles ([`CARD_INDICES`] after the mesh's corners so far). The one place a particle
+/// effect, a battle picture or a Unown writes its camera-facing quad.
+pub fn push_quad(
+    mesh: &mut Mesh,
+    corners: [[f32; 3]; 4],
+    normal: [f32; 3],
+    colour: [f32; 4],
+    uvs: [[f32; 2]; 4],
+) {
+    let base = mesh.positions.len() as u32;
+    mesh.positions.extend_from_slice(&corners);
+    mesh.normals.extend_from_slice(&[normal; 4]);
+    mesh.colors.extend_from_slice(&[colour; 4]);
+    mesh.uvs.extend_from_slice(&uvs);
+    mesh.indices.extend(CARD_INDICES.map(|i| base + i));
+}
 
 /// A shadow's eight triangles over its 3 × 3 grid of corners (row by row).
 pub const SHADOW_INDICES: [u32; 24] =
@@ -425,11 +468,12 @@ mod tests {
 
     #[test]
     fn tile_kinds() {
-        assert_eq!(Tile::new(behaviour::GRASS, collision::FLOOR).kind(), TileKind::Grass);
+        assert_eq!(Tile::new(behaviour::GRASS, collision::GRASS).kind(), TileKind::Grass);
+        assert_eq!(TileKind::of(6, 0x24), TileKind::Grass); // dark grass
+        assert_eq!(TileKind::of(31, 0x80), TileKind::Floor); // the game's plain ground
         assert_eq!(Tile::new(behaviour::NONE, collision::BLOCKED).kind(), TileKind::Blocked);
         assert_eq!(Tile::new(0x73, collision::LEDGE).kind(), TileKind::Ledge);
         assert_eq!(TileKind::of(0, 0x16), TileKind::Water);
-        assert_eq!(TileKind::of(4, 0x24), TileKind::Floor); // a walkable slope
         assert_eq!(TileKind::of(0, 0x88), TileKind::Floor);
         for k in [TileKind::Floor, TileKind::Grass, TileKind::Water, TileKind::Ledge, TileKind::Blocked] {
             assert_eq!(k.tile().kind(), k);

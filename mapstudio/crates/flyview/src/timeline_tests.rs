@@ -145,6 +145,25 @@ fn cards_and_music_by_time() {
 }
 
 #[test]
+fn a_hush_and_a_cry_are_cues_in_time_order() {
+    let mut t = prologue();
+    t.music_out = vec![crate::timeline::MusicOut { t: 6.0, length: 1.5 }];
+    t.cries = vec![crate::timeline::Cry { t: 7.0, species: 483 }];
+    let cues = t.music_between(-1.0, 8.0, None);
+    assert_eq!(
+        cues,
+        vec![
+            Cue::Play { t: 0.0, seq: "SEQ_BGM_SW_C_12".into(), fade_in: 1.0 },
+            Cue::FadeOut { t: 6.0, secs: 1.5 },
+            Cue::Cry { t: 7.0, species: 483 },
+        ]
+    );
+    assert_eq!(t.music_between(6.5, 8.0, None), vec![Cue::Cry { t: 7.0, species: 483 }]);
+    t.cries[0].species = 0;
+    assert!(t.problems().iter().any(|p| p.contains("cry")), "{:?}", t.problems());
+}
+
+#[test]
 fn the_choice_waits_then_plays_the_picks_tail() {
     let t = prologue();
     assert_eq!(t.phase(5.0, None), Phase::Playing);
@@ -504,8 +523,11 @@ fn a_bird_flies_over_people_but_not_after_it_has_gone() {
     assert!(e.contains("the fly at 5 needs a height not below 0 and a speed above 0"), "{e}");
     let e = refused(&|v| v["actors"][3]["perch"] = (-1).into());
     assert!(e.contains("perch must not be below 0"), "{e}");
-    let e = refused(&|v| v["leaves"] = serde_json::json!({"cout": 3}));
+    let e = refused(&|v| v["effects"] = serde_json::json!({"leaves": {"cout": 3}}));
     assert!(e.contains("cout"), "a misspelt leaves field: {e}");
+    // an effect outside `effects` (the shape before 2026-12-16) is refused, not dropped
+    let e = refused(&|v| v["leaves"] = serde_json::json!({}));
+    assert!(e.contains("leaves"), "an effect at the top: {e}");
 }
 
 #[test]

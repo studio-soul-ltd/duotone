@@ -407,15 +407,15 @@ fn a_dungeon_pokemons_hand_set_is_written_into_every_copy_of_its_record() {
     // record's checksum)
     let (engine, data) = loaded();
     let ready = EngineState::Ready(&engine, &data);
-    // Floccesy Woods' shaking grass (zone 220): a Lucario gets the area file's set
+    // Floccesy Woods' shaking grass (zone 220): a Spiritomb gets the area file's set
     let mut game = Game::new(
         vec![tepig(0, 60)],
-        vec![mon(12, 448, 70, 17, 39, &[TACKLE])],
+        vec![mon(12, 442, 50, 17, 39, &[TACKLE])],
         1,
         vec![vec![Act::Item(MASTER_BALL, 0, 0)]],
     );
     game.zone = Some(220);
-    game.phenomenon = true;
+    game.strong_wild = true;
     let mut ds = Ds::new(game, SETUP_WILD, RULE_SINGLE);
     let mut link = link();
     ds.start_battle();
@@ -432,7 +432,7 @@ fn a_dungeon_pokemons_hand_set_is_written_into_every_copy_of_its_record() {
         "the record and its copy: {wrote:?}"
     );
     // both copies now hold the set's moves (the game builds a caught Pokémon from them)
-    let set = duo_engine_host::dungeons::for_zone(220).unwrap().rustling_set("Lucario").unwrap().clone();
+    let set = duo_engine_host::dungeons::for_zone(220).unwrap().rustling_set("Spiritomb").unwrap().clone();
     let names = duo_engine::names::Names::builtin().unwrap();
     let moves: Vec<u16> = set.moves.iter().map(|m| names.moves.id(m).unwrap()).collect();
     for copy in [RECORDS, RECORD_COPIES] {

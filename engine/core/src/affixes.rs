@@ -5,7 +5,8 @@
 //!
 //! Two files, both compiled in (a phone can't read the repository):
 //!
-//! - `src/affixes.json`: the tunable part (ids, names, weights, numbers, rarities, wild odds).
+//! - `src/affixes.json`: the tunable part (ids, names, weights, numbers, rarities). How often a
+//!   wild Pokémon has each rarity is src/party_tier.json's ([`crate::party_tier`]).
 //!   **Ids are stored in each Pokémon's data, so the list is append-only.**
 //! - `engine/core/data/affix_effects.json`: each affix's rule in battler's fxlang, by key.
 //!
@@ -23,6 +24,7 @@ use battler_data::{ConditionData, Id};
 use serde::{Deserialize, Serialize};
 
 use crate::names::Names;
+use crate::party_tier::Odds;
 
 /// src/affixes.json, compiled in.
 const TABLE: &str = include_str!("../../../src/affixes.json");
@@ -85,8 +87,6 @@ pub struct Table {
     pub weights: HashMap<Weight, u32>,
     pub rarities: HashMap<String, Rarity>,
     pub max_per_kind: u8,
-    /// Percent per tier ("plain", "trained", …).
-    pub wild_odds: HashMap<String, f64>,
     pub affixes: Vec<Def>,
 }
 
@@ -151,8 +151,9 @@ fn fill(line: &str, numbers: &serde_json::Map<String, serde_json::Value>) -> Res
     Ok(out)
 }
 
-/// Walks one callback's program: numbers filled in, `"%reveal%"` expanded.
-fn program(
+/// Walks one callback's program: numbers filled in, `"%reveal%"` expanded (also the run effects'
+/// rules: crate::run_effects).
+pub(crate) fn program(
     v: &serde_json::Value,
     numbers: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<serde_json::Value> {
@@ -327,25 +328,6 @@ impl Dice {
     }
 }
 
-/// The tier a wild Pokémon rolls (0 plain … 4 Legendary), from `wild_odds`.
-pub fn roll_tier(dice: &mut Dice) -> u8 {
-    roll_tier_with(&table().wild_odds, dice)
-}
-
-/// The tier from other odds (percent per tier name, the rest plain): a dungeon's own table
-/// (an area file's `wild.rarity`, engine/host/src/dungeons.rs).
-pub fn roll_tier_with(odds: &HashMap<String, f64>, dice: &mut Dice) -> u8 {
-    let mut x = dice.percent();
-    for (name, tier) in [("legendary", 4), ("champion", 3), ("gifted", 2), ("trained", 1)] {
-        let p = odds.get(name).copied().unwrap_or(0.0);
-        if x < p {
-            return tier;
-        }
-        x -= p;
-    }
-    0
-}
-
 /// A set of affixes for a Pokémon of this tier. `own_types` = the game's type numbers of the
 /// Pokémon (one is picked for the Veteran).
 pub fn roll_set(tier: u8, own_types: &[u8], dice: &mut Dice) -> Affixes {
@@ -395,20 +377,12 @@ pub fn roll_set(tier: u8, own_types: &[u8], dice: &mut Dice) -> Affixes {
     Affixes { rarity: tier, ids, veteran_type }
 }
 
-/// A whole wild roll: the tier from the odds, then the set.
-pub fn roll(own_types: &[u8], seed: u64) -> Affixes {
+/// A whole wild roll at these odds: the rarity, then the set. The host chooses a wild
+/// Pokémon's odds in one place (`engine/host/src/dungeons.rs` `wild_odds`); a test or the balance
+/// sim names its row ([`crate::party_tier::odds`]).
+pub fn roll_with(own_types: &[u8], seed: u64, odds: &Odds) -> Affixes {
     let mut dice = Dice::new(seed);
-    let tier = roll_tier(&mut dice);
-    roll_set(tier, own_types, &mut dice)
-}
-
-/// As [`roll`] with a dungeon's odds instead of `wild_odds` (`None` = `wild_odds`).
-pub fn roll_with(own_types: &[u8], seed: u64, odds: Option<&HashMap<String, f64>>) -> Affixes {
-    let mut dice = Dice::new(seed);
-    let tier = match odds {
-        Some(o) => roll_tier_with(o, &mut dice),
-        None => roll_tier(&mut dice),
-    };
+    let tier = odds.roll(&mut dice);
     roll_set(tier, own_types, &mut dice)
 }
 

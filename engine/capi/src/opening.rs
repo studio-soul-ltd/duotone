@@ -413,7 +413,7 @@ pub struct StateActor<'a> {
     pub rect: [f32; 4],
 }
 
-/// A music cue, told apart by `cue`.
+/// A sound cue (the music, a cry), told apart by `cue`.
 ///
 /// Rust note: `#[serde(tag = "cue")]` writes the variant's name into a `"cue"` field beside the
 /// variant's own fields (`{"cue":"play","t":0,"seq":…}`).
@@ -436,6 +436,13 @@ pub enum StateCue<'a> {
         /// How long.
         secs: f32,
     },
+    /// A Pokémon's cry at `t` (the app plays the ROM's own).
+    Cry {
+        /// When.
+        t: f32,
+        /// The species.
+        species: u16,
+    },
 }
 
 impl StateCard {
@@ -450,6 +457,7 @@ impl<'a> StateCue<'a> {
         match cue {
             Cue::Play { t, seq, fade_in } => StateCue::Play { t: *t, seq, fade_in: *fade_in },
             Cue::FadeOut { t, secs } => StateCue::FadeOut { t: *t, secs: *secs },
+            Cue::Cry { t, species } => StateCue::Cry { t: *t, species: *species },
         }
     }
 }

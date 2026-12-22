@@ -7,7 +7,9 @@
 //! Needs `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
+use duo_engine::affixes;
 use duo_engine::party::Status;
+use duo_engine::party_tier::{self, Row, Tier};
 use duo_engine_host::host::*;
 use duo_engine_host::scq::{self, Command, id::*};
 
@@ -802,7 +804,7 @@ fn a_master_ball_catches_the_wild_pokemon() {
         Some((END_COPY_CLIENTS | END_CAUGHT | END_REWARDS, 0)),
         "caught: the foe's party place 0"
     );
-    assert_eq!(our_choices(&h)[0], "item masterball");
+    assert_eq!(our_choices(&h)[0], "item masterball,1", "the lone foe: position 1");
     assert_eq!(game.taken, vec![(MASTER_BALL, 1)]);
     // the throw: position 1, three shakes (one for a critical catch), caught, the ball
     assert_eq!(game.throws.len(), 1);
@@ -851,19 +853,182 @@ fn poke_balls_that_fail_then_maybe_catch() {
     assert_eq!(all[k + 2], (SET_CONTINUATION_FLAG, vec![0, 0]));
 }
 
-#[test]
-fn no_ball_at_two_wild_pokemon() {
-    // the engine's rule (and Gen 5's): a ball needs a lone foe; refused, the turn is a move and
-    // nothing comes out of the bag
-    let engine = Engine::load_default().unwrap();
-    let data = HostData::new(&engine).unwrap();
-    let mut h = host(&engine, &data, SETUP_WILD, RULE_DOUBLE);
-    let foes = vec![mon(12, 504, 45, 3, 50, &[TACKLE]), mon(13, 504, 45, 3, 50, &[TACKLE])];
-    let plan = vec![vec![Act::Item(POKE_BALL, 0, 0), Act::Fight(0, 1)]];
+// --- Balls in wild doubles (docs/BATTLE_ENGINE.md "Plan: balls in wild doubles") ---------------
+
+/// A wild double: Tepig and Cottonee against two weak Purrloin (IDs 12 and 13, foe positions 1
+/// and 3), our plan per turn; the host after the battle and the game's view.
+fn double_catch(plan: Vec<Vec<Act>>, cap: u32) -> (Host<'static>, Game, u32, Vec<EndMon>) {
+    double_catch_with((PURRLOIN, 41, LIMBER), plan, cap)
+}
+
+/// The foes of [`double_catch_with`]: (species, base HP, ability).
+const PURRLOIN: u16 = 509;
+const LIMBER: u16 = 7; // (paralysis can't touch it)
+const PATRAT: u16 = 504;
+const RUN_AWAY: u16 = 50;
+
+/// [`double_catch`] against two of another foe: (species, base HP, ability).
+fn double_catch_with(
+    foe: (u16, u32, u16),
+    plan: Vec<Vec<Act>>,
+    cap: u32,
+) -> (Host<'static>, Game, u32, Vec<EndMon>) {
+    // (Rust note: `Box::leak` keeps the engine for the whole test run, so the host can borrow
+    // it from a helper; fine in a test)
+    let engine: &'static Engine = Box::leak(Box::new(Engine::load_default().unwrap()));
+    let data: &'static HostData = Box::leak(Box::new(HostData::new(engine).unwrap()));
+    let mut h = host(engine, data, SETUP_WILD, RULE_DOUBLE);
+    let (species, base_hp, ability) = foe;
+    let foes = vec![
+        mon(12, species, base_hp, 3, ability, &[TACKLE]),
+        mon(13, species, base_hp, 3, ability, &[TACKLE]),
+    ];
     let mut game = Game::new(vec![tepig(0, 30), cottonee(1, 30)], foes, 2, plan);
-    game.run(&mut h);
-    assert!(!our_choices(&h)[0].contains("item"), "{:?}", our_choices(&h));
-    assert!(game.taken.is_empty());
+    game.level_cap = cap;
+    let (result, mons) = game.run(&mut h);
+    (h, game, result, mons)
+}
+
+/// The commands that followed the first caught throw (46 … caught 1).
+fn after_the_catch(h: &Host<'_>) -> Vec<Command> {
+    let all = shown(h);
+    let k = all.iter().position(|c| c.0 == BALL_THROW && c.1[2] == 1).expect("a caught throw");
+    all[k + 1..].to_vec()
+}
+
+#[test]
+fn a_ball_at_either_foe_of_two_and_the_battle_goes_on() {
+    // the ball at the second foe (battle position 3); our other Pokémon fights the first
+    let (mut h, game, result, mons) =
+        double_catch(vec![vec![Act::Item(MASTER_BALL, 3, 0), Act::Fight(0, 1)]], 100);
+    let log = h.take_log().join("\n");
+    assert!(
+        our_choices(&h)[0].starts_with("item masterball,2;"),
+        "the second foe: the engine's position 2\n{log}"
+    );
+    assert_eq!(result, RESULT_CAUGHT, "{log}");
+    assert_eq!(game.throws.len(), 1);
+    assert_eq!((game.throws[0][0], game.throws[0][2]), (3, 1), "thrown at position 3, caught");
+    // the battle went on: the caught one's place emptied on the clients (as after a faint), no
+    // "fainted" message, no EXP twice; the other foe beaten later
+    let rest = after_the_catch(&h);
+    assert_eq!(rest[0].0, SUBTRACT_HP, "{rest:?}");
+    assert_eq!(rest[0].1[0], 13);
+    assert_eq!(rest[1], (FAINT, vec![13]));
+    assert!(
+        !rest.iter().any(|c| c.0 == SET_MESSAGE && c.1 == [duo_engine_host::translate::SET_FAINTED, 13]),
+        "the caught one never faints"
+    );
+    assert!(rest.iter().any(|c| c.0 == FAINT && c.1 == [12]), "the other foe fainted later\n{log}");
+    // the end: caught, the place of the second foe (1), its HP the engine's
+    assert_eq!(game.end, Some((END_COPY_CLIENTS | END_CAUGHT | END_REWARDS, 1)), "{log}");
+    let caught = mons.iter().find(|m| m.id == 13).expect("the caught one's values");
+    assert_eq!((caught.flags, caught.hp), (END_MON_HP, game.mons[1][1].max_hp));
+    assert_eq!(game.taken, vec![(MASTER_BALL, 1)]);
+    // the last foe fainted, not caught: its win has the win music
+    assert!(shown(&h).iter().any(|c| c.0 == PLAY_WIN_BGM), "{log}");
+}
+
+#[test]
+fn a_foe_caught_while_paralysed_keeps_its_paralysis() {
+    // review L5: the caught one leaves as after a faint, and FAINT clears the game's status for
+    // it; the game stores the catch from that, so the status is set again after the FAINT
+    let plan = vec![
+        // Growl; Stun Spore at the second foe (three tries: it may miss)
+        vec![Act::Fight(1, 1), Act::Fight(2, 3)],
+        vec![Act::Fight(1, 1), Act::Fight(2, 3)],
+        vec![Act::Fight(1, 1), Act::Fight(2, 3)],
+        vec![Act::Item(MASTER_BALL, 3, 0), Act::Fight(1, 1)],
+    ];
+    let (mut h, _game, result, _) = double_catch_with((PATRAT, 45, RUN_AWAY), plan, 100);
+    let log = h.take_log().join("\n");
+    assert!(log.contains("status|mon:Patrat 2,foe,2|status:Paralysis"), "Stun Spore paralysed it\n{log}");
+    assert_eq!(result, RESULT_CAUGHT, "{log}");
+    let rest = after_the_catch(&h);
+    let faint = rest.iter().position(|c| *c == (FAINT, vec![13])).expect("it left as after a faint");
+    assert_eq!(rest[faint + 1], (SET_MOVE_CONDITION, vec![13, 1, 1]), "paralysis set again\n{rest:?}");
+}
+
+#[test]
+fn a_paralysed_foe_that_faints_has_its_status_set_again_by_nothing() {
+    // re-review H1: only a caught one gets its status back after FAINT; a fainted one keeps
+    // none (else the game would keep it: a Revive would bring it back still paralysed)
+    let plan = vec![
+        vec![Act::Fight(1, 1), Act::Fight(2, 3)],
+        vec![Act::Fight(1, 1), Act::Fight(2, 3)],
+        vec![Act::Fight(1, 1), Act::Fight(2, 3)],
+        vec![Act::Fight(0, 3), Act::Fight(0, 1)], // Tackle at the paralysed one; Razor Leaf
+        vec![Act::Fight(0, 1), Act::Fight(0, 1)],
+    ];
+    let (mut h, _game, _result, _) = double_catch_with((PATRAT, 45, RUN_AWAY), plan, 100);
+    let log = h.take_log().join("\n");
+    assert!(log.contains("status|mon:Patrat 2,foe,2|status:Paralysis"), "Stun Spore paralysed it\n{log}");
+    assert!(log.contains("faint|mon:Patrat 2,foe,2"), "it fainted\n{log}");
+    let all = shown(&h);
+    let faint = all.iter().position(|c| *c == (FAINT, vec![13])).expect("its FAINT");
+    assert!(
+        !all[faint..].iter().any(|c| c.0 == SET_MOVE_CONDITION && c.1.first() == Some(&13)),
+        "no status for the fainted one\n{:?}",
+        &all[faint..]
+    );
+}
+
+#[test]
+fn both_throw_at_one_foe_and_the_second_ball_goes_to_the_other() {
+    // Playwright 2026-12-19: the first ball catches it, the second switches to the other foe
+    let (mut h, game, result, mons) =
+        double_catch(vec![vec![Act::Item(MASTER_BALL, 1, 0), Act::Item(MASTER_BALL, 1, 0)]], 100);
+    let log = h.take_log().join("\n");
+    assert_eq!(our_choices(&h)[0], "item masterball,1;item masterball,1", "{log}");
+    assert_eq!(result, RESULT_CAUGHT, "{log}");
+    let at: Vec<(u32, u32)> = game.throws.iter().map(|t| (t[0], t[2])).collect();
+    assert_eq!(at, [(1, 1), (3, 1)], "the second ball went to position 3\n{log}");
+    // both caught in one turn: the end names both (place 0 first, place 1 as bit 8 + 1)
+    assert_eq!(
+        game.end,
+        Some((END_COPY_CLIENTS | END_CAUGHT | END_CAUGHT_MORE | END_REWARDS, 1 << 9)),
+        "{log}"
+    );
+    for id in [12, 13] {
+        let m = mons.iter().find(|m| m.id == id).expect("each caught one's values");
+        assert_eq!(m.flags, END_MON_HP);
+    }
+    assert_eq!(game.taken, vec![(MASTER_BALL, 2)], "two balls out of the bag");
+    assert!(!shown(&h).iter().any(|c| c.0 == PLAY_WIN_BGM), "a catch ended it: the game's fanfare");
+}
+
+#[test]
+fn no_foe_left_for_the_second_ball_keeps_it_in_the_bag() {
+    // the first foe fainted in turn 1 (Tepig's Tackle; Cottonee's Stun Spore at the other); turn
+    // 2 both throw at the last one:
+    // the first ball catches it and the battle is over, the second is never thrown
+    let plan = vec![
+        vec![Act::Fight(0, 1), Act::Fight(2, 3)],
+        vec![Act::Item(MASTER_BALL, 3, 0), Act::Item(MASTER_BALL, 3, 0)],
+    ];
+    let (mut h, game, result, _) = double_catch(plan, 100);
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_CAUGHT, "{log}");
+    assert_eq!(game.throws.len(), 1, "{log}");
+    assert_eq!(game.taken, vec![(MASTER_BALL, 1)], "the second ball stays in the bag\n{log}");
+    assert_eq!(game.end.map(|e| e.1), Some(1), "the second foe's place only");
+}
+
+#[test]
+fn a_catch_gives_the_exp_of_beating_it_with_the_level_cap_and_the_bank() {
+    // Playwright 2026-12-20 (Gen 6+): EXP for the caught one, as for a faint; at the level cap
+    // it is banked
+    let (mut h, game, result, _) =
+        double_catch(vec![vec![Act::Item(MASTER_BALL, 1, 0), Act::Item(MASTER_BALL, 3, 0)]], 100);
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_CAUGHT, "{log}");
+    assert!(!game.exp_shown.is_empty(), "EXP shown for the catches\n{log}");
+    let (mut h, game, result, _) =
+        double_catch(vec![vec![Act::Item(MASTER_BALL, 1, 0), Act::Item(MASTER_BALL, 3, 0)]], 30);
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_CAUGHT, "{log}");
+    assert!(game.exp_shown.is_empty(), "at the cap nothing is shown: {:?}", game.exp_shown);
+    assert!(game.rewards.iter().any(|r| r.banked > 0), "banked: {:?}\n{log}", game.rewards);
 }
 
 #[test]
@@ -1684,9 +1849,20 @@ fn loot_line() -> u32 {
 
 /// A wild double against two weak Patrat, at `zone`: (the game, the drop messages shown).
 fn dungeon_battle(zone: Option<u16>) -> (Game, Vec<Command>, Vec<String>) {
+    let (game, drops, log, _) = dungeon_battle_in(zone, None);
+    (game, drops, log)
+}
+
+/// A dungeon battle's outcome: the game, the drops asked of the relay, the drop messages shown,
+/// and the drops held for the run (item, count).
+type DungeonBattle = (Game, Vec<Command>, Vec<String>, Vec<(u16, u32)>);
+
+/// [`dungeon_battle`] with a run on (`run`: its dungeon): also the drops held for the run.
+fn dungeon_battle_in(zone: Option<u16>, run: Option<u16>) -> DungeonBattle {
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     let mut h = host(&engine, &data, SETUP_WILD, RULE_DOUBLE);
+    h.set_run(run.map(|dungeon| duo_engine_host::runs::RunOn { dungeon, roll: Default::default() }));
     let foes = vec![patrat(12, 3), patrat(13, 3)];
     let plan = vec![vec![Act::Fight(2, 1), Act::Fight(0, 3)]; 6];
     let mut game = Game::new(vec![tepig(0, 60), cottonee(1, 60)], foes, 2, plan);
@@ -1696,7 +1872,8 @@ fn dungeon_battle(zone: Option<u16>) -> (Game, Vec<Command>, Vec<String>) {
     assert_eq!(result, RESULT_WON, "{}", log.join("\n"));
     let drops =
         shown(&h).into_iter().filter(|c| c.0 == SET_MESSAGE && c.1.first() == Some(&loot_line())).collect();
-    (game, drops, log)
+    let held = h.take_run_finds();
+    (game, drops, log, held)
 }
 
 #[test]
@@ -1727,6 +1904,26 @@ fn a_dungeons_wild_pokemon_drop_loot_into_the_bag() {
 }
 
 #[test]
+fn a_runs_drops_are_held_for_the_run_not_put_in_the_bag() {
+    // Duotone's docs/DUNGEON_REVAMP.md seam 3, "Built: run-loot": the same battle with Floccesy
+    // Woods' run on (dungeon 1, before its roll: an empty roll) says the same drops, but none
+    // goes to the Bag: the host holds them for the glue to carry to the game's run loot
+    let (_, plain, _) = dungeon_battle(Some(220));
+    let (game, drops, log, held) = dungeon_battle_in(Some(220), Some(1));
+    assert_eq!(drops, plain, "the same drops, said the same way");
+    assert!(game.given.is_empty(), "nothing into the Bag: {:?}", game.given);
+    let mut said: Vec<u16> = drops.iter().map(|c| c.1[2] as u16).collect();
+    let mut kept: Vec<u16> = held.iter().flat_map(|&(i, n)| std::iter::repeat_n(i, n as usize)).collect();
+    said.sort_unstable();
+    kept.sort_unstable();
+    assert_eq!(said, kept, "{}", log.join("\n"));
+    assert!(log.iter().any(|l| l.contains("held for the run")), "{}", log.join("\n"));
+    // another dungeon's run (the Rift Grotto's) doesn't hold the woods' drops
+    let (game, _, _, held) = dungeon_battle_in(Some(220), Some(2));
+    assert!(held.is_empty() && !game.given.is_empty(), "not the run's battle: to the Bag");
+}
+
+#[test]
 fn no_loot_outside_a_dungeon_or_from_an_older_relay() {
     for zone in [Some(128), None] {
         let (game, drops, _) = dungeon_battle(zone);
@@ -1734,28 +1931,108 @@ fn no_loot_outside_a_dungeon_or_from_an_older_relay() {
     }
 }
 
+/// A wild Patrat (ID 12) met at `zone` (strong or not) with the relay's party tier and the
+/// battle seed `seed`, run from: (the rarity the host rolled for it, the host's log).
+fn wild_roll(
+    engine: &Engine,
+    data: &HostData,
+    zone: Option<u16>,
+    strong: bool,
+    tier: Option<Tier>,
+    seed: u64,
+) -> (u8, Vec<String>) {
+    let mut setup = HostSetup::new(SETUP_WILD, RULE_SINGLE, CLIENTS_TWO);
+    setup.seed = Some(seed);
+    let mut h = Host::new(engine, data, setup).unwrap();
+    h.set_take_items(true);
+    let patrat = mon(12, 504, 45, 3, 50, &[TACKLE]);
+    let mut game = Game::new(vec![tepig(0, 30)], vec![patrat], 1, vec![vec![Act::Run]; 5]);
+    game.zone = zone;
+    game.strong_wild = strong;
+    game.party_tier = tier;
+    let (result, _) = game.run(&mut h);
+    let log = h.take_log();
+    assert_eq!(result, RESULT_RAN, "{}", log.join("\n"));
+    let rarity = log
+        .iter()
+        .find_map(|l| l.strip_prefix("affixes: foe 504 rarity "))
+        .map_or(0, |r| r[..1].parse().unwrap());
+    (rarity, log)
+}
+
+#[test]
+fn the_party_tier_picks_the_wild_odds_row() {
+    // docs/PARTY_TIER.md: the relay's partyTier (v6) chooses the row of src/party_tier.json for
+    // where the battle is (Route 19, zone 128; Floccesy Woods, 220) and strong or not
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let pid = 0x0102_0304u64 + 12;
+    for (zone, strong, row, words) in [
+        (Some(128), false, Row::Route, "route odds"),
+        (Some(220), false, Row::Dungeon, "dungeon odds"),
+        (Some(220), true, Row::Strong, "strong odds"),
+    ] {
+        for tier in Tier::ALL {
+            let odds = party_tier::odds(row, tier);
+            for seed in 1..=4u64 {
+                let (rarity, log) = wild_roll(&engine, &data, zone, strong, Some(tier), seed);
+                let line = format!("party tier: {} ({words} {})", tier.word(), odds.shown());
+                assert!(log.contains(&line), "{line}\n{}", log.join("\n"));
+                // the roll is the row's (Normal = the game's type 0: Patrat's one type)
+                let want =
+                    affixes::roll_with(&[0], seed ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15), odds).rarity;
+                assert_eq!(rarity, want, "zone {zone:?} strong {strong} {} seed {seed}", tier.key());
+            }
+        }
+    }
+    // and the tier changes what comes: a battle seed whose Patrat is plain with no tier and
+    // not plain at Legendary (route odds 85 % plain against 25 %)
+    let roll = |seed: u64, tier| {
+        let odds = party_tier::odds(Row::Route, tier);
+        affixes::roll_with(&[0], seed ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15), odds).rarity
+    };
+    let seed = (1..).find(|&s| roll(s, Tier::None) == 0 && roll(s, Tier::Legendary) != 0).unwrap();
+    let none = wild_roll(&engine, &data, Some(128), false, Some(Tier::None), seed).0;
+    let legendary = wild_roll(&engine, &data, Some(128), false, Some(Tier::Legendary), seed).0;
+    assert_eq!((none, legendary), (0, roll(seed, Tier::Legendary)), "seed {seed}");
+}
+
+#[test]
+fn an_older_relay_rolls_with_no_party_tier() {
+    // a version 5 relay publishes no partyTier: the "none" row, and the log says it wasn't known
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let none = party_tier::odds(Row::Route, Tier::None);
+    for seed in 1..=4u64 {
+        let (rarity, log) = wild_roll(&engine, &data, Some(128), false, None, seed);
+        let line = format!("party tier: none (not known: an older relay) (route odds {})", none.shown());
+        assert!(log.contains(&line), "{}", log.join("\n"));
+        assert_eq!(rarity, wild_roll(&engine, &data, Some(128), false, Some(Tier::None), seed).0);
+    }
+}
+
 #[test]
 fn a_dungeon_patch_pokemon_battles_with_its_hand_set_and_keeps_it_when_caught() {
-    // Floccesy Woods' shaking grass (zone 220, levelCap bit 14): a Lucario that the game made
+    // Floccesy Woods' shaking grass (zone 220, levelCap bit 14): a Spiritomb that the game made
     // with Tackle gets the area file's set (wild.rustling_sets), and a catch keeps it
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     let names = duo_engine::names::Names::builtin().unwrap();
     let set = duo_engine_host::dungeons::for_zone(220)
         .unwrap()
-        .rustling_set("Lucario")
-        .expect("Lucario's set")
+        .rustling_set("Spiritomb")
+        .expect("Spiritomb's set")
         .clone();
-    let lucario = || mon(12, 448, 70, 17, 39, &[TACKLE]);
+    let spiritomb = || mon(12, 442, 50, 17, 39, &[TACKLE]);
     let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
     let mut game =
-        Game::new(vec![tepig(0, 60)], vec![lucario()], 1, vec![vec![Act::Item(MASTER_BALL, 0, 0)]]);
+        Game::new(vec![tepig(0, 60)], vec![spiritomb()], 1, vec![vec![Act::Item(MASTER_BALL, 0, 0)]]);
     game.zone = Some(220);
-    game.phenomenon = true;
+    game.strong_wild = true;
     let (result, mons) = game.run(&mut h);
     let log = h.take_log().join("\n");
     assert_eq!(result, RESULT_CAUGHT, "{log}");
-    assert!(log.contains("dungeon set: Lucario"), "{log}");
+    assert!(log.contains("dungeon set: Spiritomb"), "{log}");
     // the write for the emulator: the set's moves with full PP, item, ability, nature, EVs
     let writes = h.take_set_writes();
     assert_eq!(writes.len(), 1, "{writes:?}");
@@ -1777,14 +2054,55 @@ fn a_dungeon_patch_pokemon_battles_with_its_hand_set_and_keeps_it_when_caught() 
     assert!(h.take_set_writes().is_empty(), "each set is written once");
 
     // an ordinary step's battle there (no bit 14) and the same Pokémon on a route: no set
-    for (zone, phenomenon) in [(Some(220), false), (Some(128), true)] {
+    for (zone, strong_wild) in [(Some(220), false), (Some(128), true)] {
         let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
         let mut game =
-            Game::new(vec![tepig(0, 60)], vec![lucario()], 1, vec![vec![Act::Item(MASTER_BALL, 0, 0)]]);
+            Game::new(vec![tepig(0, 60)], vec![spiritomb()], 1, vec![vec![Act::Item(MASTER_BALL, 0, 0)]]);
         game.zone = zone;
-        game.phenomenon = phenomenon;
+        game.strong_wild = strong_wild;
         let (_, mons) = game.run(&mut h);
-        assert!(h.take_set_writes().is_empty(), "zone {zone:?} bit 14 {phenomenon}");
+        assert!(h.take_set_writes().is_empty(), "zone {zone:?} bit 14 {strong_wild}");
         assert_eq!(mons.iter().find(|m| m.id == 12).map(|m| m.flags), Some(END_MON_HP));
     }
+}
+
+// --- a dungeon run's No Medicine (X2: docs/DUNGEON_REVAMP.md "Built: run-effects") -------------
+
+/// A wild single in the Rift Grotto (zone 221, dungeon 2) during a run with No Medicine.
+fn no_medicine_battle(item: u16) -> (Host<'static>, Game) {
+    // (the engine and the host's data live for the whole test run: leaked once, as a test may)
+    let engine: &'static Engine = Box::leak(Box::new(Engine::load_default().unwrap()));
+    let data: &'static HostData = Box::leak(Box::new(HostData::new(engine).unwrap()));
+    let mut h = host(engine, data, SETUP_WILD, RULE_SINGLE);
+    let roll = duo_engine::run_effects::Roll {
+        slots: vec![duo_engine::run_effects::table().by_key("no_medicine").unwrap().0],
+    };
+    h.set_run(Some(duo_engine_host::runs::RunOn { dungeon: 2, roll }));
+    let mut lead = tepig(0, 12);
+    lead.hp = 10;
+    let mut game = Game::new(
+        vec![lead],
+        vec![mon(12, 504, 45, 20, 50, &[TACKLE])],
+        1,
+        vec![vec![Act::Item(item, 0, 0)]],
+    );
+    game.zone = Some(221);
+    game.run(&mut h);
+    (h, game)
+}
+
+#[test]
+fn no_medicine_refuses_a_potion_and_lets_a_poke_ball_through() {
+    let (mut h, game) = no_medicine_battle(POTION);
+    let log = h.take_log().join("\n");
+    assert!(log.contains("run: dungeon 2, its effects: No Medicine"), "{log}");
+    assert!(log.contains("run: No Medicine refused the Potion"), "{log}");
+    assert_eq!(our_choices(&h)[0], "move 0", "the Pokémon uses its first move instead");
+    assert!(game.taken.is_empty(), "the Potion stays in the Bag");
+
+    let (mut h, game) = no_medicine_battle(MASTER_BALL);
+    let log = h.take_log().join("\n");
+    assert!(!log.contains("refused"), "{log}");
+    assert_eq!(our_choices(&h)[0], "item masterball,1");
+    assert_eq!(game.taken, vec![(MASTER_BALL, 1)]);
 }

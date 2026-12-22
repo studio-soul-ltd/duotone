@@ -162,6 +162,7 @@ impl CardLayer {
         #[rustfmt::skip]
         let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         set.m4("duo_model", &identity);
+        set.m3("duo_normal", &super::renderer::IDENTITY3);
         set.f4("duo_color", params.color);
         set.f1("duo_strength", params.strength);
         set.i1("duo_effect", params.effect);
@@ -170,7 +171,8 @@ impl CardLayer {
         set.i1("duo_textured", 1);
         set.i1("duo_poly_mode", 0);
         set.i1("duo_lit", 0);
-        // SAFETY: rule 2 (our vertex array).
+        set.f2("duo_sway", 0.0, -1.0); // cards stand still (the last model's bend stays set)
+                                       // SAFETY: rule 2 (our vertex array).
         unsafe {
             gl.bind_vertex_array(Some(vao));
             gl.disable(glow::CULL_FACE);

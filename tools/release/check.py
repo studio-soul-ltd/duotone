@@ -20,7 +20,11 @@
                                                            started with only Windows on the PATH, IRON_CONTROL=1
                                                            opens nothing, modules only from the folder / Windows,
                                                            then a first start (first_start_test.py --app)
-    python tools/release/check.py rom ROM                  a release ROM: the dev rooms left out
+    python tools/release/check.py rom ROM                  a release ROM: the dev rooms left out, the build switches
+                                                           it should have, none on for players unless
+                                                           named in DUOTONE_SHIP (unshipped_switches)
+    python tools/release/check.py switches                 only that last check, on this build's switches
+                                                           (release.sh runs it before anything is built)
     python tools/release/check.py patch PATCH             a Duotone.bps: made with the text recipe and, when
                                                            the base ROM is here, none of the game's own text
                                                            lines in it (official_text.py; every bundle check
@@ -33,6 +37,7 @@ its files are made on the player's device from their own Black 2) and none of ou
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -41,6 +46,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: imports are `tools.…`
@@ -60,11 +66,13 @@ BUNDLE_ALLOWED = [
     r"THIRD_PARTY_NOTICES\.txt",
     r"credits\.json",
     r"LICENSES/[\w./+-]+",
+    r"report_url\.txt",  # the crash report service's address (DUOTONE_REPORT_URL; docs/CRASH_REPORTS.md)
 ]
 DEV_ART = [r"assets/portraits/[\w.-]+\.png", r"assets/pokemon/[\w.-]+\.png"]
-# never, anywhere in a package: made from a ROM (or a ROM)
+# never, anywhere in a package: made from a ROM (or a ROM), or a player's save and its store files
+# (tools/save_files.py)
 ROM_MADE = re.compile(
-    r"(\.nds$|\.sav$|battle_data\.tsv|(^|/)(icons|item_icons|type_icons|kyurem)/|\.bin$|\.gltf$|cry\.wav)",
+    r"(\.nds$|\.sav$|\.pocket(\.|$)|battle_data\.tsv|(^|/)(icons|item_icons|type_icons|kyurem)/|\.bin$|\.gltf$|cry\.wav)",
     re.IGNORECASE,
 )
 
@@ -93,6 +101,8 @@ DEV_STRINGS = [
     b"IRON_AFFIX_TEST",
     # (Kanban ue3bgut7, 2026-12-07) the engine's fixed-seed test switch
     b"IRON_ENGINE_TEST_SEED",
+    # (Kanban cjvu204r, 2026-12-18) a dungeon run's forced roll (RunLink.cpp)
+    b"IRON_RUN_TEST_ROLL",
     b"Battles on the engine",
 ]
 
@@ -134,6 +144,7 @@ def notices_problems(text: str, platform: str, libs: list[str], crates: bool = T
     every library file in the package (libs: names relative to its library folder, plugins as
     "<kind>/<file>"), and list exactly the Rust crates linked into its program (cargo metadata of
     the engine for the platform's target; skipped with a note where there's no cargo)."""
+    from tools import rust_cargo
     from tools.release import notices
 
     problems = []
@@ -155,7 +166,7 @@ def notices_problems(text: str, platform: str, libs: list[str], crates: bool = T
         elif c["id"] not in ids:
             problems.append(f"notices: {lib} ({c['id']}) not in the notices")
     if crates:
-        if notices.cargo() is None:
+        if rust_cargo.find() is None:
             print("notices: no cargo here: the Rust crates weren't cross-checked")
         else:
             linked, _tools = notices.crates_from_metadata(notices.cargo_metadata(platform))
@@ -791,6 +802,114 @@ def win_module_problems(pid: int, app: Path) -> list[str]:
     return problems
 
 
+# The camera turns' sign in IronField.dll (src/code/camera/turns.cpp kIronCameraSign: that part has
+# no mailbox, so it carries these 8 bytes only to be found here; tests check both spell it alike)
+CAMERA_SIGN = b"IRONCAMR"
+
+
+@dataclass(frozen=True)
+class SwitchSign:
+    """What a build switch puts in a ROM when it is on: `magic` in our module `dll` (a mailbox's
+    magic, or a part's own sign) and, for a switch with a text layer, its new line `text` =
+    (system text file, line)."""
+
+    dll: str
+    magic: bytes
+    text: tuple[int, int] | None = None
+
+
+def switch_signs() -> dict[str, SwitchSign]:
+    """What each build switch puts in a ROM (src/build_switches.json, docs/BUILD.md "Build
+    switches"): the check that a release ROM is built with the switches the release expects. Every
+    switch needs an entry here (switch_problems refuses one it doesn't know)."""
+    from tools.mailboxes import ironpock  # the store's mailbox (src/code/pocket, inside IronSave.dll)
+    from tools.mailboxes import ironruns  # the runs' mailbox (src/code/dungeon, inside IronSave.dll)
+
+    return {
+        # "sent to the Pocket Dimension"
+        "pocket_store": SwitchSign(
+            "patches/IronSave.dll", ironpock.MAGIC, (441, layer_line("pocket_store", 441))
+        ),
+        # "Something stops you from leaving!"
+        "dungeon_runs": SwitchSign(
+            "patches/IronSave.dll", ironruns.MAGIC, (178, layer_line("dungeon_runs", 178))
+        ),
+        # the camera turning in our zones: no text layer
+        "camera_turns": SwitchSign("patches/IronField.dll", CAMERA_SIGN),
+    }
+
+
+def layer_line(switch: str, fid: int) -> int:
+    """The new line a switched text layer adds to system text `fid` (src/text/switched/<switch>/
+    system.json: one line in that file), read from the layer so its number lives there only."""
+    layer = json.loads(
+        (ROOT / "src" / "text" / "switched" / switch / "system.json").read_text(encoding="utf-8")
+    )
+    lines = [int(k) for k in layer[str(fid)] if not k.startswith("_")]
+    if len(lines) != 1:
+        raise ValueError(
+            f"src/text/switched/{switch}/system.json: system text {fid} needs one line ({lines})"
+        )
+    return lines[0]
+
+
+def switch_problems(
+    dlls: dict[str, bytes], system_text_lines: dict[int, int], switches: dict[str, bool]
+) -> list[str]:
+    """A ROM against the build switches it should have been built with. `dlls` = our modules
+    (ROM path -> bytes; a module the ROM lacks is left out), `system_text_lines` = line counts of
+    the system text files checked (the signs' `text` files)."""
+    problems = []
+    signs = switch_signs()
+    for name in sorted(set(switches) - set(signs)):
+        problems.append(f"build switch {name}: this check doesn't know it (add it to tools/release/check.py)")
+    for name, sign in sorted(signs.items()):
+        want = switches.get(name, False)
+        module = sign.dll.rsplit("/", 1)[-1]
+        shows = [(f"its game code ({module}'s {sign.magic.decode()})", sign.magic in dlls.get(sign.dll, b""))]
+        if sign.text is not None:
+            fid, line = sign.text
+            shows.append((f"system text {fid}:{line}", system_text_lines.get(fid, 0) > line))
+        for what, has in shows:
+            if has != want:
+                problems.append(
+                    f"build switch {name} is {'on' if want else 'off'} for this build, but the ROM "
+                    f"{'lacks' if want else 'has'} {what}"
+                )
+    return problems
+
+
+SHIP_ENV = "DUOTONE_SHIP"
+
+
+def unshipped_switches(switches: dict[str, bool], ship: str) -> list[str]:
+    """Build switches on for players that the release doesn't ship on purpose. `ship` =
+    DUOTONE_SHIP's value: the switches this update ships, by name (spaces or commas between).
+    A switch is on for players only in the update that ships it (docs/RELEASE.md "Build
+    switches"): naming it is the release's own say-so, so a `release: true` left in
+    src/build_switches.json by mistake (or merged early) stops the release instead."""
+    named = {w for w in re.split(r"[\s,]+", ship) if w}
+    problems = [
+        f"build switch {name} is on for players, but {SHIP_ENV} doesn't name it (the update that ships it: "
+        f'{SHIP_ENV}="{name}" make release; otherwise its release value in src/build_switches.json is false)'
+        for name, on in sorted(switches.items())
+        if on and name not in named
+    ]
+    problems += [
+        f"{SHIP_ENV} names {name}, but that build switch is off for this build (or not a switch)"
+        for name in sorted(named - {k for k, v in switches.items() if v})
+    ]
+    return problems
+
+
+def check_switches() -> int:
+    from tools import code_modules
+
+    switches = code_modules.switches()  # this build's (DUOTONE_RELEASE=1 under make release)
+    print(f"Build switches: {switches}; {SHIP_ENV}={os.environ.get(SHIP_ENV, '')!r}")
+    return fail(unshipped_switches(switches, os.environ.get(SHIP_ENV, "")), "build switches")
+
+
 def check_rom(rom: Path) -> int:
     import importlib.util
 
@@ -815,10 +934,30 @@ def check_rom(rom: Path) -> int:
         )  # no furniture, people, doors, triggers
         if not empty or script.entries(scripts[h.scripts])[0]:
             problems.append(f"dev room {key} (zone {zone}) is filled: the developer's build?")
+    from tools import code_modules
+    from tools.data import text
+
+    dlls = {}
+    for name in sorted({sign.dll for sign in switch_signs().values()}):
+        try:
+            dlls[name] = r.getFileByName(name)
+        except ValueError:  # not in the ROM (ndspy's answer for a missing path)
+            pass
+    msgs = ndspy.narc.NARC(r.getFileByName("a/0/0/2")).files
+    lines = {
+        fid: len(text.decode(msgs[fid])["sections"][0]["lines"])
+        for fid in {sign.text[0] for sign in switch_signs().values() if sign.text is not None}
+    }
+    switches = code_modules.switches()  # this build's (DUOTONE_RELEASE=1 under make release)
+    print(f"Build switches: {switches}")
+    problems += switch_problems(dlls, lines, switches)
+    problems += unshipped_switches(switches, os.environ.get(SHIP_ENV, ""))
     return fail(problems, f"rom {rom.name}")
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["switches"]:
+        return check_switches()
     if len(argv) < 2 or argv[0] not in ("bundle", "apk", "app", "rom", "win", "patch"):
         print(__doc__, file=sys.stderr)
         return 2

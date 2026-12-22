@@ -11,8 +11,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use battler_data::{
-    AbilityData, ClauseData, ConditionData, DataStore, Id, ItemData, MoveData, PartitionedAliases,
-    ResourceType, SpeciesData, TypeChart, deserialize_aliases,
+    AbilityData, ClauseData, ConditionData, DataStore, Id, ItemData, ItemFlag, ItemTarget, MoveData,
+    PartitionedAliases, ResourceType, SpeciesData, TypeChart, deserialize_aliases,
 };
 use serde::de::DeserializeOwned;
 
@@ -87,6 +87,19 @@ fn overlaid<T: DeserializeOwned>(root: &Path, dir: &str, ours: &str, name: &str)
         .collect()
 }
 
+/// Duotone's ball rule (docs/BATTLE_ENGINE.md "Plan: balls in wild doubles"): a Poké Ball aims at
+/// the foe the player picks (battler's `Foe`: the host sends its position), not battler's (and Gen
+/// 5's) lone foe (`IsolatedFoe`, which refuses a ball at two wild Pokémon). A ball whose foe has
+/// left the field by the time it is thrown goes to the other foe (our fork's `get_item_target`).
+fn balls_aim_at_a_foe(mut items: HashMap<Id, ItemData>) -> HashMap<Id, ItemData> {
+    for item in items.values_mut() {
+        if item.flags.contains(&ItemFlag::Ball) && item.target == Some(ItemTarget::IsolatedFoe) {
+            item.target = Some(ItemTarget::Foe);
+        }
+    }
+    items
+}
+
 /// Lays `ours` over `base`: objects key by key (recursively), anything else replaced.
 fn merge(base: &mut serde_json::Value, ours: serde_json::Value) {
     match (base, ours) {
@@ -111,13 +124,18 @@ impl Data {
         }
         // Duotone's affixes (Engine 9): one condition each, kept on its Pokémon by our fork.
         conditions.extend(crate::affixes::conditions()?);
+        // The run effects (docs/DUNGEON_REVAMP.md): one condition each, and one format rule each
+        // that puts it on at the battle's start (crate::run_effects).
+        conditions.extend(crate::run_effects::conditions()?);
+        let mut clauses: HashMap<Id, ClauseData> = read(root, "clauses.json")?;
+        clauses.extend(crate::run_effects::clauses()?);
         Ok(Self {
             type_chart: read(root, "type-chart.json")?,
             aliases: deserialize_aliases(read(root, "aliases.json")?),
-            clauses: read(root, "clauses.json")?,
+            clauses,
             conditions,
             abilities: read_dir(root, "abilities")?,
-            items: overlaid(root, "items", OUR_ITEMS, "items.json")?,
+            items: balls_aim_at_a_foe(overlaid(root, "items", OUR_ITEMS, "items.json")?),
             moves: overlaid(root, "moves", OUR_MOVES, "moves.json")?,
             species: read_dir(root, "mons")?,
         })

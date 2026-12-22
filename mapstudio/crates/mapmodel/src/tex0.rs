@@ -233,6 +233,36 @@ pub(crate) fn decode(tex: &RawTexture, pal: Option<&RawPalette>) -> Result<Textu
     })
 }
 
+/// Decodes a texture held outside a TEX0 section (a file of ours that keeps the DS's texels and
+/// palette, as Duotone's `duo/effects.bin` keeps the Unown letters) the same way a TEX0's are:
+/// `format` and the size as [`TexParams`] has them (`width` / `height` 8 << n, up to 1024), the
+/// texels, the palette's BGR555 colours, and whether colour 0 is see-through. Format 5 (4 × 4
+/// compressed: two blocks) isn't taken.
+pub fn decode_texels(
+    name: &str,
+    format: u8,
+    (width, height): (u32, u32),
+    color0_transparent: bool,
+    texels: &[u8],
+    palette: &[u8],
+) -> Result<Texture> {
+    // the size code n of 8 << n (8 .. 1024: n 0 .. 7)
+    let code = |v: u32| ((8..=1024).contains(&v) && v.is_power_of_two()).then(|| v.trailing_zeros() - 3);
+    let (Some(w), Some(h)) = (code(width), code(height)) else {
+        return Err(Error::Format(format!("texture {name}: {width} x {height} isn't a DS texture size")));
+    };
+    if format == 5 || !(1..=7).contains(&format) {
+        return Err(Error::Format(format!("texture {name}: format {format} isn't decoded here")));
+    }
+    let params = TexParams(w << 20 | h << 23 | (format as u32) << 26 | (color0_transparent as u32) << 29);
+    let len = width as usize * height as usize * params.bits_per_texel() / 8;
+    if texels.len() != len {
+        return Err(Error::Format(format!("texture {name}: {} bytes of texels, not {len}", texels.len())));
+    }
+    let tex = RawTexture { name: name.to_string(), params, data: texels, data2: &[] };
+    decode(&tex, Some(&RawPalette { name: name.to_string(), data: palette }))
+}
+
 /// Format 5, "4 × 4 compressed": the picture is cut into 4 × 4 blocks. Each block has a u32 of
 /// sixteen 2-bit texels (row by row, lowest bits first) and a u16 in the second block: bits 0–13
 /// = palette offset / 4 bytes (2 colours), bits 14–15 = mode. With colours c0..c3 at that offset:
@@ -295,5 +325,19 @@ mod tests {
         let out = decode(&tex, Some(&RawPalette { name: "p".into(), data: &pal })).unwrap();
         assert_eq!((out.width, out.height, out.rgba.len()), (8, 8, 256));
         assert_eq!(&out.rgba[0..16], &[0, 0, 0, 0, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn texels_outside_a_tex0_decode_as_in_one() {
+        // 8 × 8, 16 colours: texel byte 0x10 = colour 0 (see-through), then colour 1 (red)
+        let pal = [0u8, 0, 0x1F, 0];
+        let out = decode_texels("t", 3, (8, 8), true, &[0x10; 32], &pal).unwrap();
+        assert_eq!((out.width, out.height, out.format), (8, 8, 3));
+        assert_eq!(&out.rgba[0..8], &[0, 0, 0, 0, 255, 0, 0, 255]);
+        let opaque = decode_texels("t", 3, (8, 8), false, &[0x10; 32], &pal).unwrap();
+        assert_eq!(opaque.rgba[3], 255, "colour 0 drawn when it isn't see-through");
+        assert!(decode_texels("t", 3, (12, 8), true, &[0; 48], &pal).is_err(), "not 8 << n");
+        assert!(decode_texels("t", 3, (8, 8), true, &[0; 31], &pal).is_err(), "too few texels");
+        assert!(decode_texels("t", 5, (8, 8), true, &[0; 16], &pal).is_err(), "4 x 4 compressed");
     }
 }

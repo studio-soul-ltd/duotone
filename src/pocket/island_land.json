@@ -1,0 +1,31 @@
+{
+  "_doc": "The Pocket Dimension island's land (docs/POCKET_DIMENSION.md 'Plan: piece 4c-1'; duo_pocket::land, read by duo-pocket-data's land). size = tiles [across, deep]; areas = one per Place, in Place order (a Place's tiles count from its area's north-west corner); start = open ground from the start; seed and density (tiles in 1000 per obstacle) = the scatter that covers the rest; edits = tiles drawn by hand ('x,z': an obstacle's name, or 'clear'), edited in Map Studio (the ore rock at 40,29, on the meadow's north edge, is one a new island can break at once (F20, Playwright: it stays): tools/debug/pocket_ore.py breaks it); home = the house's door, where carriers meet the pouch; nodes = how many covered tiles in 1000 hide each node, by its machine's key (piece 4c-3a: a hidden one, the clay pit, is found when its tile is cleared); area_nodes = how many of a node each area holds (F18: about one ore stone per area, about 12 on the land; one seen from afar, the ore stone, stands in the open and is found when reached: the ore piece, F15; never one a new island reaches at once; one placed by hand in an area counts toward it); size_from_home = from how many tiles from home an ore stone is medium, large (F18: small near the meadow, large far out; a batch gives the size in ore); node_edits = nodes placed by hand ('x,z': a node's key, a key and a size as 'ore_vein:large', or 'none'). The ore stone at 28,41, behind the tree at 29,41 on the meadow's west edge (the edits make sure trees stand on its four sides, so clearing the one at 29,41 is what reaches it), is the first one a player finds (and tools/debug/pocket_nodes.py's and pocket_ore.py's); '29,28': 'none' took out the old scatter's stone there, which the meadow reached at once (since F18 no stone scatters there; kept: F20, Playwright). Rock 140 became rock 100 and ore rock 40 (the ore piece, F14): the covered tiles are the same, the boulders' and stumps' rolls move. 4c-3b (branch 1): nine Apricorn trees placed by hand, seen from afar (the first, a red one at 28,35, behind the tree at 29,35 on the meadow's west edge, its four sides trees by the edits as the first ore stone's; one in each of areas 1-8 after it, red and blue twice), and berry bushes hidden under the forest like the clay pit (2 in 1000 covered tiles: about 11). Numbers open for Playwright.",
+  "size": [104, 80],
+  "areas": [
+    { "kind": "meadow", "rect": [30, 30, 22, 22] },
+    { "kind": "meadow", "rect": [56, 30, 22, 22] },
+    { "kind": "meadow", "rect": [30, 4, 22, 22] },
+    { "kind": "meadow", "rect": [56, 4, 22, 22] },
+    { "kind": "meadow", "rect": [4, 30, 22, 22] },
+    { "kind": "meadow", "rect": [82, 30, 22, 22] },
+    { "kind": "meadow", "rect": [30, 56, 22, 22] },
+    { "kind": "meadow", "rect": [56, 56, 22, 22] },
+    { "kind": "meadow", "rect": [4, 4, 22, 22] },
+    { "kind": "meadow", "rect": [82, 4, 22, 22] },
+    { "kind": "meadow", "rect": [4, 56, 22, 22] },
+    { "kind": "meadow", "rect": [82, 56, 22, 22] }
+  ],
+  "start": [[30, 30, 22, 22]],
+  "home": [33, 36],
+  "seed": 1311768467294899695,
+  "density": { "tree": 380, "rock": 100, "boulder": 50, "stump": 30, "ore_rock": 40 },
+  "nodes": { "berry_bush": 2, "clay_pit": 8 },
+  "area_nodes": { "ore_vein": 1 },
+  "size_from_home": { "medium": 30, "large": 50 },
+  "node_edits": { "15,12": "apricorn_pink", "15,38": "apricorn_black", "28,35": "apricorn_red",
+                  "28,41": "ore_vein", "29,28": "none", "41,12": "apricorn_blue",
+                  "41,64": "apricorn_yellow", "67,12": "apricorn_blue", "67,38": "apricorn_red",
+                  "67,64": "apricorn_green", "93,38": "apricorn_white" },
+  "edits": { "27,35": "tree", "27,41": "tree", "28,34": "tree", "28,36": "tree", "28,40": "tree",
+             "29,35": "tree", "29,41": "tree", "40,29": "ore_rock" }
+}

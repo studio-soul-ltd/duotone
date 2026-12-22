@@ -169,8 +169,12 @@ pub struct Game {
     pub given: Vec<(u16, u32)>,
     /// The battle's zone the relay publishes (dungeons; `None` = an older relay).
     pub zone: Option<u16>,
-    /// The battle came from shaking grass / a dust cloud (relay `levelCap` bit 14).
-    pub phenomenon: bool,
+    /// The battle's wild Pokémon are strong (relay `levelCap` bit 14, `LevelCapStrongWild`: a
+    /// dungeon's shaking grass / dust cloud, or a strong ordinary encounter there).
+    pub strong_wild: bool,
+    /// The player's party tier the relay publishes (version 6 `partyTier`; `None` = an older
+    /// relay).
+    pub party_tier: Option<duo_engine::party_tier::Tier>,
     /// The end request's flags and caught place.
     pub end: Option<(u32, u32)>,
     /// Every ball thrown (0x46's arguments).
@@ -184,6 +188,10 @@ pub struct Game {
     pub ended: Option<(u32, Vec<EndMon>)>,
     /// The relay's `error` word (0 = the last request was fine; not 0: it refused it).
     pub relay_error: u32,
+    /// The mailbox's version (3 = Pick four's arrange; 4 = `MonsCmd`, level sync).
+    pub version: u32,
+    /// The relay's `MonsCmd` requests (level sync): the data as sent.
+    pub synced: Vec<Vec<u8>>,
 }
 
 impl Game {
@@ -216,13 +224,16 @@ impl Game {
             taken: vec![],
             given: vec![],
             zone: None,
-            phenomenon: false,
+            strong_wild: false,
+            party_tier: None,
             end: None,
             throws: vec![],
             shown: vec![None; 4],
             arranged: vec![],
             ended: None,
             relay_error: 0,
+            version: 3,
+            synced: vec![],
         }
     }
 
@@ -263,9 +274,10 @@ impl Game {
             pick_four_off: self.pick_four_off,
             level_cap_off: self.level_cap_off,
             zone: self.zone,
-            phenomenon: self.phenomenon,
+            strong_wild: self.strong_wild,
+            party_tier: self.party_tier,
             badges: self.badges,
-            version: 3,
+            version: self.version,
             ..Default::default()
         };
         for c in 0..self.mons.len() {
@@ -303,6 +315,20 @@ impl Game {
                 self.shown[c] = Some(count);
             }
             self.arranged.push(data.to_vec());
+            self.wait_seq += 1;
+            return;
+        }
+        if cmd == MONS_CMD {
+            // the relay itself (before command 1): levels, maximum HP and HP on the clients'
+            // copies; the answers stay the last command's
+            assert!(self.commands.is_empty(), "MonsCmd before command 1 only");
+            for e in data[4..].chunks(20).take(usize::from(data[0])) {
+                let m = &mut self.mons[usize::from(e[0])][usize::from(e[1])];
+                m.level = e[2];
+                m.max_hp = u16::from_le_bytes([e[4], e[5]]);
+                m.hp = u16::from_le_bytes([e[6], e[7]]);
+            }
+            self.synced.push(data.to_vec());
             self.wait_seq += 1;
             return;
         }

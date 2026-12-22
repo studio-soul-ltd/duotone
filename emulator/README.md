@@ -91,7 +91,7 @@ NDK 27 and CMake 3.22 (Qt 6.8 fails with CMake 4) and a JDK 17 or 21 for Gradle.
   and menu rows first), then to the DS touch screen. The round menu button opens the features; its
   "Touch screen" shows the bottom screen (DS X no longer does, since 2026-12-03: X is the game's X). A/B/X/Y step aside during battle menus.
 - **Video**: the PC settings by default: OpenGL renderer (ported to OpenGL ES 3, `MELONDS_GLES`) at
-  8x the DS resolution, no polygon splitting, no VSync. The feature menu's **Video settings** opens
+  4x the DS resolution (8x before 2026-12-19), no polygon splitting, no VSync. The feature menu's **Video settings** opens
   an overlay (renderer, internal resolution 1-8x, polygon splitting; VSync on PC): tap the left or
   right half of a row, or use the D-pad; changes apply at once and are saved. Same on PC.
 - **Touch screen**: the TOUCH SCREEN button at the top shows / hides the DS touch screen (the only on-screen way; DS X is just X).

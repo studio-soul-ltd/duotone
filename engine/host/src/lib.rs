@@ -18,6 +18,8 @@
 //!   Coin), the game's way (Engine 3);
 //! - [`ev_ceiling`]: the badge-paced EV ceiling (Pocket piece 7) for battles, trainers' teams,
 //!   the island and the app's stat training;
+//! - [`level_sync`]: a Pokémon battling at another level (above its player's level cap: at the
+//!   cap; VS: at 50), its numbers by the game's formula and its HP's share both ways;
 //! - [`host`]: the state machine ([`Host::step`]: a snapshot in, a request out); with
 //!   [`Host::new_remote`] it also runs a **Battle together** / **VS battle** for the guest's game
 //!   (Engine 5);
@@ -25,6 +27,10 @@
 //! - [`link`]: a battle on the engine as the app holds it ([`Link`]): the whole Battle link of one
 //!   game (finds the mailbox, answers the game, reads and writes Game memory, runs the Host or
 //!   the Guest), given only "read and write Game memory" and one call a frame;
+//! - [`pocket_dex`]: the Pocket Dimension's `Dex` for real Pokémon (a stored record decoded by
+//!   the reader, its species' types, base EXP and curve from [`lookup`]);
+//! - [`runs`]: a dungeon run's effects in its battles (the roll handed in, the host's own effects:
+//!   docs/DUNGEON_REVAMP.md);
 //! - [`wire`]: what travels between the two (the text the co-op relay carries).
 //!
 //! Why a crate of its own (not modules in `core`): `core` is our wrapper round battler and
@@ -36,13 +42,17 @@ pub mod dungeons;
 pub mod ev_ceiling;
 pub mod guest;
 pub mod host;
+pub mod level_sync;
 pub mod link;
 pub mod lookup;
 pub mod mailbox;
 pub mod panel;
+pub mod pocket_dex;
 pub mod recorder;
 pub mod rewards;
+pub mod runs;
 pub mod scq;
+pub mod tier_lists;
 pub mod translate;
 pub mod wire;
 

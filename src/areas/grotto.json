@@ -15,20 +15,19 @@
   },
   "grass": [
    [
-    "Buizel",
+    "Wooper",
     15,
     16
    ],
    [
-    "Shellos",
+    "Chinchou",
     15,
     16
    ],
    [
-    "Shellos",
+    "Clamperl",
     15,
-    16,
-    1
+    16
    ],
    [
     "Finneon",
@@ -41,12 +40,12 @@
     16
    ],
    [
-    "Buizel",
+    "Barboach",
     15,
     16
    ],
    [
-    "Bronzor",
+    "Elgyem",
     15,
     17
    ],
@@ -71,17 +70,64 @@
     18
    ],
    [
-    "Gible",
+    "Druddigon",
     17,
     18
    ]
   ],
+  "tier_finds": [
+   "Dratini",
+   "Druddigon"
+  ],
+  "tier_only": [
+   {
+    "species": "Lileep",
+    "from": "gifted",
+    "percent": 5,
+    "levels": [
+     16,
+     17
+    ]
+   },
+   {
+    "species": "Lapras",
+    "from": "champion",
+    "percent": 5,
+    "levels": [
+     16,
+     17
+    ]
+   },
+   {
+    "species": "Totodile",
+    "from": "legendary",
+    "percent": 5,
+    "levels": [
+     16,
+     17
+    ]
+   }
+  ],
   "rustling_grass": [
    [
-    "Gastrodon",
+    "Elgyem",
     17,
+    17
+   ],
+   [
+    "Horsea",
     17,
-    1
+    17
+   ],
+   [
+    "Buizel",
+    17,
+    17
+   ],
+   [
+    "Gible",
+    17,
+    17
    ],
    [
     "Carbink",
@@ -89,73 +135,42 @@
     17
    ],
    [
-    "Floatzel",
+    "Beldum",
     17,
     17
    ],
    [
-    "Gabite",
+    "Buizel",
     17,
     17
    ],
    [
-    "Floatzel",
+    "Gible",
     17,
     17
    ],
    [
-    "Gabite",
+    "Dratini",
     17,
     17
    ],
    [
-    "Gastrodon",
-    17,
-    17,
-    1
-   ],
-   [
-    "Carbink",
+    "Druddigon",
     17,
     17
    ],
    [
-    "Floatzel",
+    "Mime Jr.",
     17,
     17
    ],
    [
-    "Gabite",
-    17,
-    17
-   ],
-   [
-    "Floatzel",
-    17,
-    17
-   ],
-   [
-    "Gabite",
+    "Chingling",
     17,
     17
    ]
   ],
   "rustling_sets": {
-   "Gastrodon": {
-    "moves": [
-     "Earth Power",
-     "Water Pulse",
-     "Recover",
-     "Icy Wind"
-    ],
-    "item": "Leftovers",
-    "ability": "Storm Drain",
-    "nature": "Modest",
-    "evs": {
-     "spa": 252,
-     "spd": 252
-    }
-   },
    "Carbink": {
     "moves": [
      "Flail",
@@ -171,11 +186,11 @@
      "def": 252
     }
    },
-   "Floatzel": {
+   "Buizel": {
     "moves": [
      "Aqua Tail",
-     "Crunch",
-     "Ice Fang",
+     "Ice Punch",
+     "Low Kick",
      "Quick Attack"
     ],
     "item": "Mystic Water",
@@ -186,9 +201,9 @@
      "spe": 252
     }
    },
-   "Gabite": {
+   "Gible": {
     "moves": [
-     "Dual Chop",
+     "Dragon Breath",
      "Iron Head",
      "Sand Tomb",
      "Sand Attack"
@@ -200,21 +215,24 @@
      "atk": 252,
      "spe": 252
     }
+   },
+   "Beldum": {
+    "moves": [
+     "Iron Head",
+     "Zen Headbutt",
+     "Iron Defense",
+     "Tackle"
+    ],
+    "item": "Metal Coat",
+    "ability": "Clear Body",
+    "nature": "Adamant",
+    "evs": {
+     "atk": 252,
+     "def": 252
+    }
    }
   },
   "habitat": "water_cave",
-  "rarity": {
-   "plain": 40,
-   "trained": 30,
-   "gifted": 20,
-   "champion": 8,
-   "legendary": 2
-  },
-  "rustling_rarity": {
-   "gifted": 55,
-   "champion": 35,
-   "legendary": 10
-  },
   "loot": {
    "drops": {
     "plain": {
@@ -313,5 +331,6 @@
     }
    ]
   }
- }
+ },
+ "dungeon": "rift_grotto"
 }

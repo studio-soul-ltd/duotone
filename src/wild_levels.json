@@ -1,0 +1,7 @@
+{
+  "_doc": "Strong wild Pokemon in the dungeons (Playwright, 2026-12-16; docs/GAME_FACTS.md \"Wild levels\"). Only in zones whose area file has its own wild Pokemon (src/areas/*.json \"wild\": Floccesy Woods, the Rift Grotto, every later dungeon); routes keep the game's levels. Strongest = the highest level in the party (fainted ones count, Eggs and the boxes don't), never above the level cap (no cap after the League: then the plain highest). Per encounter kind, [times, out_of] = how often the wild Pokemon of one encounter (both of a double, together) are made strong: level = the strongest's + src/party_tier.json's dungeon_levels.strong but never below the level the slot drew (Playwright, 2026-12-16), rarity rolled with src/party_tier.json's strong_odds instead of the dungeon's odds; otherwise, and for any kind not listed, the area's levels and odds. Kinds (the game's slot tables): grass (in a dungeon: every walkable tile), dark_grass, shaking_grass (shaking grass and dust clouds), surf, surf_ripples, fishing, fishing_ripples. A dungeon's wild Pokemon are never an evolved stage below the level it evolves at by level-up: the build refuses an area file that writes one (src/events/zz_areas.py check_wild_lists), so the game never changes a species. Read by codebuild (iron_wild_levels.h -> src/code/field/wild_levels.cpp) and tools/shaking_grass_doc.py; every number that changes with the party tier is in src/party_tier.json.",
+  "chance": {
+    "grass": [1, 3],
+    "shaking_grass": [1, 1]
+  }
+}

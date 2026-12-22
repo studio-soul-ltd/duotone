@@ -14,12 +14,20 @@
 //!   "sky": [18, 24, 38],          // background + fog colour (0-255)
 //!   "fog": [40, 90],              // fog starts / is full at these distances, in tiles
 //!   "ease": "linear",             // time: linear | in | out | inout
+//!   "effects": { "leaves": {} },  // leaves, gusts, dust, Unown, mist, ...: crate::effects
 //!   "keys": [
 //!     { "t": 0, "eye": [20, 14, 60], "look": [24, 0, 40] },
 //!     { "t": 4, "eye": [24, 6, 30], "look": [26, 0, 20], "fov": 34 }
 //!   ]
 //! }
 //! ```
+//!
+//! A key may be **the game's own camera** instead: `{ "t": 0, "game": [71, 44] }` puts the eye,
+//! the point looked at and the view angle where the game's field camera has them with the player
+//! on that tile of the plan's first zone ([`mapfmt::fieldcam`]: its setup, limits and camera
+//! areas), and draws to the game's far plane (it draws nothing past it). The reader that has the
+//! zone's camera fills such keys in before the flight: a file is read as a [`PlanFile`], whose
+//! [`PlanFile::place`] gives the [`Plan`] (Map Studio does), so a plan only ever holds placed keys.
 //!
 //! Positions are in **tiles** (x across, y up, z down the map; one tile = 16 world units), the
 //! same tile numbers Map Studio's 2D view and the event editor show. Between keys the eye, the
@@ -36,8 +44,10 @@ use serde::Deserialize;
 use std::path::Path;
 use std::sync::Arc;
 
-/// One keyframe of the camera path.
+/// One keyframe of the camera path (a plan file's are read as [`WrittenKey`]s; an opening's
+/// timeline reads these, a typo refused).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Key {
     /// When, in seconds from the start.
     pub t: f32,
@@ -50,8 +60,129 @@ pub struct Key {
     pub fov: Option<f32>,
 }
 
-/// A flythrough plan (see the module's notes for the file).
+/// A key as the plan file writes it: a camera of its own, or the game's camera with the player
+/// on a tile (x, z) of the first zone, which only a reader with the zone's camera can place
+/// ([`PlanFile::place`]).
+///
+/// Rust note: `#[serde(try_from = "KeyFile")]` reads the file's form ([`KeyFile`]) first and
+/// turns it into a `WrittenKey` with [`TryFrom`], which can refuse it (here: a key needs an eye
+/// and a look-at point, or a game tile, not both).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(try_from = "KeyFile")]
+pub enum WrittenKey {
+    Fixed(Key),
+    Game { t: f32, tile: [i32; 2] },
+}
+
+/// A key's fields in the file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyFile {
+    t: f32,
+    eye: Option<V3>,
+    look: Option<V3>,
+    fov: Option<f32>,
+    game: Option<[i32; 2]>,
+}
+
+impl TryFrom<KeyFile> for WrittenKey {
+    type Error = String;
+
+    fn try_from(k: KeyFile) -> Result<WrittenKey, String> {
+        match (k.eye, k.look, k.game) {
+            (Some(eye), Some(look), None) => Ok(WrittenKey::Fixed(Key { t: k.t, eye, look, fov: k.fov })),
+            (None, None, Some(tile)) if k.fov.is_none() => Ok(WrittenKey::Game { t: k.t, tile }),
+            _ => Err(format!(
+                "key at {} s: give \"eye\" and \"look\" (and maybe \"fov\"), or only \"game\"",
+                k.t
+            )),
+        }
+    }
+}
+
+impl Key {
+    /// A key at `t` seeing what the game's field camera sees in `shot` (tiles, degrees).
+    pub fn from_field(t: f32, shot: &mapfmt::fieldcam::Shot) -> Key {
+        let tiles = |p: [f32; 3]| p.map(|v| v / TILE_UNITS);
+        Key {
+            t,
+            eye: tiles(shot.eye_units()),
+            look: tiles(shot.target_units()),
+            fov: Some(shot.fov_y().to_degrees()),
+        }
+    }
+}
+
+/// A plan file as read: the plan's settings and its keys as written ([`WrittenKey`]).
+/// [`PlanFile::place`] places the game's keys and gives the [`Plan`].
+#[derive(Debug)]
+pub struct PlanFile {
+    /// Every field but the keys (a `Plan`'s own `keys` are never read from a file:
+    /// `#[serde(skip)]`).
+    settings: Plan,
+    keys: Vec<WrittenKey>,
+}
+
+impl PlanFile {
+    /// Reads a plan file.
+    pub fn load(path: &Path) -> Result<PlanFile, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        PlanFile::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// A plan file's text: its `keys` read as [`WrittenKey`]s, the rest as the [`Plan`]'s
+    /// settings (unknown fields refused).
+    pub fn parse(text: &str) -> Result<PlanFile, String> {
+        let mut doc: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let keys = doc.as_object_mut().and_then(|o| o.remove("keys")).ok_or("a plan needs \"keys\"")?;
+        Ok(PlanFile {
+            settings: serde_json::from_value(doc).map_err(|e| e.to_string())?,
+            keys: serde_json::from_value(keys).map_err(|e| e.to_string())?,
+        })
+    }
+
+    /// The plan's settings (zones, shaders, ...): its keys come with [`PlanFile::place`].
+    pub fn settings(&self) -> &Plan {
+        &self.settings
+    }
+
+    /// Any keys written `"game"`.
+    pub fn has_game_keys(&self) -> bool {
+        self.keys.iter().any(|k| matches!(k, WrittenKey::Game { .. }))
+    }
+
+    /// The plan, its `"game"` keys placed: `shot_of(tile)` gives the game's field camera with the
+    /// player on that tile of the first zone (`None`: the zone has no camera here, an error).
+    /// The plan then draws to the game's near and far planes, unless it gives its own `clip`.
+    /// Checked ([`Plan::check`]).
+    pub fn place(
+        self,
+        mut shot_of: impl FnMut([i32; 2]) -> Option<mapfmt::fieldcam::Shot>,
+    ) -> Result<Plan, String> {
+        let mut plan = self.settings;
+        for k in self.keys {
+            plan.keys.push(match k {
+                WrittenKey::Fixed(key) => key,
+                WrittenKey::Game { t, tile } => {
+                    let shot =
+                        shot_of(tile).ok_or(format!("key at {t} s: no game camera for tile {tile:?}"))?;
+                    if plan.clip.is_none() {
+                        let (near, far) = shot.clip_units();
+                        plan.clip = Some([near, far]);
+                    }
+                    Key::from_field(t, &shot)
+                }
+            });
+        }
+        plan.check()?;
+        Ok(plan)
+    }
+}
+
+/// A flythrough plan (see the module's notes for the file). Unknown fields are refused (a
+/// typo, or an effect written outside `effects`, is an error).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Plan {
     /// The zones drawn.
     pub zones: Vec<u32>,
@@ -82,7 +213,8 @@ pub struct Plan {
     /// sense from the game's own camera). `--materials` lists the names.
     #[serde(default)]
     pub hide: Vec<String>,
-    /// The sky (`shaders/flyover_sky.glsl`): "dawn", "golden", "day", "dusk" or "cave", or a part
+    /// The sky (`shaders/flyover_sky.glsl`): "dawn", "golden", "day", "dusk", "mist" (a dark wood in
+    /// grey mist) or "cave", or a part
     /// of the game's day ("morning" … "late_night": [`crate::daytime`], the scene graded too); the
     /// fog then fades into the sky's own horizon colour (and `sky` / `post` aren't used).
     #[serde(default)]
@@ -93,9 +225,10 @@ pub struct Plan {
     /// Where the wind blows (clouds, leaves), degrees: 0 = toward +x (east), 90 = +z (south).
     #[serde(default)]
     pub wind: f32,
-    /// Leaves blowing through the air (`crate::leaves`).
+    /// What is drawn or done over the map: leaves, gusts, dust, Unown, battle pictures, mist,
+    /// shakes, the floating camera, repainted / swaying materials, grass ([`crate::effects`]).
     #[serde(default)]
-    pub leaves: Option<crate::leaves::Leaves>,
+    pub effects: crate::effects::Effects,
     /// The season the town is drawn in ([`crate::season`]: its texture set, buildings and
     /// blocks) and the leaves' kinds; default spring.
     #[serde(default)]
@@ -119,7 +252,12 @@ pub struct Plan {
     /// thin slice (openings: [`crate::timeline`]).
     #[serde(default)]
     pub fov_fits_width_when_upright: bool,
-    /// The camera path.
+    /// Near and far planes in world units (default 2 and 12000; a game camera key sets the
+    /// game's: [`PlanFile::place`]).
+    #[serde(default)]
+    pub clip: Option<[f32; 2]>,
+    /// The camera path (from the file: [`PlanFile`]).
+    #[serde(skip)]
     pub keys: Vec<Key>,
 }
 
@@ -158,13 +296,14 @@ impl Default for Plan {
             light: None,
             sun: default_sun(),
             wind: 0.0,
-            leaves: None,
+            effects: crate::effects::Effects::default(),
             season: crate::season::Season::Spring,
             people_move: true,
             extras: Vec::new(),
             scenery: None,
             time: 0.0,
             fov_fits_width_when_upright: false,
+            clip: None,
             keys: Vec::new(),
         }
     }
@@ -227,17 +366,11 @@ pub struct Pose {
     pub look: V3,
     /// Field of view across the height (radians).
     pub fov: f32,
+    /// The lean about the view's axis (radians; above 0 = the picture's top leans right).
+    pub roll: f32,
 }
 
 impl Plan {
-    /// Reads a plan file.
-    pub fn load(path: &Path) -> Result<Plan, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let plan: Plan = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        plan.check()?;
-        Ok(plan)
-    }
-
     /// Refuses plans that can't be flown.
     pub fn check(&self) -> Result<(), String> {
         if self.keys.is_empty() {
@@ -285,17 +418,46 @@ impl Plan {
 
     /// The camera `t` seconds into the shot.
     pub fn pose(&self, t: f32) -> Pose {
+        let (mut eye, mut look) = self.on_path(t);
+        let fov = |k: &Key| k.fov.unwrap_or(self.fov);
+        let f = curve(&self.keys, self.key_time(t), |k| [fov(k), 0.0, 0.0])[0];
+        // the shakes move the eye and what it looks at alike: the whole picture shakes
+        let jolt = crate::camera_fx::shake_at(&self.effects.shakes, t);
+        let mut roll = 0.0;
+        if let Some(float) = &self.effects.float {
+            // the lean: how fast the view turns, seen from above, over a short stretch round t
+            let heading = |t: f32| {
+                let (e, l) = self.on_path(t);
+                (l[2] - e[2]).atan2(l[0] - e[0])
+            };
+            let h = crate::camera_fx::BANK_LOOK * 0.5;
+            let turn = wrap_angle(heading(t + h) - heading(t - h)).to_degrees() / (2.0 * h);
+            // what it looks at drifts half as far, so the view tips a little as it bobs
+            let (drift, rock) = float.drift(t);
+            eye = crate::vec3::add(eye, drift);
+            look = crate::vec3::add(look, drift.map(|x| x * 0.5));
+            roll = float.lean(turn) + rock;
+        }
+        let world = |p: V3| [p[0] * TILE_UNITS, p[1] * TILE_UNITS, p[2] * TILE_UNITS];
+        Pose {
+            eye: world(crate::vec3::add(eye, jolt)),
+            look: world(crate::vec3::add(look, jolt)),
+            fov: f.clamp(5.0, 120.0).to_radians(),
+            roll,
+        }
+    }
+
+    /// The keys' own time at `t` seconds: the shot's clock, eased, mapped onto the keys' span.
+    fn key_time(&self, t: f32) -> f32 {
         let first = self.keys[0].t;
         let last = self.keys[self.keys.len() - 1].t;
-        // the shot's clock, eased, mapped onto the keys' span
-        let u = self.ease.apply(t / self.duration);
-        let tk = first + (last - first) * u;
-        let fov = |k: &Key| k.fov.unwrap_or(self.fov);
-        let eye = curve(&self.keys, tk, |k| k.eye);
-        let look = curve(&self.keys, tk, |k| k.look);
-        let f = curve(&self.keys, tk, |k| [fov(k), 0.0, 0.0])[0];
-        let world = |p: V3| [p[0] * TILE_UNITS, p[1] * TILE_UNITS, p[2] * TILE_UNITS];
-        Pose { eye: world(eye), look: world(look), fov: f.clamp(5.0, 120.0).to_radians() }
+        first + (last - first) * self.ease.apply(t / self.duration)
+    }
+
+    /// The eye and what it looks at on the keys' curve at `t` (tiles), before any shake or float.
+    fn on_path(&self, t: f32) -> (V3, V3) {
+        let tk = self.key_time(t);
+        (curve(&self.keys, tk, |k| k.eye), curve(&self.keys, tk, |k| k.look))
     }
 
     /// The camera at `t` seconds for a picture `size` pixels wide and high.
@@ -308,7 +470,8 @@ impl Plan {
         } else {
             pose.fov
         };
-        GlCamera::look_at(pose.eye, pose.look, fov, aspect, 2.0, 12000.0)
+        let [near, far] = self.clip.unwrap_or([2.0, 12000.0]);
+        GlCamera::look_at_rolled(pose.eye, pose.look, pose.roll, fov, aspect, near, far)
     }
 
     /// How the frame at `t` seconds is drawn besides the camera: background, fog, and the sky
@@ -316,11 +479,16 @@ impl Plan {
     /// into its horizon colour: it is the screen shader, and gets the fog range, wind and sun).
     pub fn draw_options(&self, t: f32, params: ObjectParams) -> DrawOptions {
         let sky = self.sky.map(|c| c as f32 / 255.0);
-        let fog = self.fog.map(|[a, b]| (a * TILE_UNITS, b * TILE_UNITS));
+        let fog = crate::camera_fx::mist_at(&self.effects.mist, t)
+            .or(self.fog)
+            .map(|[a, b]| (a * TILE_UNITS, b * TILE_UNITS));
         let light = self.light.as_deref().map(light_number);
         let [sun_yaw, sun_up] = self.sun;
         DrawOptions {
-            clear: [sky[0], sky[1], sky[2], 1.0],
+            // with a light (the sky shader) the background is see-through black: the sky shader puts the sky behind
+            // whatever covers it, see-through pictures included (their coverage is the alpha,
+            // their colour already multiplied by it), since they leave the depth at the far plane
+            clear: if light.is_some() { [0.0; 4] } else { [sky[0], sky[1], sky[2], 1.0] },
             time: self.time + t,
             fog: if light.is_some() { None } else { fog.map(|(a, b)| (sky, a, b)) },
             post_strength: sun_up.to_radians(),
@@ -332,6 +500,10 @@ impl Plan {
             ds_resolution: false,
             overlay_xray: false,
             params_override: Some(params),
+            wind: {
+                let a = self.wind.to_radians();
+                [a.cos(), a.sin()]
+            },
         }
     }
 
@@ -358,8 +530,8 @@ impl Plan {
         Ok(set)
     }
 
-    /// The camera's forward, right and up at `t` (right is level: people's sprites turn square on
-    /// to it).
+    /// The camera's forward, right and up at `t` (right is level, also while the camera leans:
+    /// people's sprites turn square on to it and stay upright).
     pub fn axes(&self, t: f32) -> (V3, V3, V3) {
         let pose = self.pose(t);
         let fwd = norm(sub(pose.look, pose.eye));
@@ -367,6 +539,13 @@ impl Plan {
         let up = cross(right, fwd);
         (fwd, right, up)
     }
+}
+
+/// `a` (radians) brought into -π..π: a heading that crosses from just under π to just over -π
+/// has turned a little, not nearly a whole way round.
+fn wrap_angle(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (a + PI).rem_euclid(TAU) - PI
 }
 
 /// A value along the keys at time `t`: cubic Hermite between the two keys around `t`, with
@@ -436,6 +615,7 @@ pub fn light_number(name: &str) -> i32 {
         "golden" => 1,
         "day" => 2,
         "dusk" => 3,
+        "mist" => 6,
         // the parts of the day the game draws (crate::daytime: a timeline's "clock" light; its day
         // is "day")
         "morning" => 5,
@@ -466,6 +646,32 @@ mod tests {
 
     fn key(t: f32, eye: V3) -> Key {
         Key { t, eye, look: [0.0; 3], fov: None }
+    }
+
+    #[test]
+    fn a_game_key_takes_the_field_cameras_eye_view_and_far_plane() {
+        let text = r#"{"zones": [221], "duration": 1, "keys": [{"t": 0, "game": [71, 44]}]}"#;
+        assert!(PlanFile::parse(text).unwrap().has_game_keys());
+        let setup = mapfmt::CameraSetup::following(0x0FA5, 200);
+        let cam = mapfmt::FieldCamera::new(setup, Vec::new(), Vec::new());
+        let centre = mapfmt::fieldcam::tile_centre;
+        let p =
+            PlanFile::parse(text).unwrap().place(|[x, z]| Some(cam.shot([centre(x), 0, centre(z)]))).unwrap();
+        let k = &p.keys[0];
+        assert_eq!(k.look, [71.5, 0.25, 44.5]);
+        assert!((k.fov.unwrap() - 40.0).abs() < 0.01 && k.eye[2] > k.look[2] && k.eye[1] > 4.0);
+        assert_eq!(p.clip, Some([1.0, 1024.0]));
+        let e = PlanFile::parse(text).unwrap().place(|_| None).unwrap_err();
+        assert!(e.contains("no game camera"), "{e}");
+        for bad in [
+            r#"{"t": 0, "eye": [1, 2, 3]}"#,
+            r#"{"t": 0, "game": [1, 2], "eye": [1, 2, 3], "look": [0, 0, 0]}"#,
+        ] {
+            assert!(serde_json::from_str::<WrittenKey>(bad).is_err(), "{bad}");
+        }
+        // the file's other fields are still checked
+        let typo = r#"{"zones": [1], "duration": 1, "keyz": [], "keys": []}"#;
+        assert!(PlanFile::parse(typo).is_err());
     }
 
     #[test]
@@ -502,6 +708,30 @@ mod tests {
     }
 
     #[test]
+    fn a_floating_camera_leans_into_its_turns() {
+        // north along x = 0, then curving round to the east: a right turn, seen from above
+        let k = |t: f32, eye: V3, look: V3| Key { t, eye, look, fov: None };
+        let mut p = plan(vec![
+            k(0.0, [0.0, 2.0, 40.0], [0.0, 2.0, 30.0]),
+            k(1.0, [0.0, 2.0, 30.0], [0.0, 2.0, 20.0]),
+            k(2.0, [0.0, 2.0, 20.0], [5.0, 2.0, 12.0]),
+            k(3.0, [8.0, 2.0, 12.0], [18.0, 2.0, 12.0]),
+        ]);
+        assert_eq!(p.pose(2.0).roll, 0.0, "no float: level");
+        p.effects.float = Some(crate::camera_fx::Float { bank: 0.3, max_bank: 15.0, bob: 0.0, rock: 0.0 });
+        let mut straight = plan(vec![key(0.0, [0.0; 3]), key(2.0, [0.0, 0.0, 9.0])]);
+        straight.effects.float = p.effects.float;
+        assert!(straight.pose(1.0).roll.abs() < 1e-5, "straight: level");
+        let r = p.pose(2.0).roll;
+        assert!(r > 0.05 && r <= 15f32.to_radians() + 1e-6, "leans right into the right turn: {r}");
+        // and the picture leans: what's straight above the middle shows left of it
+        let pose = p.pose(2.0);
+        let cam = GlCamera::look_at_rolled(pose.eye, pose.look, pose.roll, pose.fov, 1.0, 1.0, 1e5);
+        let above = crate::vec3::add(pose.look, [0.0, 40.0, 0.0]);
+        assert!(cam.project(above).unwrap()[0] < -0.01);
+    }
+
+    #[test]
     fn easing_keeps_the_ends() {
         for e in [Ease::Linear, Ease::In, Ease::Out, Ease::InOut] {
             assert_eq!(e.apply(0.0), 0.0);
@@ -526,7 +756,7 @@ mod tests {
         assert!(p.check().is_err());
         let text =
             r#"{"zones":[427],"duration":3,"ease":"inout","keys":[{"t":0,"eye":[1,2,3],"look":[0,0,0]}]}"#;
-        let p: Plan = serde_json::from_str(text).unwrap();
+        let p = PlanFile::parse(text).unwrap().place(|_| None).unwrap();
         assert_eq!(p.ease, Ease::InOut);
         assert!(p.check().is_ok() && p.sprites && p.fov == 40.0);
         // a file's left-out fields and `Plan::default()` agree

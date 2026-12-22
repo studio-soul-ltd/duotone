@@ -30,6 +30,16 @@ pub struct MonFacts {
     pub banked: u32,
     /// EVs in the game's order (HP, Attack, Defense, Speed, Sp. Atk, Sp. Def).
     pub evs: [u8; 6],
+    /// Its four move slots (the game's move numbers, 0 = empty): a task's move is a star
+    /// (crate::stars).
+    pub moves: [u16; 4],
+    /// Its species doesn't evolve any further (a star, crate::stars).
+    pub fully_evolved: bool,
+    /// Its rarity (0 plain, 1 Trained, 2 Gifted, 3 Champion, 4 Legendary: Gifted and up is a
+    /// star, crate::stars).
+    pub rarity: u8,
+    /// Its ability (the game's number, 0 = none read): a Grow helper's (crate::picking).
+    pub ability: u16,
 }
 
 /// What the rules ask the outside world about Pokémon.
@@ -43,11 +53,19 @@ pub trait Dex {
     fn read(&self, mon: &MonBytes) -> Option<MonFacts>;
     /// Write work's results back into the record: `level`, `exp`, `banked` and `evs` from
     /// `facts` (the rest of `facts` is as `read` gave it). The bank is stored as the record
-    /// keeps it, rounded down to whole [`Dex::bank_unit`]s; the store keeps the rest.
+    /// keeps it, rounded down to whole [`Dex::bank_unit`]s (never up, unlike a battle's write:
+    /// the reader's `whole_bank_units`); the store keeps the rest.
     fn write(&self, mon: &mut MonBytes, facts: &MonFacts);
     /// The EXP a Pokémon of this species and form needs for `level` (the engine's growth curves,
     /// `Lookup::exp_at`).
     fn exp_at(&self, species: u16, form: u8, level: u8) -> u32;
+    /// The facts can be read now. The app's is not until the engine's species data has loaded
+    /// (in the background at start): while not, the island isn't run ([`crate::Pocket::settle`]
+    /// waits, so time away isn't lost to a dex that can read nobody) and island changes are
+    /// refused (`NotReady`).
+    fn ready(&self) -> bool {
+        true
+    }
     /// The bank's unit in the record: 32 EXP (docs/SAVE_BLOCK.md "Banked EXP": 16 bits of
     /// 32-EXP units; the reader's `bank_units`). What work banks under a unit is kept by the
     /// store beside the record (crate::store::Member::bank_rest), so writing never loses it.

@@ -184,6 +184,10 @@ pub struct Tables {
     pub credits: Vec<Credit>,
     pub test_forms: Vec<TestForm>,
     pub test_pictures: Vec<TestPicture>,
+    /// The game's limits (H line): the last species (src/species.json `count`) and the last move
+    /// with data (a/0/2/1). 0 = not said (a file from before the H line).
+    pub species_count: u16,
+    pub last_move: u16,
 }
 
 /// Why a file was refused (its line number counts from 1).
@@ -405,6 +409,10 @@ impl Tables {
                 form: c.num("form")?,
                 side: c.string(),
             }),
+            "H" => {
+                self.species_count = c.num("species count")?;
+                self.last_move = c.num("last move")?;
+            }
             _ => {}
         }
         Ok(())
@@ -446,6 +454,7 @@ mod tests {
         X\t-1\t0\t14440\t14458\t14459\n\
         V\t3\t1\tback\tstill\tG.E.Z.\t\t\tconfirmed\t\tearlier version by Noscium\tMega\n\
         F\t3\t1\tVenusaur Mega\nP\t650\t0\tboth\n\
+        H\t1025\t621\n\
         J\t1\ta kind this app doesn't know\n";
 
     #[test]
@@ -485,6 +494,7 @@ mod tests {
         assert_eq!((t.credits[0].artists.as_str(), t.credits[0].form_name.as_str()), ("G.E.Z.", "Mega"));
         assert_eq!(t.test_forms[0].label, "Venusaur Mega");
         assert_eq!(t.test_pictures[0].side, "both");
+        assert_eq!((t.species_count, t.last_move), (1025, 621));
     }
 
     #[test]

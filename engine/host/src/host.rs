@@ -27,6 +27,7 @@
 mod pick;
 mod record;
 mod remote;
+mod sync;
 mod think;
 
 pub use think::StepTimes;
@@ -41,12 +42,14 @@ use anyhow::{Context, Result, anyhow, bail};
 use duo_engine::ai::{AiConfig, FoeAi, Level};
 use duo_engine::names::{Names, battler_id};
 use duo_engine::party::{MonAfter, MoveSlot, PartyMon, Stats, Status};
+use duo_engine::run_effects::Roll;
 use duo_engine::{Battle, Engine, Format, Kind, Player as SetupPlayer, Setup};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::lookup::Lookup;
 use crate::rewards::{self, Earner, Rewards};
+use crate::runs::{self, RunOn};
 use crate::scq::{self, Command};
 use crate::translate::{Caught, Mon, Output, Player, SE_RUN, STD_GOT_AWAY, Translator};
 use duo_reader::battle::BattleMon;
@@ -57,11 +60,21 @@ use duo_reader::mon::PartyBytes;
 // `ARRANGE_CMD`, `END_MON_HP`, ...) come from its Mailbox description, src/mailboxes/IRONENGN.json,
 // through crate::mailbox (re-exported here for the host's users).
 pub use crate::mailbox::{
-    ARRANGE_CMD, ARRANGE_CMD_SINCE, END_CAUGHT, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP,
-    END_MON_ITEM, END_MON_MOVES, END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, ERR_REQUEST, MONS_CMD,
-    MONS_CMD_SINCE, REQUEST_TAKE_ITEM, RESULT_CAUGHT, RESULT_DRAW, RESULT_LOST, RESULT_RAN, RESULT_WON,
-    REWARD_BANK, REWARD_EVS, STATE_WAIT_CLIENTS, STATE_WAIT_HOST,
+    ARRANGE_CMD, ARRANGE_CMD_SINCE, CAUGHT_MORE_SHIFT, END_CAUGHT, END_CAUGHT_MORE, END_COPY_CLIENTS,
+    END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM, END_MON_MOVES, END_MON_PP, END_MONEY_DOUBLE,
+    END_REWARDS, ERR_REQUEST, MONS_CMD, MONS_CMD_SINCE, REQUEST_TAKE_ITEM, RESULT_CAUGHT, RESULT_DRAW,
+    RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK, REWARD_EVS, STATE_WAIT_CLIENTS, STATE_WAIT_HOST,
 };
+
+/// The relay version whose `MonsCmd` works in any battle: level sync's (host/sync.rs;
+/// src/mailboxes/IRONENGN.json `versions` "7"). Its relay notes each Pokémon `MonsCmd` changed
+/// and its end copies their battle back without the synced level, maximum HP and stats (HP on
+/// the real scale: relay.cpp `copySynced`). Before it `MonsCmd` meant VS only (nothing written
+/// back: [`MONS_CMD_SINCE`]), so an older relay's end would keep the synced numbers: the cap rule
+/// needs this version, VS's level 50 only `MONS_CMD_SINCE`.
+pub const LEVEL_SYNC_SINCE: u32 = 7;
+// Rust note: a `const _: () = assert!(..)` is checked when the crate compiles, not when it runs.
+const _: () = assert!(LEVEL_SYNC_SINCE <= crate::mailbox::VERSION && MONS_CMD_SINCE < LEVEL_SYNC_SINCE);
 
 /// Adapter commands (server → client; docs/BATTLE_ENGINE.md "Adapter commands").
 pub const ACMD_SETUP: u32 = 1;
@@ -231,12 +244,24 @@ pub struct Snapshot {
     /// The battle's zone (relay `levelCap` bit 13 + bits 16-27, dungeons); `None` from an older
     /// relay, which also can't add loot to the bag.
     pub zone: Option<u16>,
-    /// This wild battle came from shaking grass / a dust cloud in a dungeon (relay `levelCap`
-    /// bit 14): the dungeon's `rustling_rarity` odds. `false` from an older relay.
-    pub phenomenon: bool,
+    /// This dungeon wild battle's Pokémon were made strong (relay `levelCap` bit 14, the game's
+    /// src/code/field/wild_levels.cpp: every shaking grass / dust cloud battle there, 1 in 3
+    /// others; docs/GAME_FACTS.md "Wild levels"): their rarity is rolled with the strong odds
+    /// ([`crate::dungeons::wild_odds`]) and a species with a hand set gets it. An older relay
+    /// set it for the shaking grass / dust clouds only; `false` from one older still.
+    pub strong_wild: bool,
     /// The player's badges (relay `levelCap` bit 15 + bits 28-31), for the EV ceiling
     /// (crate::ev_ceiling); `None` from an older relay: no ceiling but the game's 252.
     pub badges: Option<u8>,
+    /// The player's party tier (relay v6 `partyTier`, docs/PARTY_TIER.md: the game's
+    /// `PartyTier`, its own party's and the co-op partner's, the higher; none with affixes off):
+    /// the wild Pokémon's odds row ([`crate::dungeons::wild_odds`]). `None`: not known (an older
+    /// relay), rolled as none.
+    // Rust note: two different "none"s. The outer `Option` says whether the relay told us at all:
+    // `None` = not known (a relay older than v6, or bit 7 clear). Inside, `Some(Tier::None)` =
+    // known, and the party has no tier (the glossary's word for the lowest tier is "none"). Both
+    // roll the same row, but the log says which (`Host::apply_game_settings`).
+    pub party_tier: Option<duo_engine::party_tier::Tier>,
     /// The mailbox's `version` (0 = not known): Pick four needs [`ARRANGE_CMD_SINCE`].
     pub version: u32,
 }
@@ -293,7 +318,7 @@ pub struct EndReward {
     pub flags: u8,
     /// EVs after the battle, the game's order (HP, Atk, Def, Spe, SpA, SpD).
     pub evs: [u8; 6],
-    /// EXP banked past the level cap (exact; the relay stores it rounded down to 32s: duo_reader::mon
+    /// EXP banked past the level cap (exact; the relay stores it to the nearest 32: duo_reader::mon
     /// `bank_units`).
     pub banked: u32,
 }
@@ -352,6 +377,16 @@ enum Purpose {
     /// The relay put the parties in pick order (Pick four; nothing went to the clients).
     Arrange,
     End,
+}
+
+/// What the host needs to know of a Bag item ([`Host::bag_item`]).
+struct BagItem<'a> {
+    /// Its name in the name table.
+    name: &'a str,
+    target: Option<battler::ItemTarget>,
+    input: Option<battler::ItemInput>,
+    /// A Poké Ball (battler's `Ball` flag).
+    ball: bool,
 }
 
 /// One client of the game's battle as a player of the engine's battle.
@@ -426,10 +461,27 @@ pub struct Host<'e> {
     /// The dungeon this wild battle is in (the snapshot's `zone`, src/areas: docs/BATTLE_ENGINE.md
     /// "Dungeon wild battles"): its rarity odds and loot. `None` elsewhere, in shared battles.
     dungeon: Option<&'static crate::dungeons::Dungeon>,
-    /// The dungeon battle came from shaking grass / a dust cloud (the snapshot's `phenomenon`).
-    phenomenon: bool,
+    /// The dungeon battle's wild Pokémon are strong (the snapshot's `strong_wild`).
+    strong_wild: bool,
+    /// The player's party tier (the snapshot's `party_tier`; none when not known): the wild
+    /// Pokémon's odds row ([`Host::wild_odds`]).
+    party_tier: duo_engine::party_tier::Tier,
+    /// Level sync (crate::level_sync, host/sync.rs): our Pokémon above the level cap battle at
+    /// the cap (a VS battle at level 50: everyone at 50). `None` until decided at the first wait.
+    level_sync: Option<crate::level_sync::LevelSync>,
     /// The relay can add items to the bag (the snapshot carried a zone): loot drops go in.
     give_items: bool,
+    /// The dungeon run that is on, as the emulator handed it ([`Host::set_run`]), and the roll
+    /// this battle plays with: the run's when the battle is in its dungeon and not a VS battle
+    /// (crate::runs), else empty.
+    run: Option<RunOn>,
+    run_roll: Roll,
+    /// This battle is the run's (its zone one of the run's rooms, not a VS battle: crate::runs),
+    /// so its loot drops are held for the run ([`Host::take_run_finds`]) instead of going to the
+    /// Bag: the run loot (Duotone's docs/DUNGEON_REVAMP.md seam 3, "Built: run-loot").
+    run_holds: bool,
+    /// Loot drops held for the run, not yet taken by the glue ((item, count) a line).
+    run_finds: Vec<(u16, u32)>,
     /// (player, place 1..) a move called back in the last chunk (U-turn): not fainted.
     last_recalled: Vec<(String, u32)>,
     /// Who takes part (client, side, places).
@@ -440,8 +492,9 @@ pub struct Host<'e> {
     /// Our party as it came in (team index = place in it), for the end.
     ours: Vec<PartyMon>,
     items_used: Vec<u32>,
-    /// The wild Pokémon a Poké Ball caught (the battle then ends as caught).
-    caught: Option<Caught>,
+    /// The wild Pokémon Poké Balls caught, in order (the battle ends as caught once no foe is
+    /// left; a wild double can catch both).
+    caught: Vec<Caught>,
     /// The glue can write `Request::TakeItem` ([`Host::set_take_items`]).
     take_items: bool,
     /// A test switch: give up at the next wait with this reason (`give_up_at_next_wait`).
@@ -575,14 +628,20 @@ impl<'e> Host<'e> {
             affixes_off: false,
             level_cap_off: false,
             dungeon: None,
-            phenomenon: false,
+            strong_wild: false,
+            party_tier: duo_engine::party_tier::Tier::None,
+            level_sync: None,
             give_items: false,
+            run: None,
+            run_roll: Roll::default(),
+            run_holds: false,
+            run_finds: Vec::new(),
             last_recalled: Vec::new(),
             seats,
             pending,
             ours: Vec::new(),
             items_used: Vec::new(),
-            caught: None,
+            caught: Vec::new(),
             take_items: false,
             test_give_up: None,
             end_after_setup: false,
@@ -619,6 +678,25 @@ impl<'e> Host<'e> {
             choices: Vec::new(),
             rec: record::HostRecord::new(),
         }
+    }
+
+    /// The dungeon run that is on (the game's record 4: its dungeon and roll), or `None`. Before the
+    /// battle starts (the glue hands it in right after the host is made, as [`Host::set_foe`]):
+    /// the battle plays with the roll when its zone is one of the dungeon's rooms (crate::runs).
+    pub fn set_run(&mut self, run: Option<RunOn>) {
+        self.run = run;
+    }
+
+    /// The run's effects this battle plays with (empty outside a run).
+    pub fn run_roll(&self) -> &Roll {
+        &self.run_roll
+    }
+
+    /// The loot drops held for the run since the last call ((item, count) a line; none outside a
+    /// run). The glue carries them to the game, which holds them in the run loot (the game's
+    /// record 4): one door with the item balls' finds (Duotone's src/code/dungeon/run.cpp).
+    pub fn take_run_finds(&mut self) -> Vec<(u16, u32)> {
+        std::mem::take(&mut self.run_finds)
     }
 
     /// The trainer the player battles (for its Foe AI level) and the game's Challenge Mode.
@@ -889,6 +967,9 @@ impl<'e> Host<'e> {
             self.read_early_affixes(snap);
         }
         if self.waiting == Purpose::Start && self.outbox.is_empty() {
+            // level sync (host/sync.rs): who battles at another level, decided before anything
+            // reads the parties for the engine
+            self.decide_level_sync(snap);
             // Pick four: the team preview happens before command 1 (host/pick.rs)
             match self.pick_four_start(snap) {
                 Ok(true) => {}
@@ -978,7 +1059,10 @@ impl<'e> Host<'e> {
         }
         match self.waiting {
             Purpose::Start if self.remote.is_some() => self.remote_start(snap)?,
-            Purpose::Start => self.send(ACMD_SETUP, Vec::new(), Purpose::Setup),
+            Purpose::Start => {
+                self.push_level_sync(); // (before command 1: the send-out shows the synced levels)
+                self.send(ACMD_SETUP, Vec::new(), Purpose::Setup);
+            }
             Purpose::Setup => self.start_battle(snap)?,
             Purpose::Play | Purpose::PlayWaits | Purpose::Take | Purpose::Arrange | Purpose::End => {
                 bail!("nothing was decided after the last commands")
@@ -1053,7 +1137,9 @@ impl<'e> Host<'e> {
         // a dungeon's loot (its area file): wild Pokémon defeated drop items
         if let Some(d) = self.dungeon {
             let seed = self.setup.seed.unwrap_or_else(|| self.roll_seed());
-            tr.loot = crate::dungeons::LootRoller::new(d, &self.data.names, seed);
+            // (the run's Treasure Sense makes it drop more)
+            let boost = runs::loot_boost(&self.run_roll).unwrap_or((1, 1));
+            tr.loot = crate::dungeons::LootRoller::new(d, &self.data.names, seed, boost);
         }
         self.battle = Some(battle);
         if self.ai.is_empty() {
@@ -1107,7 +1193,7 @@ impl<'e> Host<'e> {
     /// Engine 9: the affixes each Pokémon goes into the battle with. Ours (and a partner's) are
     /// the ones in their own data; a trainer's are set by hand (src/vgc/teams.json → the
     /// compiled-in ai_levels table); a wild Pokémon rolls its rarity and affixes now (seeded,
-    /// src/affixes.json's odds) unless its data already has some, and the roll is queued for
+    /// src/party_tier.json's odds: [`crate::dungeons::wild_odds`]) unless its data already has some, and the roll is queued for
     /// the emulator to write into the game's copies of it, so a caught one keeps them.
     fn assign_affixes(&mut self, parties: &mut [Vec<Read>]) {
         use duo_engine::affixes;
@@ -1161,16 +1247,10 @@ impl<'e> Host<'e> {
                             self.rolled.insert(pid, f.clone());
                             f
                         }
-                        // a dungeon's own odds (much rarer things than the routes: its area file)
+                        // the odds for where it is (a dungeon's rarer, strong ones' rarer still) and
+                        // the party tier: src/party_tier.json, chosen in one place
                         None => {
-                            // (shaking grass / a dust cloud there: its own, higher odds)
-                            let odds = self.dungeon.and_then(|d| {
-                                if self.phenomenon {
-                                    d.rustling_rarity.as_ref().or(d.rarity.as_ref())
-                                } else {
-                                    d.rarity.as_ref()
-                                }
-                            });
+                            let odds = self.wild_odds().odds;
                             self.rolled
                                 .entry(pid)
                                 .or_insert_with(|| affixes::roll_with(&types, seed, odds))
@@ -1255,15 +1335,17 @@ impl<'e> Host<'e> {
         }
     }
 
-    /// A dungeon's shaking grass / dust cloud battle (docs/BATTLE_ENGINE.md "Patch Pokémon with
-    /// hand sets"): each wild Pokémon whose species has a `wild.rustling_sets` entry battles with
+    /// A dungeon's battle with strong wild Pokémon (every shaking grass / dust cloud battle and 1
+    /// in 3 ordinary ones: docs/BATTLE_ENGINE.md "Patch Pokémon with hand sets"; docs/GAME_FACTS.md
+    /// "Wild levels"): each wild Pokémon whose species has a `wild.rustling_sets` entry (the build
+    /// keeps those to species only the patches draw: crate::dungeons) battles with
     /// that set (moves with full PP, held item, ability, nature, IVs 31, EVs), and the set is
     /// queued for the emulator to write into the game's copies of it, so a caught one keeps it
     /// (the moves at the end through [`END_MON_MOVES`]: the game writes the party back from its
     /// own `BattleMon`, which still has the moves it was made with). Called at every party read:
     /// the game's `BattleMon` keeps its own moves, so the set goes on again each time.
     fn apply_dungeon_sets(&mut self, parties: &mut [Vec<Read>]) {
-        let Some(dungeon) = self.dungeon.filter(|_| self.phenomenon && self.wild() && self.remote.is_none())
+        let Some(dungeon) = self.dungeon.filter(|_| self.strong_wild && self.wild() && self.remote.is_none())
         else {
             return;
         };
@@ -1385,8 +1467,15 @@ impl<'e> Host<'e> {
         std::mem::take(&mut self.set_writes)
     }
 
+    /// The odds this battle's wild Pokémon roll their rarity with: where it is (a dungeon or
+    /// not), strong or not, the party tier ([`crate::dungeons::wild_odds`], docs/PARTY_TIER.md).
+    fn wild_odds(&self) -> crate::dungeons::WildOdds {
+        crate::dungeons::wild_odds(self.dungeon, self.strong_wild, self.party_tier)
+    }
+
     /// The new-game settings the relay published with Ask (docs/BATTLE_ENGINE.md "New-game
-    /// settings"). Pick four off only when nobody forced it ([`Host::set_pick_four`]).
+    /// settings"), with the battle's place and the party tier. Pick four off only when nobody
+    /// forced it ([`Host::set_pick_four`]).
     fn apply_game_settings(&mut self, snap: &Snapshot) {
         self.level_cap_off = snap.level_cap_off;
         if snap.affixes_off && !self.affixes_off {
@@ -1407,13 +1496,28 @@ impl<'e> Host<'e> {
             && let Some(d) = crate::dungeons::for_zone(zone)
         {
             self.dungeon = Some(d);
-            self.phenomenon = snap.phenomenon;
-            let from = if snap.phenomenon {
-                " (shaking grass / a dust cloud: its rustling_rarity odds)"
-            } else {
-                ""
-            };
+            self.strong_wild = snap.strong_wild;
+            let from = if snap.strong_wild { " (strong wild Pokémon: the strong odds)" } else { "" };
             self.log.push(format!("dungeon: {} (zone {zone}): its rarity odds and loot{from}", d.name));
+        }
+        // a dungeon run: its effects when this battle is in its rooms (never a VS battle)
+        if let Some(run) =
+            self.run.as_ref().filter(|r| !r.roll.is_empty() && !self.versus() && r.applies(snap.zone))
+        {
+            self.run_roll = run.roll.clone();
+            self.log.push(format!("run: dungeon {}, its effects: {}", run.dungeon, self.run_roll.names()));
+        }
+        // ... and its loot is the run's, whether or not the roll has come yet
+        self.run_holds = self.run.as_ref().is_some_and(|r| !self.versus() && r.applies(snap.zone));
+        // the party tier (relay v6; none from an older relay): the wild Pokémon's odds row
+        self.party_tier = snap.party_tier.unwrap_or_default();
+        if self.wild() && !self.versus() && !self.affixes_off {
+            let known = if snap.party_tier.is_some() { "" } else { " (not known: an older relay)" };
+            self.log.push(format!(
+                "party tier: {}{known} ({})",
+                self.party_tier.word(),
+                self.wild_odds().shown()
+            ));
         }
     }
 
@@ -1621,7 +1725,9 @@ impl<'e> Host<'e> {
             None
         };
         let raw_head = bytes.party.get(..8).map_or_default(<[u8]>::to_vec);
-        Ok(Read { party: pm, mon, pid, raw_head })
+        let mut read = Read { party: pm, mon, pid, raw_head };
+        self.sync_read(&mut read); // above the level cap: as the synced battle has it
+        Ok(read)
     }
 
     fn base_hp(&self, species: u16, form: u8) -> u16 {
@@ -1678,7 +1784,7 @@ impl<'e> Host<'e> {
                     {
                         pm.experience = exp; // a guest's Pokémon: its own level cap and bank
                     }
-                    self.remote_vs_level(r, &mut pm);
+                    self.sync_engine_mon(r, &mut pm); // VS at level 50 (a cap sync is in the read)
                     let mut member = pm.to_battler(names).with_context(|| format!("side {s} member {k}"))?;
                     member.name = name.clone();
                     if !abilities {
@@ -1713,6 +1819,7 @@ impl<'e> Host<'e> {
                 seed: self.setup.seed,
                 mega: self.setup.mega,
                 sides: engine_sides,
+                run_effects: self.run_roll.clone(),
             };
             // a shared battle: a player who is away may `pass` (their Pokémon idle)
             let started = self.engine.start_with(&setup, pick, self.remote.is_some());
@@ -1927,7 +2034,8 @@ impl<'e> Host<'e> {
                 foe_choices.push((foe, choice));
             }
         }
-        let acts = actions(&snap.answers[0].data);
+        let mut acts = actions(&snap.answers[0].data);
+        self.refuse_run_items(&mut acts)?;
         let request = self.request("me");
         let ours = self.engine_choice("me", &acts, request.as_ref(), true)?;
         self.mega = [false; 3];
@@ -1938,7 +2046,8 @@ impl<'e> Host<'e> {
         // (an ally with nobody left on the field isn't asked)
         if let Some(ally) = ally.filter(|_| waiting.iter().any(|w| w == "ally")) {
             let request = self.request("ally");
-            let acts = actions(&snap.answers[ally].data);
+            let mut acts = actions(&snap.answers[ally].data);
+            self.refuse_run_items(&mut acts)?;
             let theirs = self.engine_choice("ally", &acts, request.as_ref(), false)?;
             if self.choose("ally", &theirs, false).is_err() {
                 self.choose("ally", "randomall", false)?;
@@ -2031,7 +2140,7 @@ impl<'e> Host<'e> {
                 }
                 ACTION_RUN => "escape".to_owned(),
                 ACTION_SHIFT => "shift".to_owned(),
-                ACTION_ITEM => self.item_choice(act, me, team_map)?,
+                ACTION_ITEM => self.item_choice(tr, act, me, team_map)?,
                 _ => {
                     let mv = ((act >> 7) & 0xFFFF) as u16;
                     let slot = mon.moves.iter().position(|&m| m == mv).unwrap_or(0);
@@ -2079,30 +2188,75 @@ impl<'e> Host<'e> {
         Ok(parts.join(";"))
     }
 
-    /// An item from the Bag (BattleActionParam kind 2) in battler's words: `item potion,-2`
-    /// (party slot 2 of the team as the engine was given it), `item xattack` (the Pokémon whose
-    /// turn it is), `item pokeball` (the lone wild foe), `item ether,-1,hydropump` (a move).
-    fn item_choice(&self, act: u32, me: &Player, team_map: &[usize]) -> Result<String> {
-        let item = ((act >> 7) & 0xFFFF) as u16;
-        let member = ((act >> 4) & 7) as usize;
-        let param = ((act >> 23) & 0xFF) as usize;
-        let names = &self.data.names;
-        let name = names.items.name(item).with_context(|| format!("item {item} isn't in the name table"))?;
+    /// A Bag item by the game's number: its name in the table, who battler lets it be used on,
+    /// what it asks for (an Ether: a move slot) and whether it is a Poké Ball.
+    fn bag_item(&self, item: u16) -> Result<BagItem<'_>> {
+        let name = self
+            .data
+            .names
+            .items
+            .name(item)
+            .with_context(|| format!("item {item} isn't in the name table"))?;
         let dex = self.engine.dex()?;
         let found = dex
             .items
             .get_by_id(&battler::Id::from(name))
             .with_context(|| format!("battler has no item {name:?}"))?;
+        Ok(BagItem {
+            name,
+            target: found.data.target,
+            input: found.data.input,
+            ball: found.data.flags.contains(&battler::ItemFlag::Ball),
+        })
+    }
+
+    /// A dungeon run's **No Medicine** (X2, crate::runs::refuses_item): each Bag item in one
+    /// player's answers that it refuses (every item but a Poké Ball)
+    /// becomes a Fight answer with no move picked, which the engine plays as the Pokémon's first
+    /// move with its target chosen as for any move. Done on the answers, before they become the
+    /// engine's choice, so nothing after it (a battle together's item users) counts an item that
+    /// was never used; the item stays in the Bag (it leaves only once the engine uses one). The
+    /// battle panel doesn't grey the Bag yet (branch 4, docs/DUNGEON_REVAMP.md section 9): until it
+    /// does, this is what the player meets; then it stays as a guard behind the greying.
+    pub(crate) fn refuse_run_items(&mut self, acts: &mut [u32]) -> Result<()> {
+        if !self.run_roll.has("no_medicine") {
+            return Ok(());
+        }
+        for act in acts.iter_mut().filter(|a| **a & 15 == ACTION_ITEM) {
+            let item = self.bag_item(((*act >> 7) & 0xFFFF) as u16)?;
+            if runs::refuses_item(&self.run_roll, item.ball) {
+                let note = format!(
+                    "run: No Medicine refused the {}; the Pokémon uses its first move instead",
+                    item.name
+                );
+                self.log.push(note);
+                *act = ACTION_FIGHT;
+            }
+        }
+        Ok(())
+    }
+
+    /// An item from the Bag (BattleActionParam kind 2) in battler's words: `item potion,-2`
+    /// (party slot 2 of the team as the engine was given it), `item xattack` (the Pokémon whose
+    /// turn it is), `item pokeball,2` (a ball at the foe in the engine's foe position 2: the
+    /// action's target, bits 4–6, is the foe's battle position, 0 = not chosen: the first foe on
+    /// the field; docs/BATTLE_ENGINE.md "Plan: balls in wild doubles"), `item ether,-1,hydropump`
+    /// (a move).
+    fn item_choice(&self, tr: &Translator, act: u32, me: &Player, team_map: &[usize]) -> Result<String> {
+        let item = ((act >> 7) & 0xFFFF) as u16;
+        let member = ((act >> 4) & 7) as usize;
+        let param = ((act >> 23) & 0xFF) as usize;
+        let names = &self.data.names;
+        let BagItem { name, target, input, .. } = self.bag_item(item)?;
         let mut text = format!("item {}", battler_id(name));
         // the game's party order → the team as the engine has it
         let team = me.order.get(member).copied().unwrap_or(member);
-        match found.data.target {
+        match target {
             Some(battler::ItemTarget::Party) => text += &format!(",-{}", team_slot(team_map, team) + 1),
-            // (no item of Gen 5 aims at one foe of several; the game's Bag has none)
-            Some(battler::ItemTarget::Foe) => text += ",1",
+            Some(battler::ItemTarget::Foe) => text += &format!(",{}", foe_number(tr, me, member as u32)),
             _ => {}
         }
-        if found.data.input == Some(battler::ItemInput::MoveSlot) {
+        if input == Some(battler::ItemInput::MoveSlot) {
             // an Ether: the parameter is the move slot
             let mv = me.mons.get(team).and_then(|m| m.moves.get(param)).copied().unwrap_or(0);
             let move_name =
@@ -2156,13 +2310,20 @@ impl<'e> Host<'e> {
     }
 
     /// A dungeon's loot drops go into the game's bag (relay request 3 with `size` bit 31, before
-    /// the turn is shown, as [`Host::take_items`]). A relay that can't add (no zone in its
+    /// the turn is shown, as [`Host::take_items`]); in a run's battle they are held for the run
+    /// instead ([`Host::take_run_finds`]). A relay that can't add (no zone in its
     /// mailbox) never gets here: the translator only drops loot in a dungeon it named.
     fn give_items(&mut self, items: &[u16]) {
         let mut sorted = items.to_vec();
         sorted.sort_unstable();
         for run in sorted.chunk_by(|a, b| a == b) {
             if run[0] == 0 {
+                continue;
+            }
+            if self.run_holds {
+                // the run's: held for it (the glue carries it to the game's run loot), not the Bag
+                self.log.push(format!("loot: item {} x{} held for the run", run[0], run.len()));
+                self.run_finds.push((run[0], run.len() as u32));
                 continue;
             }
             if !self.give_items {
@@ -2184,16 +2345,14 @@ impl<'e> Host<'e> {
     fn decide(&mut self, out: &Output) -> Result<bool> {
         self.items_used.extend(&out.items_used);
         self.last_recalled = out.recalled.clone();
-        if out.caught.is_some() {
-            self.caught = out.caught;
-        }
+        self.caught.extend(out.caught.iter().copied());
         if out.escaped {
             self.end(RESULT_RAN)?;
             return Ok(false);
         }
         if let Some(winner) = out.winner {
             self.end(match winner {
-                0 if self.caught.is_some() => RESULT_CAUGHT,
+                0 if !self.caught.is_empty() => RESULT_CAUGHT,
                 0 => RESULT_WON,
                 -1 => RESULT_DRAW,
                 _ => RESULT_LOST,
@@ -2435,6 +2594,7 @@ impl<'e> Host<'e> {
         let me = tr.player("me").context("no player me")?;
         let rewards = tr.rewards.as_ref();
         let mut mons = Vec::new();
+        let mut notes = Vec::new();
         for a in &after {
             let (Some(mon), Some(start)) = (me.mons.get(a.slot), self.ours.get(a.slot)) else { continue };
             let pp = a.end_pp(&start.moves);
@@ -2447,19 +2607,26 @@ impl<'e> Host<'e> {
             };
             // the EXP the game got (the level cap's way), battler's without rewards
             let exp = rewards.and_then(|r| r.mon(mon.ident)).map_or(a.experience, |e| e.exp);
+            // a synced Pokémon's HP on its real scale (host/sync.rs)
+            let (hp, synced) = self.sync_end_hp(mon.ident, a.hp);
+            notes.extend(synced);
             mons.push(EndMon {
                 id: mon.ident as u8,
                 flags: END_MON_HP | END_MON_EXP | END_MON_PP | END_MON_ITEM | END_MON_FORM,
-                hp: a.hp,
+                hp,
                 exp,
                 item,
                 pp,
                 form: start.form,
             });
         }
+        // the run's Second Wind: after a won battle, ours still standing heal a little
+        let won = matches!(result, RESULT_WON | RESULT_CAUGHT);
+        if let Some(note) = runs::second_wind(&self.run_roll, won, &mut mons, me) {
+            self.log.push(note);
+        }
         let (mut flags, mut caught_pos) = (END_COPY_CLIENTS, 6);
         let mut end_rewards = Vec::new();
-        let mut notes = Vec::new();
         if let Some(r) = rewards {
             flags |= END_REWARDS;
             for e in &r.mons {
@@ -2484,12 +2651,14 @@ impl<'e> Host<'e> {
             }
         }
         self.log.extend(notes);
-        if let Some(c) = self.caught.filter(|_| result == RESULT_CAUGHT) {
-            // the game builds the caught Pokémon from the server's copy of the foe's (the
+        if result == RESULT_CAUGHT && !self.caught.is_empty() {
+            // the game builds each caught Pokémon from the server's copy of the foe's (the
             // clients' copied over it: status, PP), with the engine's HP
-            mons.push(self.caught_mon(c)?);
-            flags |= END_CAUGHT;
-            caught_pos = c.member;
+            for c in self.caught.clone() {
+                mons.push(self.caught_mon(c)?);
+            }
+            let (pos, caught_flags) = caught_end(&self.caught);
+            (caught_pos, flags) = (pos, flags | caught_flags);
         }
         let words = ["lost", "won", "a draw", "fled", "the foe fled", "caught"];
         self.log.push(format!("the end: {} (result {result})", words.get(result as usize).unwrap_or(&"?")));
@@ -2499,6 +2668,22 @@ impl<'e> Host<'e> {
         ));
         Ok(())
     }
+}
+
+/// The end request's (`caughtPos`, flags) for these catches, in the order they were caught: the
+/// first's place in the foe's party in bits 0–7 (BtlSetup +0xAC: the game's own catch), each
+/// other's as bit 8 + its place (relay version 8: BtlSetup +0xAE, stored after the first by the
+/// game's return); flags `END_CAUGHT`, and `END_CAUGHT_MORE` with more than one. None caught:
+/// (6, 0), the game's "nothing caught".
+pub(crate) fn caught_end(catches: &[Caught]) -> (u32, u32) {
+    let Some((first, rest)) = catches.split_first() else { return (6, 0) };
+    let pos = rest
+        .iter()
+        .map(|c| c.member)
+        .filter(|&m| m < 6 && m != first.member)
+        .fold(first.member, |pos, m| pos | 1 << (CAUGHT_MORE_SHIFT + m));
+    let flags = if rest.is_empty() { END_CAUGHT } else { END_CAUGHT | END_CAUGHT_MORE };
+    (pos, flags)
 }
 
 /// Frames the host waits for the clients' Pokémon after a level-up's move screens.
@@ -2569,6 +2754,25 @@ fn needs_switch(request: &Value) -> Vec<u32> {
         .map_or_default(|a| a.iter().filter_map(Value::as_u64).map(|v| v as u32).collect())
 }
 
+/// The engine's number for a foe an item aims at (a Poké Ball): its side position, 1-based, from
+/// the game's battle position `pos`. A position that isn't a foe's on the field (0: not chosen)
+/// = the first foe on the field (the lone foe of a single), else 1.
+fn foe_number(tr: &Translator, me: &Player, pos: u32) -> i64 {
+    // (a player's `active` is keyed by the engine's side position, 1-based: base + place + 1)
+    if let Some((p, place)) = at_position(tr, pos) {
+        let them = &tr.players[p];
+        let key = them.base + place as u32 + 1;
+        if them.side != me.side && them.active.contains_key(&key) {
+            return i64::from(key);
+        }
+    }
+    tr.players
+        .iter()
+        .filter(|p| p.side != me.side)
+        .find_map(|p| p.active.keys().next().copied())
+        .map_or(1, i64::from)
+}
+
 /// Who stands at a battle position: (player index, place 0-based).
 fn at_position(tr: &Translator, pos: u32) -> Option<(usize, usize)> {
     tr.players
@@ -2600,4 +2804,19 @@ fn forced_test_set(var: &str, k: usize, names: &Names) -> Option<duo_engine::aff
     let (rarity, keys) = one.split_once(':')?;
     let keys: Vec<String> = keys.split(',').map(str::to_owned).collect();
     affixes::from_keys(rarity, &keys, names).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caught_end_names_the_first_and_marks_the_others() {
+        let c = |member| Caught { player: 1, mon: member as usize, ident: 12 + member, member };
+        assert_eq!(caught_end(&[]), (6, 0), "nothing caught");
+        assert_eq!(caught_end(&[c(2)]), (2, END_CAUGHT), "one: as the game's own");
+        let both = END_CAUGHT | END_CAUGHT_MORE;
+        assert_eq!(caught_end(&[c(0), c(1)]), (1 << 9, both), "place 0 first, place 1 as bit 8 + 1");
+        assert_eq!(caught_end(&[c(1), c(0)]), (1 | 1 << 8, both), "the order they were caught in");
+    }
 }

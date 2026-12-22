@@ -246,7 +246,7 @@ impl Host<'_> {
     /// The picks go to the engine (its battle then sends out the leads), and the requests for
     /// the game: the relay's arrange, then command 1.
     fn finish_preview(&mut self) -> Result<()> {
-        self.remote_push_level50(); // a VS battle at level 50: before the arrange
+        self.push_level_sync(); // level sync (VS at level 50; ours above the cap): before the arrange
         let Some(p) = self.pick.as_ref() else { bail!("no team preview") };
         if !p.previewing {
             self.send(super::ACMD_SETUP, Vec::new(), Purpose::Setup);

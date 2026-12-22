@@ -1,0 +1,27 @@
+{
+  "_doc": "The party tier rule's cases (docs/PARTY_TIER.md, GLOSSARY.md \"Party tier\"), shared by its two implementations (kept here, in the engine, so the public source tree carries it): Rust duo_engine::party_tier (engine/core/tests/party_tier.rs) and the game's C++ src/code/include/party_tier.h (tests/code/party_tier, run by tests/test_party_tier_code.py). party: each Pokemon's rarity byte (record 0x43 bits 0-2: 0 plain ... 4 Legendary, 5-7 meaningless), or {\"rarity\": n, \"egg\": true} for an Egg. partner: the PartnerTier story variable's value (0 none ... 4; anything above 4 is none). affixes_off: the new-game setting. tier: the answer (none, trained, gifted, champion, legendary). next / reach (some cases): the count to the next tier, duo_engine::party_tier::progress (the tier above the one that counts, null at Legendary or with affixes off; how many of the party's own reach it); the C++ copy has no progress and skips them. min_count: the cases assume src/party_tier.json's (both tests check it).",
+  "min_count": 3,
+  "cases": [
+    {"name": "no party", "party": [], "tier": "none", "next": "trained", "reach": 0},
+    {"name": "one Trained", "party": [1], "tier": "none", "next": "trained", "reach": 1},
+    {"name": "two Trained, four plain", "party": [1, 1, 0, 0, 0, 0], "tier": "none", "next": "trained", "reach": 2},
+    {"name": "three Trained", "party": [1, 1, 1], "tier": "trained"},
+    {"name": "three Gifted", "party": [2, 2, 2], "tier": "gifted", "next": "champion", "reach": 0},
+    {"name": "three Legendary", "party": [4, 4, 4], "tier": "legendary"},
+    {"name": "six Legendary", "party": [4, 4, 4, 4, 4, 4], "tier": "legendary", "next": null, "reach": 0},
+    {"name": "two Legendary and a Trained reach Trained together", "party": [4, 4, 1, 0, 0, 0], "tier": "trained", "next": "gifted", "reach": 2},
+    {"name": "Legendary, Champion, Gifted: three reach Gifted", "party": [4, 3, 2, 0, 0, 0], "tier": "gifted"},
+    {"name": "two of each from Gifted up: four reach Champion", "party": [4, 4, 3, 3, 2, 2], "tier": "champion", "next": "legendary", "reach": 2},
+    {"name": "the highest wins, not the most", "party": [3, 3, 3, 1, 1, 1], "tier": "champion"},
+    {"name": "two Gifted and a Gifted Egg", "party": [2, 2, {"rarity": 2, "egg": true}], "tier": "none", "next": "trained", "reach": 2},
+    {"name": "an Egg doesn't stop three others", "party": [2, {"rarity": 4, "egg": true}, 2, 2], "tier": "gifted"},
+    {"name": "rarity bytes 5-7 count as plain", "party": [5, 6, 7], "tier": "none"},
+    {"name": "rarity bytes 5-7 beside three Gifted", "party": [7, 7, 7, 2, 2, 2], "tier": "gifted"},
+    {"name": "a partner's higher tier counts", "party": [1, 1, 1], "partner": 2, "tier": "gifted", "next": "champion", "reach": 0},
+    {"name": "a partner's lower tier doesn't", "party": [3, 3, 3], "partner": 1, "tier": "champion"},
+    {"name": "a partner alone", "party": [], "partner": 4, "tier": "legendary"},
+    {"name": "a partner value above 4 is none", "party": [1, 1, 1], "partner": 9, "tier": "trained"},
+    {"name": "affixes off: always none", "party": [4, 4, 4, 4, 4, 4], "partner": 4, "affixes_off": true, "tier": "none", "next": null, "reach": 0},
+    {"name": "affixes off with a plain party", "party": [0, 0, 0], "affixes_off": true, "tier": "none"}
+  ]
+}

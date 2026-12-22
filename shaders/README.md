@@ -12,6 +12,15 @@ Shaders written once and used in two places:
   into one program (each `duo_post` renamed; `duo_effect` 0 Mega / 1 rarity / 2–3 leave picks one). OpenGL only (PC and Android GLES 3); the software renderer
   skips it; Settings → Video "Battle effects" turns it off. Later: a per-object hook keyed on what
   the DS draws (a battle Pokémon's texture slot, docs/MAP_STUDIO.md "OpenGL view and shaders").
+- **Our melonDS's object stage** (since 2026-12-16, `IronObjects.cpp` and the GL renderer's
+  `DuoObjects`): the *object* hooks of `unown_glow.glsl`, `essence_smoke.glsl` and
+  `dark_copy.glsl`, on the polygons the game tags with a polygon ID (Duotone's in-game effects,
+  docs/OWN_CODE.md "In-game effects"), only while the game draws its effects. melonDS knows a
+  pixel's colour, texel and texture coordinate (`uv` 0..1 over the texture), not its place:
+  `world`, `normal`, `face_normal`, `to_eye` and `distance` are 0; `duo_color` is white,
+  `duo_strength` 1, `duo_time` the emulated seconds. All three files go into one program, so a
+  helper function needs a name of its own (or goes in `include/duo.glsl`, as `duo_noise` did). Keep an opaque
+  object's alpha at 1: melonDS sorts polygons into opaque and translucent before the hook runs.
 
 Every file is plain **GLSL ES 3.0 / WebGL2-compatible** code (it also compiles as desktop GLSL
 3.30). Don't write a `#version` line or precisions: the host adds them for its GPU.
@@ -20,7 +29,7 @@ Every file is plain **GLSL ES 3.0 / WebGL2-compatible** code (it also compiles a
 
 | File | Hooks | What it does |
 |---|---|---|
-| `include/duo.glsl` | — | Helpers every host puts before your file: `duo_luma`, `duo_hash`, `duo_bands`, `duo_rgb555`, `duo_apply_fog` |
+| `include/duo.glsl` | — | Helpers every host puts before your file: `duo_luma`, `duo_hash`, `duo_noise`, `duo_bands`, `duo_rgb555`, `duo_apply_fog` |
 | `ds_default.glsl` | object + post | The DS colour, a two-band directional shade, optional fog, RGB555 rounding; dark outlines where the depth jumps (like the DS's edge marking) |
 | `rim_glow.glsl` | object | Edges facing away from the camera glow in `duo_color`, pulsing |
 | `colour_grade.glsl` | post | Warm evening grade, more saturation, vignette |
@@ -29,6 +38,9 @@ Every file is plain **GLSL ES 3.0 / WebGL2-compatible** code (it also compiles a
 | `rarity_flash.glsl` | post | A rare Pokémon appearing in battle, up to four at once: Trained a green glint, Gifted a blue flash, Champion a pink burst, Legendary the screen dims in a shower of amber light (melonDS drives it with `duo_spots` / `duo_spot_info`; Map Studio shows the four tiers in a row, looping every 2 s) |
 | `trainer_leave.glsl` | post | A beaten trainer going home: "time" (Floccesy Woods) twists into a spinning clock ring and flashes away, "rift" (Rift Grotto) is pulled into a pink tear in space that snaps shut (melonDS effects 2 / 3, `duo_spot_info[0]` = sprite height, the delete moment, seed, length; Map Studio loops both, 2 s each; docs/MAP_STUDIO.md "Trainers who leave") |
 | `flyover_sky.glsl` | post | Map Studio flythroughs' sky: a time-of-day gradient (dawn / golden / day / dusk / cave), two drifting cloud decks, sun glow and light shafts, the distance fading into the horizon's colour so a map's edge never shows (`duo_effect` = the light, `duo_color` = fog start, fog full, wind, sun yaw; `duo_strength` = sun height) |
+| `unown_glow.glsl` | object | A swarming Unown as dark ink in the trailer's hue (the vertex colour: blue in front, violet at the sides, dim blue behind), never black, its small eye bright and pulsing, a coloured rim round it in the quad's empty texels (melonDS: the game's Unown quads, polygon ID 56, drawn in the translucent pass too) |
+| `essence_smoke.glsl` | object | The dark essence off a boss's dark copy as soft smoke, churning and fraying at the edges, a violet glow where it's thick (melonDS: the essence puffs, IDs 57-60) |
+| `dark_copy.glsl` | object | A boss's dark copy with violet veins of essence flowing up through it (across its sprite's own picture, `local`: the model's frames are stacked in one texture); its red eyes glow, so they show through the essence's smoke (melonDS: the dark copy's sprite, ID 15) |
 
 ## Writing one
 
@@ -79,11 +91,27 @@ Every stage:
 | `vec4 duo_fog_color`, `vec2 duo_fog_range` | fog colour (a = on) and start / full distances |
 
 Vertex stage: `struct DuoVertex { vec3 position; vec3 normal; vec2 uv; vec4 color; }` (world
-units; `normal` may be zero), `mat4 duo_model`.
+units; `normal` one long, or zero when the model has none), `mat4 duo_model` (the object's
+placement, model → world), `mat3 duo_normal` (turns normals as `duo_model` turns points: its
+inverse transpose, up to a size).
 
 Object stage: `struct DuoFragment { vec3 world, normal, face_normal, to_eye; float distance; vec2
-uv; vec4 color, texel; bool textured; int poly_mode; bool lit; }` and `vec4
-duo_ds_colour(DuoFragment)` (modulate / decal like the DS). Return alpha as the DS would:
+uv; vec4 uv_rect; vec2 local, texel_size; vec4 color, texel; bool textured; int poly_mode; bool
+lit; float seed; }`, `vec4 duo_ds_colour(DuoFragment)` (modulate / decal like the DS) and `vec4
+duo_texel_at(vec2 uv)` (the texture at another place: a hook looking round its pixel, e.g. a
+glow). `seed` is 0..1 per object where the host can tell objects apart (melonDS: from the
+polygon's texture slot and ID, so the Unown of one letter share it; Map Studio: 0).
+
+`uv` is over the whole texture. `uv_rect` is the polygon's own part of it as uv (lowest x, y,
+highest x, y: melonDS works it out from the polygon's vertices before the screen's edge clips
+them, so one frame of a sprite whose frames are stacked in one texture; Map Studio gives the
+whole texture), `local` is 0..1 across `uv_rect` (clamped to it in both hosts), and
+`texel_size` is one texel as uv. Untextured, `local` and `texel_size` are 0 and `uv_rect` means
+nothing. The rectangle is **per polygon**: a sprite drawn as one quad gets its whole picture,
+but each triangle of a mesh gets only its own corner of the texture, so `local` jumps at every
+edge of a model: use it on sprites, not meshes. Use these rather than a texture's size or
+layout: a hook that draws across the picture uses `local`, one that looks a few texels round
+its pixel steps by `texel_size` and treats what lies outside `uv_rect` as not its own. Return alpha as the DS would:
 pixels with alpha ≥ 30.5/31 are opaque, lower ones are blended in a second pass, below 0.5/31
 they vanish (the DS's / melonDS's alpha rules).
 

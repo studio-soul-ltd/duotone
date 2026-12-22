@@ -34,6 +34,22 @@ pub struct Place {
     pub capacity: u16,
 }
 
+/// Where a stored Pokémon stands on its place's ground (piece 4b-4, ADR 0004): `x` across and `z`
+/// deep from the place's north-west corner, in [`Spot::PER_TILE`]ths of a tile. The store only keeps
+/// it and follows it through the moves; what is free ground there is the renderer's to say (it
+/// knows the floor: `flyview`'s `Island::free_spot`), so a spot that a building or another
+/// Pokémon later covers is stood next to, not refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Spot {
+    pub x: u16,
+    pub z: u16,
+}
+
+impl Spot {
+    /// A spot's units in one tile (a sixteenth of a tile: finer than a finger can aim).
+    pub const PER_TILE: u16 = 16;
+}
+
 /// One stored Pokémon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
@@ -50,6 +66,14 @@ pub struct Member {
     /// rules count it in, so work loses nothing to the rounding. Lost (under 32 EXP) when the
     /// Pokémon leaves the store.
     pub bank_rest: u8,
+    /// Where it stands on its place (`None`: not placed yet, the island gives it a free spot the
+    /// next time it shows, then remembers it).
+    pub spot: Option<Spot>,
+    /// Island seconds it has worked and not been paid for yet (F2: a job's pay for every
+    /// [`crate::gains::PAY_SECONDS`], paid as its jobs finish; under that once paid). It goes
+    /// with the Pokémon from job to job; when it leaves the store its whole pays are paid
+    /// (crate::work::pay_out) and only the rest, under one pay, is lost.
+    pub worked: u32,
 }
 
 /// The store.
@@ -59,7 +83,13 @@ pub struct Store {
     pub(crate) members: Vec<Member>,
     /// The next [`MemberId`] to give.
     pub(crate) next_id: u32,
+    /// How many times the "isn't a good fit" heads-up has been shown (D1, F1): it shows while
+    /// this is under [`FIT_TIPS_MAX`]; "Don't tell me again" sets it to the most.
+    pub(crate) fit_tips: u8,
 }
+
+/// The heads-up shows this many times at most (D1).
+pub const FIT_TIPS_MAX: u8 = 3;
 
 impl Default for Store {
     fn default() -> Self {
@@ -74,7 +104,24 @@ impl Store {
             places: vec![Place { kind: PlaceKind::Meadow, capacity: START_SPACE }],
             members: Vec::new(),
             next_id: 1,
+            fit_tips: 0,
         }
+    }
+
+    /// The "isn't a good fit" heads-up should show when a Pokémon that doesn't fit is chosen
+    /// (D1: three times at most, never after "Don't tell me again").
+    pub fn fit_tip(&self) -> bool {
+        self.fit_tips < FIT_TIPS_MAX
+    }
+
+    /// How many times it has shown (the most: never again).
+    pub fn fit_tips(&self) -> u8 {
+        self.fit_tips
+    }
+
+    /// The heads-up was shown; `never`: the player chose "Don't tell me again".
+    pub(crate) fn fit_tip_seen(&mut self, never: bool) {
+        self.fit_tips = if never { FIT_TIPS_MAX } else { self.fit_tips.saturating_add(1).min(FIT_TIPS_MAX) };
     }
 
     pub fn places(&self) -> &[Place] {
@@ -134,7 +181,7 @@ impl Store {
             return Err(PocketError::StoreFull);
         }
         let place = self.place_for(types).ok_or(PocketError::StoreFull)?;
-        Ok(self.push(mon, place))
+        Ok(self.push(mon, place, None))
     }
 
     /// Take a Pokémon in from an old save's PC (Q10): over the limit if need be, into a place
@@ -149,14 +196,65 @@ impl Store {
             return Err(PocketError::StoreFull);
         }
         let place = self.place_for(types).unwrap_or(0);
-        Ok(self.push(mon, place))
+        Ok(self.push(mon, place, None))
     }
 
-    /// Put a Pokémon in at `place` (also a swap with the party, which reuses the place another left).
-    pub(crate) fn push(&mut self, mon: MonBytes, place: PlaceId) -> MemberId {
+    /// Take a Pokémon in at the place the player chose (the PC page: one from the party or the
+    /// Battle Box put down in a Place), standing at `spot` if it was dropped on the island.
+    /// Refused when that place has no room (decision 3: never into a place at or over its
+    /// capacity) or the store is at [`STORE_MAX`].
+    pub fn admit_at(
+        &mut self,
+        mon: MonBytes,
+        place: PlaceId,
+        spot: Option<Spot>,
+    ) -> Result<MemberId, PocketError> {
+        if usize::from(place) >= self.places.len() {
+            return Err(PocketError::NoSuchPlace);
+        }
+        if self.members.len() >= STORE_MAX {
+            return Err(PocketError::StoreFull);
+        }
+        if self.room_in(place) == 0 {
+            return Err(PocketError::NoRoom);
+        }
+        Ok(self.push(mon, place, spot))
+    }
+
+    /// Take in a Pokémon the game has already let go (the PC page's deposit, after the game moved
+    /// it into the hand): at `place`, over its capacity if need be, as an old PC's move may
+    /// (decision 3's limit is the page's check before the game's half), standing at `spot` if it
+    /// was dropped on the island. Refused only for a place that doesn't exist or at [`STORE_MAX`].
+    pub fn receive_at(
+        &mut self,
+        mon: MonBytes,
+        place: PlaceId,
+        spot: Option<Spot>,
+    ) -> Result<MemberId, PocketError> {
+        if usize::from(place) >= self.places.len() {
+            return Err(PocketError::NoSuchPlace);
+        }
+        if self.members.len() >= STORE_MAX {
+            return Err(PocketError::StoreFull);
+        }
+        Ok(self.push(mon, place, spot))
+    }
+
+    /// Put a Pokémon in at `place` and `spot` (also a swap with the party, which reuses the place
+    /// and the spot another left).
+    pub(crate) fn push(&mut self, mon: MonBytes, place: PlaceId, spot: Option<Spot>) -> MemberId {
         let id = MemberId(self.next_id);
         self.next_id += 1;
-        self.members.push(Member { id, place, mon, happiness: 0, unseen_from: None, bank_rest: 0 });
+        self.members.push(Member {
+            id,
+            place,
+            mon,
+            happiness: 0,
+            unseen_from: None,
+            bank_rest: 0,
+            spot,
+            worked: 0,
+        });
         id
     }
 
@@ -167,20 +265,69 @@ impl Store {
         Some(self.members.remove(k))
     }
 
-    /// Move a stored Pokémon to another place with room.
-    pub fn move_to(&mut self, id: MemberId, place: PlaceId) -> Result<(), PocketError> {
+    /// Move a stored Pokémon to `place`, standing at `spot`. Into another place it needs room
+    /// there, and without a spot it has none until the island gives it one. Within its own place
+    /// it only stands somewhere else (a spot is needed: without one nothing changes).
+    pub fn move_to(&mut self, id: MemberId, place: PlaceId, spot: Option<Spot>) -> Result<(), PocketError> {
         if usize::from(place) >= self.places.len() {
             return Err(PocketError::NoSuchPlace);
         }
         let now = self.member(id).ok_or(PocketError::NoSuchMember)?.place;
-        if now == place {
-            return Ok(());
-        }
-        if self.room_in(place) == 0 {
+        if now != place && self.room_in(place) == 0 {
             return Err(PocketError::NoRoom);
         }
         if let Some(m) = self.member_mut(id) {
+            if now != place || spot.is_some() {
+                m.spot = spot;
+            }
             m.place = place;
+        }
+        Ok(())
+    }
+
+    /// Give stored Pokémon their spots, each in the place the island saw it in (the automatic
+    /// spots the island gave the ones that had none: piece 4b-4). All or nothing: refused when
+    /// one of them is gone (`NoSuchMember`) or lives in another place by now (`NotThere`), so a
+    /// stale answer from the island never puts anyone on another place's ground. One that has a
+    /// spot by now (the player put it down meanwhile) keeps it: a late answer never undoes a drop.
+    pub fn set_spots(&mut self, spots: &[(MemberId, PlaceId, Spot)]) -> Result<(), PocketError> {
+        for &(id, place, _) in spots {
+            if self.member(id).ok_or(PocketError::NoSuchMember)?.place != place {
+                return Err(PocketError::NotThere);
+            }
+        }
+        for &(id, _, spot) in spots {
+            if let Some(m) = self.member_mut(id) {
+                // Rust note: `get_or_insert` fills an `Option` only when it is `None`.
+                m.spot.get_or_insert(spot);
+            }
+        }
+        Ok(())
+    }
+
+    /// Two stored Pokémon of one place trade spots (a drop of one on the other: piece 4b-4). All
+    /// or nothing: refused when either is gone (`NoSuchMember`) or they live in different places
+    /// (`NotThere`: a trade never moves anyone to another place). Each comes with where the island
+    /// showed it, stood in for one with no spot stored yet (an automatic spot not remembered
+    /// yet), so the trade still swaps what the player saw.
+    pub fn trade_spots(
+        &mut self,
+        (a, shown_a): (MemberId, Option<Spot>),
+        (b, shown_b): (MemberId, Option<Spot>),
+    ) -> Result<(), PocketError> {
+        // Rust note: a pattern as a parameter, `(a, shown_a)`, takes the pair apart as it arrives.
+        let (pa, sa) =
+            self.member(a).map(|m| (m.place, m.spot.or(shown_a))).ok_or(PocketError::NoSuchMember)?;
+        let (pb, sb) =
+            self.member(b).map(|m| (m.place, m.spot.or(shown_b))).ok_or(PocketError::NoSuchMember)?;
+        if pa != pb {
+            return Err(PocketError::NotThere);
+        }
+        if let Some(m) = self.member_mut(a) {
+            m.spot = sb;
+        }
+        if let Some(m) = self.member_mut(b) {
+            m.spot = sa;
         }
         Ok(())
     }
@@ -268,12 +415,26 @@ mod tests {
     fn moving_needs_room() {
         let mut s = Store::new();
         let a = s.admit([0; 136], None).unwrap();
-        assert_eq!(s.move_to(a, 1), Err(PocketError::NoSuchPlace));
+        assert_eq!(s.move_to(a, 1, None), Err(PocketError::NoSuchPlace));
         s.places.push(Place { kind: PlaceKind::Meadow, capacity: 0 });
-        assert_eq!(s.move_to(a, 1), Err(PocketError::NoRoom));
+        assert_eq!(s.move_to(a, 1, None), Err(PocketError::NoRoom));
         s.places[1].capacity = 1;
-        assert_eq!(s.move_to(a, 1), Ok(()));
+        assert_eq!(s.move_to(a, 1, None), Ok(()));
         assert_eq!(s.member(a).unwrap().place, 1);
+    }
+
+    #[test]
+    fn admitting_at_a_place_needs_its_room() {
+        let mut s = Store::new();
+        s.places[0].capacity = 1;
+        assert_eq!(s.admit_at([0; 136], 1, None), Err(PocketError::NoSuchPlace));
+        let a = s.admit_at([1; 136], 0, None).unwrap();
+        assert_eq!(s.member(a).unwrap().place, 0);
+        assert_eq!(s.admit_at([2; 136], 0, None), Err(PocketError::NoRoom));
+        // a place over its capacity (an old PC moved across) takes nobody either
+        s.admit_from_old_pc([3; 136], None).unwrap();
+        assert_eq!(s.admit_at([4; 136], 0, None), Err(PocketError::NoRoom));
+        assert_eq!(s.members().len(), 2);
     }
 
     #[test]
@@ -294,5 +455,61 @@ mod tests {
         let a = s.admit([0; 136], None).unwrap();
         s.cheer(a, 1000);
         assert_eq!(s.member(a).unwrap().happiness, HAPPINESS_MAX);
+    }
+
+    const AT: Spot = Spot { x: 40, z: 72 };
+
+    #[test]
+    fn a_spot_follows_its_pokemon() {
+        let mut s = Store::new();
+        s.places.push(Place { kind: PlaceKind::Meadow, capacity: 4 });
+        let a = s.admit_at([1; 136], 0, Some(AT)).unwrap();
+        assert_eq!(s.member(a).unwrap().spot, Some(AT));
+        // within its own place: only where it stands changes; without a spot nothing does
+        let there = Spot { x: 8, z: 8 };
+        s.move_to(a, 0, Some(there)).unwrap();
+        assert_eq!(s.member(a).unwrap().spot, Some(there));
+        s.move_to(a, 0, None).unwrap();
+        assert_eq!(s.member(a).unwrap().spot, Some(there));
+        // into another place: its spot there, or none until the island gives it one
+        s.move_to(a, 1, None).unwrap();
+        assert_eq!((s.member(a).unwrap().place, s.member(a).unwrap().spot), (1, None));
+        s.move_to(a, 0, Some(AT)).unwrap();
+        assert_eq!((s.member(a).unwrap().place, s.member(a).unwrap().spot), (0, Some(AT)));
+    }
+
+    #[test]
+    fn a_move_within_a_full_place_needs_no_room() {
+        let mut s = Store::new();
+        s.places[0].capacity = 1;
+        let a = s.admit_at([1; 136], 0, None).unwrap();
+        assert_eq!(s.move_to(a, 0, Some(AT)), Ok(()));
+        assert_eq!(s.member(a).unwrap().spot, Some(AT));
+    }
+
+    #[test]
+    fn automatic_spots_are_all_or_nothing() {
+        let mut s = Store::new();
+        s.places.push(Place { kind: PlaceKind::Meadow, capacity: 4 });
+        let a = s.admit_at([1; 136], 0, None).unwrap();
+        let b = s.admit_at([2; 136], 0, None).unwrap();
+        // b moved away before the island's answer came: nobody is placed
+        s.move_to(b, 1, None).unwrap();
+        assert_eq!(s.set_spots(&[(a, 0, AT), (b, 0, AT)]), Err(PocketError::NotThere));
+        assert_eq!(s.member(a).unwrap().spot, None);
+        assert_eq!(s.set_spots(&[(a, 0, AT), (MemberId(99), 0, AT)]), Err(PocketError::NoSuchMember));
+        assert_eq!(s.set_spots(&[(a, 0, AT), (b, 1, Spot { x: 1, z: 2 })]), Ok(()));
+        assert_eq!(s.member(a).unwrap().spot, Some(AT));
+        assert_eq!(s.member(b).unwrap().spot, Some(Spot { x: 1, z: 2 }));
+    }
+
+    #[test]
+    fn a_trade_across_places_is_refused() {
+        let mut s = Store::new();
+        s.places.push(Place { kind: PlaceKind::Meadow, capacity: 4 });
+        let a = s.admit_at([1; 136], 0, Some(AT)).unwrap();
+        let b = s.admit_at([2; 136], 1, None).unwrap();
+        assert_eq!(s.trade_spots((a, None), (b, Some(AT))), Err(PocketError::NotThere));
+        assert_eq!((s.member(a).unwrap().spot, s.member(b).unwrap().spot), (Some(AT), None));
     }
 }

@@ -6,6 +6,9 @@
 //! like (none of these can be captured: the game's own server never sends them). Message numbers
 //! come from the game's battle texts (file 18 / 19) and ours (src/text/battle.json).
 
+mod common;
+use common::ours;
+
 use std::sync::Arc;
 
 use duo_engine_host::lookup::{Lookup, anim_move, stand_ins, state_move};
@@ -21,12 +24,6 @@ fn c(id: u16, args: &[u32]) -> Command {
 
 fn lines(raw: &[&str]) -> Vec<String> {
     raw.iter().map(|s| (*s).to_owned()).collect()
-}
-
-/// A number from src/text/battle.json (what the build appends and the translator sends).
-fn ours(part: &str, key: &str) -> u32 {
-    let v: serde_json::Value = serde_json::from_str(include_str!("../../../src/text/battle.json")).unwrap();
-    v[part][key]["line"].as_u64().unwrap() as u32
 }
 
 /// Our Sylveon against a wild Zigzagoon, both out (ours at position 0, the foe at 1).
@@ -306,7 +303,7 @@ fn infestation_holds_hurts_and_frees_in_our_words() {
         out.commands,
         vec![
             c(SET_MOVE_CONDITION, &[FOE, 8, 4 | 5 << 3 | ME << 9 | 611 << 15]),
-            c(SET_MESSAGE, &[ours("set", "infestation"), FOE, ME]),
+            c(SET_MESSAGE, &[ours("set", "infestation_by"), FOE, ME]),
             c(ANIM_BY_POS, &[1, 630]),
             c(SUBTRACT_HP, &[FOE, 15]),
             c(SIMPLE_HP, &[FOE]),

@@ -105,6 +105,12 @@ pub struct LinkState {
     pub winner: i32,
     pub shared: SharedNow,
     pub report: SharedReport,
+    /// This battle is a dungeon run's and its roll refuses every Bag item but a Poké Ball (No
+    /// Medicine, Q8: crate::runs::refuses_item): the battle panel greys them. Hosted here only (a
+    /// battle together's guest: docs/DUNGEON_REVAMP.md branch 5).
+    /// Whether a ball can be thrown at all is the game's own answer, which the panel reads
+    /// (`canBall`): with neither, it greys the whole Bag button (review finding 3).
+    pub run_refuses_items: bool,
     /// Read from Game memory; all default when [`Link::state`] got none.
     pub view: BattleView,
 }
@@ -292,6 +298,11 @@ impl Link<'_> {
         v
     }
 
+    /// The battle hosted here refuses every Bag item but a Poké Ball (a run's No Medicine).
+    fn run_refuses_items(&self) -> bool {
+        matches!(&self.battle, Some(Side::Host(h)) if crate::runs::refuses_item(h.run_roll(), false))
+    }
+
     /// Everything a screen may ask. With `mem` the battle's own data is read now
     /// ([`LinkState::view`]); without, that part is empty.
     ///
@@ -308,6 +319,7 @@ impl Link<'_> {
             winner: self.winner_now(),
             shared: self.shared_now(),
             report: self.shared_report(),
+            run_refuses_items: self.run_refuses_items(),
             view: mem.map_or_default(|m| self.view(m)),
         }
     }

@@ -37,6 +37,7 @@ mod round4;
 // Engine 8's cases (docs/BATTLE_ENGINE.md "Engine 8"): newer moves and effects in the game's words.
 mod engine8;
 mod engine9;
+mod runs;
 
 // --- The game's numbers (US Black 2; found by capturing the game's own server) ---------------
 
@@ -98,8 +99,6 @@ pub const SET_PUMPED: u32 = 1041; // Focus Energy
 pub const SET_TWISTED: u32 = 857; // Trick Room
 pub const SET_SPIKES_HURT: u32 = 851;
 pub const SET_STONES_HURT: u32 = 854;
-pub const SET_MEGA_REACTING: u32 = 1228; // (Pokémon, item)
-pub const SET_MEGA_EVOLVED: u32 = 1231; // (Pokémon, Pokémon: a species number there crashed the client)
 pub const LEECH_SEED: u32 = 18; // its "move condition" number (0x0F: ID, 18, 1)
 pub const ANIM_LEECH_SEED: u32 = 629; // 0x4E (the seeder's position, the seeded one's, 629)
 pub const COUNTER_PROTECT: u32 = 3; // 0x25 (ID, 3, n): Protect-like moves used n times in a row
@@ -438,8 +437,9 @@ pub struct Output {
     /// game's own server takes each out of the bag when it's used (`MainModule_DecrementPlayerItem`);
     /// with the engine nobody does, so the host asks the relay to (`Request::TakeItem`).
     pub bag_items: Vec<u16>,
-    /// The wild Pokémon a Poké Ball caught in this chunk.
-    pub caught: Option<Caught>,
+    /// The wild Pokémon Poké Balls caught in this chunk, in the order they were caught (a wild
+    /// double: two in one turn when both of ours throw).
+    pub caught: Vec<Caught>,
     /// Items wild Pokémon dropped in this chunk (dungeons, `Translator::loot`), by the game's
     /// number, once per item: the host has the relay put them in the bag.
     pub drops: Vec<u16>,
@@ -569,8 +569,10 @@ pub struct Translator {
     r3: Round3,
     /// What round 4's cases follow between lines (translate/round4.rs).
     r4: round4::Round4,
-    /// A Poké Ball caught a Pokémon in this battle (the win that follows has no win music).
-    caught_one: bool,
+    /// The last wild foe to leave the field was caught (not fainted): the win that follows has no
+    /// win music (the game's catch fanfare played). A foe fainting after an earlier catch (a wild
+    /// double) clears it: that win has its music.
+    last_foe_caught: bool,
     /// Engine 3's rewards (the host sets them): the EXP the game gets with the level cap, the
     /// EVs. `None` = battler's EXP as it is and no EVs (tests, the translator on its own).
     pub rewards: Option<crate::rewards::Rewards>,
@@ -599,7 +601,7 @@ impl Translator {
             levelled: None,
             r3: Round3::default(),
             r4: round4::Round4::default(),
-            caught_one: false,
+            last_foe_caught: false,
             revealed: HashMap::new(),
             rewards: None,
             loot: None,
@@ -772,7 +774,7 @@ impl Translator {
             self.turn_end = false; // the battle is over: nothing follows the last EXP
         }
         self.turn_checks(); // a chunk that stops before the next turn (a faint, the end)
-        if self.out.winner == Some(0) && self.players.iter().any(|p| p.wild) && !self.caught_one {
+        if self.out.winner == Some(0) && self.players.iter().any(|p| p.wild) && !self.last_foe_caught {
             // (after a catch the game plays its own fanfare: its server sends no win music)
             // our side won a wild battle: the win music starts before the EXP for the last foe
             // (a trainer's defeat is the game's own closing)
@@ -1076,8 +1078,15 @@ impl Translator {
         if self.banner.is_some() && !line.get("from").starts_with("ability:") {
             self.close_banner();
         }
-        // round 4's cases first (translate/round4.rs), then round 3's (volatile conditions, two-turn moves, item / type / ability
-        // changes …: the block at the end of this file); `false` = not one of them
+        // a dungeon run's effects (translate/runs.rs)
+        match self.runs(line) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => {
+                self.miss(line, &format!("not translated: {e:#}"));
+                return;
+            }
+        }
         // Engine 9: a line that shows an affix says so first (translate/engine9.rs)
         match self.engine9(line) {
             Ok(true) => return,
@@ -1087,6 +1096,8 @@ impl Translator {
                 return;
             }
         }
+        // round 4's cases first (translate/round4.rs), then round 3's (volatile conditions, two-turn moves, item / type / ability
+        // changes …: the block at the end of this file); `false` = not one of them
         match self.round4(line, mv) {
             Ok(true) => return,
             Ok(false) => {}
@@ -1535,6 +1546,7 @@ impl Translator {
         self.players[f.0].mons[f.1].status.clear();
         self.out.fainted.push(id);
         if self.players[f.0].side != 0 {
+            self.last_foe_caught = false;
             let (species, form) = (self.mon(f).species, self.mon(f).form);
             if let Some(r) = self.rewards.as_mut() {
                 r.foe_fainted(species, form); // its EV yield goes with the next EXP lines
@@ -1884,9 +1896,12 @@ impl Translator {
         }
         let item =
             u32::from(self.lookup.item(line.get("from").strip_prefix("item:").unwrap_or(line.get("from"))));
-        self.put(SET_MESSAGE, &[SET_MEGA_REACTING, id, item]);
+        self.put(SET_MESSAGE, &[engine8::our_set("mega_reacting"), id, item]); // (Pokémon, item)
         self.change_form(f, species, form);
-        self.put(SET_MESSAGE, &[SET_MEGA_EVOLVED, id, id]); // both blanks are the Pokémon
+        // (Pokémon, Pokémon): the second blank is the species' name (a species number there crashed
+        // the client). Two Pokémon names make it a seven-line set (src/events/engine_texts.py
+        // set_size); the old three-line 1231 showed a foe's as another message (card 2xsy9p6q)
+        self.put(SET_MESSAGE, &[engine8::our_set("mega_evolved_into"), id, id]);
         self.out.megas.push(id);
         Ok(())
     }
@@ -2698,12 +2713,15 @@ impl Translator {
                         let ident = self.ident(f);
                         let member =
                             self.players[f.0].order.iter().position(|&m| m == f.1).unwrap_or(f.1) as u32;
-                        self.out.caught = Some(Caught { player: f.0, mon: f.1, ident, member });
+                        self.out.caught.push(Caught { player: f.0, mon: f.1, ident, member });
                         if let Some(p) = f.2 {
                             self.players[f.0].active.remove(&p);
                         }
                         caught_one = true;
-                        self.caught_one = true;
+                        self.last_foe_caught = true;
+                        if !self.players[f.0].active.is_empty() {
+                            self.leave_caught(f);
+                        }
                     }
                     did = true;
                 }
@@ -2758,6 +2776,32 @@ impl Translator {
         }
         self.put(SET_CONTINUATION_FLAG, &[user, 0]);
         Ok(())
+    }
+
+    /// A wild double's catch with a foe left (docs/BATTLE_ENGINE.md "Plan: balls in wild doubles"):
+    /// the battle goes on, so the clients must see the caught one's place as done with, as after a
+    /// faint (no replacement comes: a wild party sends none). Its HP goes to 0 on the clients only,
+    /// so the game's checks (a move's targets, a ball's foes) skip it; the end's `EndMonHp` gives
+    /// it back the engine's HP before the game stores it. The faint's view step shows nothing
+    /// more: the Pokémon is already in its ball (its HP box: the app's, IRONDIRC `caughtFoes`).
+    /// Nothing that depended on it stays (Leech Seed, a trap).
+    fn leave_caught(&mut self, f: Found) {
+        let id = self.ident(f);
+        let hp = self.mon(f).hp;
+        if hp != 0 {
+            self.put(SUBTRACT_HP, &[id, hp]);
+        }
+        self.put(FAINT, &[id]);
+        // FAINT clears the game's status for it, and the game stores the caught Pokémon from that
+        // at the end: its status set again, quietly (no icon, message or animation: it has left)
+        if let Some(s) = status_info(&self.mon(f).status) {
+            self.put(SET_MOVE_CONDITION, &[id, s.number, s.cont]);
+        }
+        for (p, k) in self.on_field() {
+            let other = self.players[p].mons[k].ident;
+            self.put(CURE_MOVE_CONDITION_DEPEND_POKE, &[other, id]);
+        }
+        self.put(REMOVE_FIELD_EFFECT_DEPEND, &[id]);
     }
 
     /// Is this Pokémon out on the field (not in the party)?

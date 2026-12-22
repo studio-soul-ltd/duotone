@@ -72,6 +72,9 @@ pub struct Guest {
     affixes: Option<String>,
     affix_writes: Vec<(u32, duo_engine::affixes::Affixes)>,
     affixes_written: HashSet<u32>,
+    /// Level sync: our battle IDs whose HP box shows the "Synced" mark (the host's latest
+    /// `affixes` piece).
+    synced: Vec<u32>,
     /// Engine 11: what we received, kept in the battle recorder (the battle itself is the host's).
     rec: GuestRecord,
 }
@@ -166,8 +169,9 @@ impl Guest {
             }
             Body::Result { won } => self.won = Some(won),
             Body::Panel { seq, panel } => self.panel = Some((seq, panel.to_string())),
-            Body::Affixes { view, writes } => {
+            Body::Affixes { view, writes, synced } => {
                 self.affixes = Some(serde_json::json!(view).to_string());
+                self.synced = synced;
                 for w in writes {
                     // Rust note: `HashSet::insert` returns false when the value was already in,
                     // so each PID's roll is handed to the glue once however often it's sent.
@@ -201,6 +205,11 @@ impl Guest {
             self.outgoing.push(text.clone());
         }
         self.outgoing.push(Body::Resume { next, answered: self.answered }.to_text());
+    }
+
+    /// [`Guest::resume`] for a battle this game hasn't begun: nothing got, nothing answered.
+    pub fn resume_from_the_start() -> String {
+        Body::Resume { next: 1, answered: 0 }.to_text()
     }
 
     /// The host has gone for good (it left, the room closed, or we couldn't get back within the
@@ -252,6 +261,12 @@ impl Guest {
     /// older host, or nothing to show).
     pub fn affix_json(&self) -> Option<String> {
         self.affixes.clone()
+    }
+
+    /// Level sync: our battle's Pokémon IDs whose HP box shows the "Synced" mark (as the host
+    /// decided: each player's own level cap).
+    pub fn level_sync_marked(&self) -> Vec<u32> {
+        self.synced.clone()
     }
 
     /// Engine 9: wild Pokémon whose rolled affixes our glue must still write into our game's

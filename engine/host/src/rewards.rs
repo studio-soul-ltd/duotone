@@ -10,8 +10,8 @@
 //!   level; the relay publishes it in the mailbox): a gain is `earned + banked`; the *room* is
 //!   the EXP left to the cap's level (0 at or past the cap); what doesn't fit is banked on the
 //!   Pokémon and paid out with its next gain after the cap rises. The bank is exact here; the
-//!   record keeps it in 16 bits of 32-EXP units (duo_reader::mon `bank_units`, the relay), so each
-//!   battle that stores it loses under 32 EXP (docs/SAVE_BLOCK.md "Banked EXP").
+//!   record keeps it in 16 bits of 32-EXP units (duo_reader::mon `bank_units`, the relay), to the
+//!   nearest unit, so each battle that stores it is at most 16 EXP off (docs/SAVE_BLOCK.md "Banked EXP").
 //! - **EVs** come only with a gain that isn't 0 (at the cap: none), per foe beaten: its EV yield,
 //!   ×2 with a Macho Brace, +4 in one stat with a Power item, ×2 with Pokérus; then **the EV
 //!   ceiling** (piece 7, crate::ev_ceiling: badge-paced, the same number as the island's machines)

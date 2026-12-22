@@ -27,10 +27,12 @@
 use std::collections::VecDeque;
 
 use duo_engine::Engine;
+use duo_reader::mailbox::{Area, copies};
 use duo_reader::memory::{GameMemory, GameMemoryWrite};
 
 use crate::host::{Host, HostData, HostSetup, MonBytes, RemoteKind, RemoteSetup};
 use crate::mailbox::*;
+use crate::runs::RunOn;
 use crate::{Guest, scq};
 
 mod battle;
@@ -48,6 +50,12 @@ pub const SCAN_FRAMES: u32 = 120;
 pub const SHARED_WAIT_FRAMES: u32 = 1800;
 /// Frames a refused battle waits for the engine to finish loading (10 s).
 pub const REFUSE_WAIT_FRAMES: u32 = 600;
+/// How long a Host waits for the Guest's Resume once the Guest's connection is new. A Guest that has
+/// the battle asks in the same frame it is back, or once its game takes the start (2 s at most): it
+/// never waits for its battle to load. Without one it never heard of the battle, or its "can't come"
+/// was lost. Longer than the 8 s after which the co-op relay drops a silent player: a Resume later
+/// than that comes over another new connection, and the count begins again.
+pub const RESUME_MS: u64 = 10 * 1000;
 /// How long a finished Host is kept for a Guest that is behind (the co-op relay keeps a dropped
 /// player's place 120 s).
 pub const LINGER_MS: u64 = 130 * 1000;
@@ -139,19 +147,25 @@ pub struct Shared {
     pub partner_panel: bool,
     /// The other game takes the Host's affix view and wild rolls (coop protocol 17).
     pub partner_affixes: bool,
+    /// The other player's level cap as their app said it (coop protocol 22's `engine`
+    /// `level_cap`; default = not said): a battle together we host syncs their Pokémon above it
+    /// (level sync, [`crate::host::RemoteSetup::guest_cap`]).
+    pub partner_cap: crate::level_sync::PlayerCap,
 }
 
 /// What the co-op session tells the link about the other player's game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartnerEvent {
-    /// Host: the Guest's connection dropped / is back.
+    /// Host: the Guest's connection dropped (it may come back).
     GuestAway,
+    /// Host: the Guest's connection, or our own, is a new one. The Guest counts as away until it asks
+    /// for what it missed (Resume); without that in [`RESUME_MS`] a battle it never set up ends.
     GuestBack,
     /// Host: the Guest left for good (its Pokémon idle).
     GuestGone,
     /// Our game left the room: the battle ends as "ran away" on both.
     Abandon,
-    /// Guest: our connection is back.
+    /// Guest: our connection, or the Host's, is a new one: ask for what we missed.
     Resume,
     /// Guest: the Host left: "ran away" here.
     HostGone,
@@ -221,8 +235,16 @@ pub struct Link<'e> {
     shared_partner: String,
     shared_panel: bool,
     shared_affixes: bool,
+    shared_partner_cap: crate::level_sync::PlayerCap,
     /// Frames the pending one has waited for a battle.
     shared_age: u32,
+    /// What the Guest did before that battle asked ([`PartnerEvent::GuestAway`], `GuestBack` or
+    /// `GuestGone`; None = it is there): the Host starts with it.
+    shared_guest: Option<PartnerEvent>,
+    /// Milliseconds the Host has waited for the Resume of a Guest that is back (None = it doesn't).
+    resume_wait: Option<u64>,
+    /// The clock at the last frame ([`FrameInput::now_ms`]).
+    last_ms: u64,
     running: u32,
     running_role: Role,
     running_kind: u32,
@@ -248,6 +270,11 @@ pub struct Link<'e> {
     sent: u32,
     /// Lines for the app's log (`[engine f=…] …`), not taken yet.
     notes: Vec<String>,
+    /// The dungeon run that is on (`set_run`), handed to every battle hosted here.
+    run: Option<RunOn>,
+    /// Loot drops a run's battle held for the run ((item, count) a line), not taken by the app
+    /// yet ([`Link::take_run_finds`]): kept here, so the battle's end doesn't lose them.
+    run_finds: Vec<(u16, u32)>,
 }
 
 /// A live mailbox: the magic, and its own address in `self` (the module file's stale image
@@ -301,7 +328,11 @@ impl<'e> Link<'e> {
             shared_partner: String::new(),
             shared_panel: false,
             shared_affixes: false,
+            shared_partner_cap: crate::level_sync::PlayerCap::default(),
             shared_age: 0,
+            shared_guest: None,
+            resume_wait: None,
+            last_ms: 0,
             running: 0,
             running_role: Role::None,
             running_kind: 0,
@@ -317,6 +348,8 @@ impl<'e> Link<'e> {
             received: 0,
             sent: 0,
             notes: Vec::new(),
+            run: None,
+            run_finds: Vec::new(),
         }
     }
 
@@ -337,6 +370,7 @@ impl<'e> Link<'e> {
     /// Rust note: `&mut impl GameMemoryWrite` takes any type with that trait: the app's memory
     /// behind a C function, or the Pretend game's in tests.
     pub fn frame(&mut self, mem: &mut impl GameMemoryWrite, input: &FrameInput<'e>) -> u32 {
+        self.count_resume_wait(input);
         let in_battle = u32_at(mem, game::BATTLE_CODE_ADDR) == game::BATTLE_CODE_BYTES;
         if in_battle && !self.in_battle {
             // a new battle: look for its mailbox for a while
@@ -421,6 +455,25 @@ impl<'e> Link<'e> {
         found
     }
 
+    /// A Guest that is back but doesn't ask for what it missed doesn't have the battle. If ours still
+    /// waits for its set-up, it is gone after [`RESUME_MS`] and the battle ends as ran away; the Host
+    /// waited for ever before (card wzs3z3k4). A battle past its set-up goes on without it as after
+    /// any drop, and a Resume brings it back whenever it comes.
+    fn count_resume_wait(&mut self, input: &FrameInput<'e>) {
+        // (a frame counts for 100 ms at most: a phone that slept hasn't given the Guest its time)
+        let passed = input.now_ms.saturating_sub(self.last_ms).min(100);
+        self.last_ms = input.now_ms;
+        let (Some(waited), Some(Side::Host(h))) = (self.resume_wait, &mut self.battle) else { return };
+        self.resume_wait = Some(waited + passed);
+        if !h.waits_for_away_guest() {
+            self.resume_wait = None; // (it asked, or it had set the battle up before)
+        } else if waited + passed > RESUME_MS {
+            self.resume_wait = None;
+            h.set_guest_gone();
+            self.note(input.frame, "the guest is back but doesn't have this battle: going on without it");
+        }
+    }
+
     /// The pending shared battle, used up: the battle asking now is that one.
     fn take_shared(&mut self) -> Option<Shared> {
         let shared = (self.shared_battle != 0).then(|| Shared {
@@ -431,6 +484,7 @@ impl<'e> Link<'e> {
             partner: self.shared_partner.clone(),
             partner_panel: self.shared_panel,
             partner_affixes: self.shared_affixes,
+            partner_cap: self.shared_partner_cap,
         });
         self.shared_battle = 0;
         shared
@@ -486,7 +540,12 @@ impl<'e> Link<'e> {
         let made = match &shared {
             Some(s) => {
                 let kind = if s.kind == 1 { RemoteKind::Versus } else { RemoteKind::Together };
-                Host::new_remote(engine, data, host_setup, RemoteSetup { kind, level50: s.level50 })
+                Host::new_remote(
+                    engine,
+                    data,
+                    host_setup,
+                    RemoteSetup { kind, level50: s.level50, guest_cap: s.partner_cap },
+                )
             }
             None => Host::new(engine, data, host_setup),
         };
@@ -502,6 +561,7 @@ impl<'e> Link<'e> {
             prepare(&mut host);
         }
         host.set_take_items(true); // used bag items leave the bag (relay request 3)
+        host.set_run(self.run.clone()); // a dungeon run's effects, when the battle is in it
         host.set_fallback(self.settings.fallback); // Engine 12: a give-up before command 1 ends as ran (players)
         if self.settings.test_give_up {
             host.give_up_at_next_wait("IRON_ENGINE_TEST_GIVEUP");
@@ -509,6 +569,15 @@ impl<'e> Link<'e> {
         if let Some(s) = &shared {
             host.set_guest_panel(s.partner_panel); // Engine 7: the Guest's panel numbers too
             host.set_guest_affixes(s.partner_affixes); // Engine 9: the Guest's tier words and wild rolls
+            // the Guest left, or its connection dropped, since the battle was announced
+            match self.shared_guest.take() {
+                Some(PartnerEvent::GuestGone) => host.set_guest_gone(),
+                Some(event) => {
+                    host.set_guest_away(true);
+                    self.resume_wait = (event == PartnerEvent::GuestBack).then_some(0);
+                }
+                None => {}
+            }
         }
         // the Foe AI's level comes from the trainer (src/vgc/ai_levels.json): the set-up's
         // trainerSetups[1] (the foe), whose +0 is the trainer's id
@@ -638,6 +707,7 @@ impl<'e> Link<'e> {
         self.pending_picks = None;
         self.linger_battle = 0;
         self.host_over = false;
+        self.resume_wait = None;
     }
 
     /// The late Guest (outside a battle): keeps a finished shared battle's Host while its Guest
@@ -738,6 +808,27 @@ impl<'e> Link<'e> {
         }
     }
 
+    /// The dungeon run that is on (the game's record 4: its dungeon and roll; `None` when no run
+    /// is on), for every battle from the next one on: a battle in the dungeon's rooms plays with
+    /// the roll (crate::runs). The app hands it in whenever it changes (docs/DUNGEON_REVAMP.md).
+    /// Up to `max` of the loot drops held for the run, oldest first ((item, count) a line; the
+    /// rest wait for the next call): the app carries them to the game's run loot (the IRONRUNS
+    /// mailbox's finds; Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"). Empty outside a run.
+    pub fn take_run_finds(&mut self, max: usize) -> Vec<(u16, u32)> {
+        let n = max.min(self.run_finds.len());
+        self.run_finds.drain(..n).collect()
+    }
+
+    pub fn set_run(&mut self, run: Option<RunOn>) {
+        if run != self.run {
+            let words = run
+                .as_ref()
+                .map_or("none".to_owned(), |r| format!("dungeon {}: {}", r.dungeon, r.roll.names()));
+            self.notes.push(format!("[engine] the run: {words}"));
+        }
+        self.run = run;
+    }
+
     // --- the co-op session's side ---------------------------------------------------------------
 
     /// The next battle this game asks about is `shared`. Forgotten after
@@ -755,8 +846,10 @@ impl<'e> Link<'e> {
         self.shared_level50 = shared.level50;
         self.shared_panel = shared.partner_panel;
         self.shared_affixes = shared.partner_affixes;
+        self.shared_partner_cap = shared.partner_cap;
         self.shared_partner = shared.partner;
         self.shared_age = 0;
+        self.shared_guest = None;
         self.inbox.clear(); // (pieces of an older battle)
     }
 
@@ -777,9 +870,24 @@ impl<'e> Link<'e> {
     }
 
     pub fn partner_event(&mut self, event: PartnerEvent) {
+        // The battle we'd host hasn't asked yet (its game is still loading it, or our engine is):
+        // kept for its start. Lost, the Host waited for ever for a Guest who had left
+        // (2026-12-22, card wzs3z3k4).
+        let to_host = self.shared_battle != 0 && self.shared_host
+            || matches!(&self.refuse, Refuse::Loading(Some(s)) if s.host);
+        if to_host {
+            match event {
+                PartnerEvent::GuestAway | PartnerEvent::GuestBack | PartnerEvent::GuestGone => {
+                    self.shared_guest = Some(event);
+                }
+                _ => {}
+            }
+        }
         match (event, &mut self.battle) {
-            (PartnerEvent::GuestAway, Some(Side::Host(h))) => h.set_guest_away(true),
-            (PartnerEvent::GuestBack, Some(Side::Host(h))) => h.set_guest_away(false),
+            (PartnerEvent::GuestAway | PartnerEvent::GuestBack, Some(Side::Host(h))) => {
+                h.set_guest_away(true);
+                self.resume_wait = (event == PartnerEvent::GuestBack).then_some(0);
+            }
             (PartnerEvent::GuestGone, Some(Side::Host(h))) => h.set_guest_gone(),
             (PartnerEvent::Abandon, battle) => {
                 self.shared_battle = 0;
@@ -793,6 +901,10 @@ impl<'e> Link<'e> {
                 }
             }
             (PartnerEvent::Resume, Some(Side::Guest(g))) => g.resume(),
+            // (our game is still loading the battle: everything from its first request)
+            (PartnerEvent::Resume, _) if self.shared_battle != 0 && !self.shared_host => {
+                self.outbox.push_back((self.shared_battle, Guest::resume_from_the_start()));
+            }
             (PartnerEvent::HostGone, battle) => {
                 if !self.shared_host {
                     self.shared_battle = 0;
@@ -845,6 +957,17 @@ impl<'e> Link<'e> {
         }
     }
 
+    /// Level sync: the battle's Pokémon IDs (this game's) whose HP box shows the "Synced" mark,
+    /// as a JSON array, or None outside a battle on the engine (docs/PARTY_TIER.md "Built: branch 4").
+    pub fn synced_json(&mut self) -> Option<String> {
+        let marked = match &self.battle {
+            Some(Side::Host(h)) => h.level_sync_marked(),
+            Some(Side::Guest(g)) => g.level_sync_marked(),
+            None => return None,
+        };
+        Some(serde_json::json!(marked).to_string())
+    }
+
     /// The team preview screen's picks: party places 0–5 in pick order, leads first. Handed to
     /// the battle on the next frame, before it steps.
     pub fn send_team_preview(&mut self, picks: &[u8]) {
@@ -860,25 +983,10 @@ impl<'e> Link<'e> {
     }
 }
 
-/// The first live mailbox in main RAM (0 = none): at every 4th byte, as the game allocates.
+/// The first live mailbox in main RAM (0 = none): duo-reader's finder (a piece at a time, every
+/// 4th byte, as the game allocates), the same one the Pocket link uses.
 fn find_mailbox(mem: &impl GameMemory) -> u32 {
-    let ram = game::all(mem);
-    let base = duo_reader::memory::MAIN_RAM;
-    // Rust note: `step_by(4)` walks 0, 4, 8, …; `windows`-style slicing with `get` gives None
-    // past the end instead of stopping the program.
-    (0..ram.len().saturating_sub(0x1F))
-        .step_by(4)
-        .find(|&o| {
-            let addr = base + o as u32;
-            ram[o..o + 8] == MAGIC[..]
-                && u32::from_le_bytes([
-                    ram[o + OFF_SELF],
-                    ram[o + OFF_SELF + 1],
-                    ram[o + OFF_SELF + 2],
-                    ram[o + OFF_SELF + 3],
-                ]) == addr
-        })
-        .map_or(0, |o| base + o as u32)
+    copies(mem, MAGIC, OFF_SELF, Area::All).first().copied().unwrap_or(0)
 }
 
 /// The relay's wait answered with an end request: the battle ends as "ran away" (the Pokémon as

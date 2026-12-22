@@ -447,7 +447,7 @@ impl PanelView {
         let flip = |side: u8, place: &mut u8, pos: &mut u8| {
             if side == 0 && *place < 2 {
                 *place = 1 - *place;
-                *pos = 2 * *place;
+                *pos = game_pos(0, *place);
             }
         };
         for m in &mut self.mons {
@@ -525,7 +525,7 @@ fn read_mons(copy: &mut Battle, ours: &[&str], foes: &[&str], seen: &Seen) -> Re
         out.push(PanelMon {
             side,
             place,
-            pos: side + 2 * place,
+            pos: game_pos(side, place),
             player,
             name: mon.name.clone(),
             species: mon.volatile_state.species.to_string(),
@@ -546,6 +546,18 @@ fn read_mons(copy: &mut Battle, ours: &[&str], foes: &[&str], seen: &Seen) -> Re
     Ok(out)
 }
 
+/// The game's battle position of a side's (0 ours, 1 the foes') place: ours 0 / 2 / 4, the
+/// foes' 1 / 3 / 5.
+fn game_pos(side: u8, place: u8) -> u8 {
+    side + 2 * place
+}
+
+/// Whether the field strip shows this field or side condition: not a dungeon run's effect (the
+/// app's run badge and card show those, by their names: docs/DUNGEON_REVAMP.md "Built: run-roll").
+fn shown(id: &Id) -> bool {
+    !duo_engine::run_effects::is_condition(id.as_ref())
+}
+
 /// The weather, terrain, field-wide and side effects (side 0 = the player's).
 fn read_field(copy: &mut Battle, me: &str) -> Result<PanelField> {
     let core = view::internal(copy);
@@ -553,7 +565,12 @@ fn read_field(copy: &mut Battle, me: &str) -> Result<PanelField> {
     let mut field = PanelField {
         weather: f.weather.as_ref().map(|w| effect_of(w, &f.weather_state)),
         terrain: f.terrain.as_ref().map(|t| effect_of(t, &f.terrain_state)),
-        field: f.pseudo_weathers.iter().map(|(id, st)| effect_of(id, st)).collect(),
+        field: f
+            .pseudo_weathers
+            .iter()
+            .filter(|(id, _)| shown(id))
+            .map(|(id, st)| effect_of(id, st))
+            .collect(),
         sides: [Vec::new(), Vec::new()],
     };
     field.field.sort_by(|a, b| a.id.cmp(&b.id));
@@ -561,7 +578,8 @@ fn read_field(copy: &mut Battle, me: &str) -> Result<PanelField> {
     let our_side = core.player(p)?.side;
     for side in core.sides() {
         let k = usize::from(side.index != our_side);
-        let mut list: Vec<PanelEffect> = side.conditions.iter().map(|(id, st)| effect_of(id, st)).collect();
+        let mut list: Vec<PanelEffect> =
+            side.conditions.iter().filter(|(id, _)| shown(id)).map(|(id, st)| effect_of(id, st)).collect();
         list.sort_by(|a, b| a.id.cmp(&b.id));
         field.sides[k] = list;
     }
@@ -651,7 +669,7 @@ fn where_is(copy: &mut Battle, h: MonHandle, our_side: usize) -> Result<(u8, u8,
     let mc = ctx.mon_context(h)?;
     let side = u8::from(mc.mon().side != our_side);
     let place = Mon::position_on_side(&mc).unwrap_or(0) as u8;
-    Ok((side, place, side + 2 * place))
+    Ok((side, place, game_pos(side, place)))
 }
 
 /// One move slot as the panel needs it.

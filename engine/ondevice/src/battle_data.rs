@@ -28,7 +28,8 @@ const SPRITE_CREDITS_TSV: &str = include_str!("../../../src/sprite_credits.tsv")
 /// Every Duotone file compiled in (their fingerprint goes in the stamp: lib.rs `needed`).
 pub(crate) const INPUTS: [&str; 5] = [TYPES_JSON, ITEMS_JSON, AFFIXES_JSON, LEVEL_CAP_JSON, SPECIES_JSON];
 
-/// The 17 types' names as the T lines give them (gen_battle_data.py TYPE_NAMES).
+/// The 17 types' names as the T lines give them (gen_battle_data.py TYPE_NAMES: the game's
+/// own types, no Fairy; the island's catalog has its own list, duo_pocket's `Type::NAMES`).
 const TYPE_NAMES: [&str; 17] = [
     "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug", "Ghost", "Steel", "Fire", "Water",
     "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark",
@@ -144,6 +145,7 @@ pub fn make(rom: &Rom) -> Result<String, Error> {
     let game = Game { system, species, items };
     let mut out: Vec<String> = TYPE_NAMES.iter().enumerate().map(|(i, t)| format!("T\t{i}\t{t}")).collect();
     move_lines(rom, &game, &mut out)?;
+    out.push(limits_line(rom)?);
     for (i, n) in game.species.iter().enumerate() {
         out.push(format!("S\t{i}\t{n}").replace('\n', " "));
     }
@@ -402,6 +404,15 @@ fn highest_level(trainer: &[u8], party: &[u8]) -> u8 {
     let size = 8 + if flags & 2 != 0 { 2 } else { 0 } + if flags & 1 != 0 { 8 } else { 0 };
     let count = (trainer.get(3).copied().unwrap_or(0) as usize).min(party.len() / size);
     (0..count).map(|k| party[k * size + 2]).max().unwrap_or(0)
+}
+
+/// The H line: the species count (src/species.json) and the last move's number (the move data
+/// archive's last entry), the limits the battle panel goes by.
+fn limits_line(rom: &Rom) -> Result<String, Error> {
+    let s = parse("src/species.json", SPECIES_JSON)?;
+    let count = s["count"].as_u64().unwrap_or(0);
+    let last_move = rom.narc("a/0/2/1")?.len().saturating_sub(1);
+    Ok(format!("H\t{count}\t{last_move}"))
 }
 
 /// X lines: where each alternate form's (and the Eggs') battle sprite lives in a/0/0/4.

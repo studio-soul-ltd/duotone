@@ -12,7 +12,7 @@ plan for the whole feature is in [docs/COOP.md](../docs/COOP.md).
 
 | Folder | What it is | Start reading at |
 |---|---|---|
-| `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle starts, whether a game is busy (with, protocol 18, its dungeon claim and, protocol 20, whose Pokemon is choosing a move in a battle together), pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
+| `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle starts, whether a game is busy (with, protocol 18, its dungeon claim and, protocol 20, whose Pokemon is choosing a move in a battle together, and, protocol 21, whether the player is in a lesson such as Pick four's tutorial), pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
 | `relay/` | The server both games connect to; it passes each player's messages to the others in their room, keeps a dropped player's place for 2 minutes, and hangs up on players too slow to keep up | `src/lib.rs`, then `src/main.rs` |
 | `client/` | The library the emulator uses: connect, send your position (zone, tile, height, facing, model), read everyone else's; and, for playing on one Wi-Fi with no server, hosting the relay inside the game and finding games nearby | `src/lib.rs`, then `src/lan.rs`, `src/ffi.rs` (the C API) and `include/coop.h` |
 
@@ -152,7 +152,11 @@ numbers from the host's engine). It is the first bump that keeps older games in:
 version `protocol_compatible` allows (`OLDEST_PROTOCOL_VERSION` to `PROTOCOL_VERSION`). Test:
 `engine_battle_pieces_arrive_in_order_and_whole` (client/tests/relay.rs). Protocol 17 (Engine 9)
 added `affixes` to `engine` the same way (`coop_peer_engine_affixes`: that game takes the host's
-tier words, the affixes shown and the wild rolls). Protocol 18
+tier words, the affixes shown and the wild rolls). Protocol 22 added `level_cap` and
+`level_cap_off` to `engine` the same way: our level cap now, as the game publishes it (IRONCOOP v12),
+sent again when it changes (`coop_send_engine_on(client, on, cap, off)`, `coop_peer_level_cap`), so a
+battle together's host can sync the guest's Pokémon above it before the first command (docs/COOP.md
+"The partner's level cap"); an older game says nothing (0: "not said"). Protocol 18
 added an optional `dungeon` claim to `busy` (`coop_dungeon_frame`, `client/src/dungeon.rs`; docs/COOP.md
 "Dungeons: one player at a time"): only one player of a room may be inside a dungeon; older games
 leave the field out and are judged by the zone they're on; test `only_one_game_gets_into_a_dungeon`. Protocol 19

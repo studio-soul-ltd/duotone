@@ -168,12 +168,12 @@ player pages in `docs/`. The rest of the project (the game patch's tools, data a
 
 - `emulator/`, `shaders/`: the emulator: the pin naming our melonDS fork's commit (studio-soul-ltd/melonDS), its build scripts (Mac, Windows, Android), and the shaders the app loads
 - `engine/`: the battle engine (Rust): the library the app links (`engine/capi`), with its core, host and on-device file maker
-- `src/`: the data files the battle engine compiles in (affixes, items, types, level cap, species settings, AI levels, our battle messages, the dungeons' wild settings, the sprite credits)
+- `src/`: the data files the battle engine compiles in (affixes, items, types, level cap, species settings, AI levels, our battle messages, the dungeons' wild settings, the wild Pokemon's odds by party tier, the dungeons and their runs' effects, the strong wild Pokemon's chance, the sprite credits, the Pocket island's land: sizes, seeds, hand-drawn tiles; the Pocket's catalog: machines, materials, recipes and their lasting ids)
 - `coop/`: co-op networking (Rust): the client in the app, its protocol, and the relay it can host
 - `art/`, `tools/`: packaging the apps: bundle, checks, third-party notices, Mac / Windows release scripts, the app icon
 - `.github/`: the README's pictures: the Duotone logo and its cards
 - `docs/`: pages for players: getting started, what's different, affixes and rarity, dungeons
-- `mapstudio/`, `src/`: the opening's renderer and the DS file readers it uses (Rust), linked into the app
+- `art/`, `mapstudio/`, `src/`: the opening's renderer and the DS file readers it uses (Rust), linked into the app
 
 <details>
 <summary><b>Building the app</b></summary>

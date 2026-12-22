@@ -2,6 +2,9 @@
 //! affixes"; engine/host/src/translate/engine9.rs). The lines are what battler writes for the
 //! affix rules (engine/core/tests/affixes.rs plays each).
 
+mod common;
+use common::ours;
+
 use std::sync::Arc;
 
 use duo_engine::affixes::Affixes;
@@ -18,11 +21,6 @@ fn c(id: u16, args: &[u32]) -> Command {
 
 fn lines(raw: &[&str]) -> Vec<String> {
     raw.iter().map(|s| (*s).to_owned()).collect()
-}
-
-fn ours(key: &str) -> u32 {
-    let v: serde_json::Value = serde_json::from_str(include_str!("../../../src/text/battle.json")).unwrap();
-    v["set"][key]["line"].as_u64().unwrap() as u32
 }
 
 /// Our Lillipup (the Fire Veteran, Watched by Cresselia) against a wild Patrat touched by Dialga.
@@ -61,8 +59,8 @@ fn an_affix_acting_says_its_name_and_counts_as_revealed() {
     assert!(out.unmapped.is_empty(), "{:?}", out.unmapped);
     let says: Vec<&Command> = out.commands.iter().filter(|c| c.0 == SET_MESSAGE).collect();
     // Touched by Dialga is said every time it acts (each entry)
-    assert_eq!(says.first(), Some(&&c(SET_MESSAGE, &[ours("affix_dialga"), FOE])));
-    assert_eq!(says.iter().filter(|c| c.1[0] == ours("affix_dialga")).count(), 2);
+    assert_eq!(says.first(), Some(&&c(SET_MESSAGE, &[ours("set", "affix_dialga"), FOE])));
+    assert_eq!(says.iter().filter(|c| c.1[0] == ours("set", "affix_dialga")).count(), 2);
     assert_eq!(t.revealed.get(&FOE), Some(&vec![1]));
 }
 
@@ -79,9 +77,13 @@ fn a_line_caused_by_an_affix_reveals_it_once_with_the_veterans_type() {
     );
     assert!(out.unmapped.is_empty(), "{:?}", out.unmapped);
     let says: Vec<&Command> = out.commands.iter().filter(|c| c.0 == SET_MESSAGE).collect();
-    assert_eq!(says[0], &c(SET_MESSAGE, &[ours("affix_veteran"), ME, 9]));
-    assert_eq!(says.iter().filter(|c| c.1[0] == ours("affix_veteran")).count(), 1, "the first time only");
-    assert!(says.iter().any(|c| c.1[0] == ours("affix_cresselia")));
+    assert_eq!(says[0], &c(SET_MESSAGE, &[ours("set", "affix_veteran"), ME, 9]));
+    assert_eq!(
+        says.iter().filter(|c| c.1[0] == ours("set", "affix_veteran")).count(),
+        1,
+        "the first time only"
+    );
+    assert!(says.iter().any(|c| c.1[0] == ours("set", "affix_cresselia")));
     let mut shown = t.revealed.get(&ME).cloned().unwrap();
     shown.sort();
     assert_eq!(shown, vec![7, 19]);

@@ -40,8 +40,9 @@ pub use playout::Playout;
 pub use together::{together_route, TogetherRoute};
 
 use coop_protocol::{
-    from_hex, read_message, to_hex, write_message, BattleKind, Learning, Message, PlayerState, RoomRequest,
-    RoomSettings, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE, SILENCE_TIMEOUT,
+    from_hex, read_message, to_hex, write_message, BattleKind, Learning, Lesson, Message, PlayerState,
+    RoomRequest, RoomSettings, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE,
+    SILENCE_TIMEOUT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader};
@@ -84,9 +85,18 @@ pub struct Peer {
     /// True when their game takes the Host's affix view and wild rolls (protocol 17's `engine`
     /// `affixes`); a protocol 15 / 16 game never says so.
     pub engine_affixes: bool,
+    /// Protocol 22: their level cap now (1-100, 100 = none) and their "level cap off" setting,
+    /// from their latest `engine`; 0 = not said (a v19-21 game, an older ROM, or not known yet).
+    /// A battle together's host syncs the guest's Pokemon above it (docs/COOP.md "The partner's
+    /// level cap").
+    pub level_cap: u8,
+    pub level_cap_off: bool,
     /// Protocol 20: their own Pokemon has a move offer up in a battle together (they're choosing
     /// which move to forget), from their latest `busy`; `None` = not choosing (or a v19 game).
     pub learning: Option<Learning>,
+    /// Protocol 21: the tutorial they are in (Pick four's question and tutorial), from their
+    /// latest `busy`; `None` = none (or a v19 / v20 game).
+    pub lesson: Option<Lesson>,
 }
 
 /// One piece of a battle on the Host's battle engine, from another player (protocol 15's
@@ -147,6 +157,8 @@ struct Shared {
     /// Other players whose connection dropped and whose place the relay keeps for a while
     /// (number, name): they may come back.
     away: Vec<(u8, String)>,
+    /// How many times the relay said someone is here ([`Client::arrivals`]).
+    arrivals: u32,
     /// Each other player's steps waiting for their turn, by player number.
     ///
     /// Rust note: a `HashMap` finds a value by its key; `entry(k).or_default()` gives the value
@@ -161,6 +173,8 @@ struct Shared {
     /// Protocol 20: our own Pokemon's move offer in a battle together, carried by every `busy` we
     /// send (`None` = not choosing).
     learning: Option<Learning>,
+    /// Protocol 21: the tutorial our player is in, carried by every `busy` we send (`None` = none).
+    lesson: Option<Lesson>,
 }
 
 /// A battle together (or a VS battle) that started on another player's game, on its battle
@@ -387,10 +401,19 @@ impl Client {
         write_message(&mut *writer, &message)
     }
 
-    /// Tells the others whether battles on the battle engine are on in our game (protocol 15).
-    pub fn send_engine_on(&self, on: bool) -> io::Result<()> {
+    /// Tells the others whether battles on the battle engine are on in our game (protocol 15),
+    /// and our level cap now (protocol 22: `level_cap` 1-100, 0 = not known; `level_cap_off` the
+    /// new-game setting). Send it again when any of them changes.
+    pub fn send_engine_on(&self, on: bool, level_cap: u8, level_cap_off: bool) -> io::Result<()> {
         // (protocol 16: our game always takes panel numbers in a shared battle; 17: and affixes)
-        let message = Message::Engine { player_id: self.player_id, on, panel: true, affixes: true };
+        let message = Message::Engine {
+            player_id: self.player_id,
+            on,
+            panel: true,
+            affixes: true,
+            level_cap,
+            level_cap_off,
+        };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
     }
@@ -439,11 +462,11 @@ impl Client {
     /// `Message::Busy`).
     pub fn send_busy(&self, busy: bool) -> io::Result<()> {
         self.last_busy.store(busy, Ordering::Relaxed);
-        let (dungeon, learning) = {
+        let (dungeon, learning, lesson) = {
             let s = self.shared.lock().unwrap();
-            (Some(s.gate.claim()), s.learning.clone())
+            (Some(s.gate.claim()), s.learning.clone(), s.lesson)
         }; // (the lock ends before the network write)
-        let message = Message::Busy { player_id: self.player_id, busy, dungeon, learning };
+        let message = Message::Busy { player_id: self.player_id, busy, dungeon, learning, lesson };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
     }
@@ -466,6 +489,20 @@ impl Client {
         self.send_busy(self.last_busy.load(Ordering::Relaxed))
     }
 
+    /// Protocol 21: the tutorial our player is in (Pick four's question and tutorial at the team
+    /// preview), `None` once it's over. Call it every frame, as [`Client::set_learning`]: a change
+    /// goes out at once on a `busy`, and every later `busy` repeats it.
+    pub fn set_lesson(&self, lesson: Option<Lesson>) -> io::Result<()> {
+        {
+            let mut s = self.shared.lock().unwrap();
+            if s.lesson == lesson {
+                return Ok(());
+            }
+            s.lesson = lesson;
+        }
+        self.send_busy(self.last_busy.load(Ordering::Relaxed))
+    }
+
     /// One player per dungeon (protocol 18; `dungeon.rs`, docs/COOP.md "Dungeons: one player at a
     /// time"), once a frame: `held` = the dungeon (zone) our game holds (0 none), `inside` = we're
     /// in it, `ask_zone` / `ask_id` = what the game asks to go into now (0 = nothing). Returns the
@@ -484,11 +521,16 @@ impl Client {
             s.gate.frame(dungeon::Here { held, inside, ask_zone, ask_id }, self.player_id, &others, now)
         }; // the lock ends here: writing to the network never happens while holding it
         if let Some(claim) = send {
+            let (learning, lesson) = {
+                let s = self.shared.lock().unwrap();
+                (s.learning.clone(), s.lesson)
+            };
             let message = Message::Busy {
                 player_id: self.player_id,
                 busy: self.last_busy.load(Ordering::Relaxed),
                 dungeon: Some(claim),
-                learning: self.shared.lock().unwrap().learning.clone(),
+                learning,
+                lesson,
             };
             let mut writer = self.writer.lock().unwrap();
             // a failed write is the connection going: the reader notices and reconnects
@@ -582,6 +624,14 @@ impl Client {
     /// The names of other players whose connection dropped and who may come back.
     pub fn away(&self) -> Vec<String> {
         self.shared.lock().unwrap().away.iter().map(|(_, name)| name.clone()).collect()
+    }
+
+    /// Counts up each time the relay says another player is here: they joined, they are back after a
+    /// drop, or we are and they were here. A player whose game reconnects before the relay has missed
+    /// them is only seen here: [`Client::peers`] and [`Client::away`] can look the same before and
+    /// after.
+    pub fn arrivals(&self) -> u32 {
+        self.shared.lock().unwrap().arrivals
     }
 
     /// Tests only: drops the connection the way a network failure would (no bye), so the client
@@ -766,6 +816,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
         let mut s = shared.lock().unwrap();
         match message {
             Message::PeerJoined { player_id, name } => {
+                s.arrivals = s.arrivals.wrapping_add(1);
                 s.peers.retain(|p| p.id != player_id);
                 s.away.retain(|(id, _)| *id != player_id); // back, if they were away
                 s.peers.push(Peer {
@@ -778,7 +829,10 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     engine_said: false,
                     engine_panel: false,
                     engine_affixes: false,
+                    level_cap: 0,
+                    level_cap_off: false,
                     learning: None,
+                    lesson: None,
                 });
                 s.playouts.remove(&player_id);
                 s.gate.joined(player_id); // they hear our dungeon claim afresh
@@ -838,11 +892,12 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
             Message::Settings { settings, .. } => s.settings = Some(settings),
             Message::BattleDecline { battle, .. } => s.battle_decline = Some(battle),
             Message::RoomClosed { reason } => s.closed = Some(reason),
-            Message::Busy { player_id, busy, dungeon, learning } => {
+            Message::Busy { player_id, busy, dungeon, learning, lesson } => {
                 if let Some(peer) = s.peers.iter_mut().find(|p| p.id == player_id) {
                     peer.busy = busy;
-                    // v20: every busy says it afresh (left out = not choosing)
+                    // v20 / v21: every busy says them afresh (left out = not choosing, no lesson)
                     peer.learning = learning;
+                    peer.lesson = lesson;
                 }
                 // v18: their dungeon claim (an older game's busy has none: no news)
                 if let Some(claim) = dungeon {
@@ -862,12 +917,14 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                         Some(BattleStart { from: player_id, battle, kind, foes, trainer, level50 });
                 }
             }
-            Message::Engine { player_id, on, panel, affixes } => {
+            Message::Engine { player_id, on, panel, affixes, level_cap, level_cap_off } => {
                 if let Some(peer) = s.peers.iter_mut().find(|p| p.id == player_id) {
                     peer.engine = on;
                     peer.engine_said = true;
                     peer.engine_panel = panel;
                     peer.engine_affixes = affixes;
+                    peer.level_cap = level_cap;
+                    peer.level_cap_off = level_cap_off;
                 }
             }
             Message::EngineBattle { player_id, battle, body } => {

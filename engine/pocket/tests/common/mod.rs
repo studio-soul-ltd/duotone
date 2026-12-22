@@ -8,7 +8,9 @@
 #![allow(dead_code)]
 
 use duo_pocket::catalog::Catalog;
-use duo_pocket::{Context, Dex, Limits, MonBytes, MonFacts, Pocket, Stat, Type};
+use duo_pocket::{
+    Cleared, Context, Dex, LandPlan, Limits, MonBytes, MonFacts, Pocket, Reach, Stat, Tile, Type,
+};
 
 /// The bank's unit, as in the real record (docs/SAVE_BLOCK.md "Banked EXP").
 pub const BANK_UNIT: u32 = 32;
@@ -42,6 +44,12 @@ impl Dex for PretendDex {
             exp: u32_at(8),
             banked: u32_at(12),
             evs,
+            // (bytes 22–29 the moves, 30 fully evolved, 31 the rarity: crate::stars)
+            moves: [u16_at(22), u16_at(24), u16_at(26), u16_at(28)],
+            fully_evolved: mon[30] != 0,
+            rarity: mon[31],
+            // (bytes 32–33 the ability: crate::picking's Grow helpers)
+            ability: u16_at(32),
         })
     }
 
@@ -95,10 +103,27 @@ pub fn facts(mon: &MonBytes) -> MonFacts {
 
 pub static CATALOG: std::sync::LazyLock<Catalog> = std::sync::LazyLock::new(Catalog::stand_in);
 pub static DEX: PretendDex = PretendDex;
+pub static LAND: std::sync::LazyLock<LandPlan> = std::sync::LazyLock::new(LandPlan::stand_in);
+
+/// The covered tiles of `land` a new island can clear (next to reached ground: D3), row by row.
+pub fn reachable(plan: &LandPlan) -> Vec<Tile> {
+    let land = plan.fresh_land();
+    let reach = Reach::of(&land, &Cleared::default());
+    let (w, h) = land.size();
+    (0..h)
+        .flat_map(|z| (0..w).map(move |x| (x, z)))
+        .filter(|&t| land.obstacle_at(t).is_some() && reach.touches(t))
+        .collect()
+}
 
 /// A context with these limits (badges 0 unless said).
 pub fn ctx(level_cap: u8, ev_ceiling: u16, badges: u8) -> Context<'static> {
-    Context { catalog: &CATALOG, dex: &DEX, limits: Limits { level_cap, ev_ceiling, badges } }
+    Context {
+        catalog: &CATALOG,
+        dex: &DEX,
+        limits: Limits { level_cap, ev_ceiling, badges, known: true },
+        plan: &LAND,
+    }
 }
 
 /// The usual: cap 100, ceiling 252, no badges.
@@ -113,11 +138,10 @@ pub fn island() -> Pocket {
     p
 }
 
-/// Station numbers on a new island.
+/// Station numbers on a new island (the station mine retired: the ore piece, F12).
 pub const FARM: u8 = 0;
-pub const MINE: u8 = 1;
-pub const BENCH: u8 = 2;
-pub const MACHINE: u8 = 3;
+pub const BENCH: u8 = 1;
+pub const MACHINE: u8 = 2;
 
 /// Run the clock on by `seconds` of live time (the app open), one tick a minute, then settle.
 pub fn live(p: &mut Pocket, from: u64, seconds: u64, c: &Context) {
@@ -128,4 +152,72 @@ pub fn live(p: &mut Pocket, from: u64, seconds: u64, c: &Context) {
         p.tick(T0 + now as i64, now);
         p.settle(c);
     }
+}
+
+/// The app's dex before the engine's data has loaded: it reads nobody.
+pub struct Loading;
+
+impl Dex for Loading {
+    fn read(&self, _: &MonBytes) -> Option<MonFacts> {
+        None
+    }
+    fn write(&self, _: &mut MonBytes, _: &MonFacts) {}
+    fn exp_at(&self, _: u16, _: u8, level: u8) -> u32 {
+        u32::from(level).pow(3)
+    }
+    fn bank_unit(&self) -> u32 {
+        32
+    }
+    fn ready(&self) -> bool {
+        false
+    }
+}
+
+/// Where section `tag`'s body starts in a store file's `bytes` (after the 14-byte head, each
+/// section a u16 tag and a u32 length: duo_pocket::file). Panics when there's none.
+pub fn section_body(bytes: &[u8], tag: u16) -> usize {
+    let mut at = 14;
+    while at < bytes.len() {
+        let t = u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let len = u32::from_le_bytes([bytes[at + 2], bytes[at + 3], bytes[at + 4], bytes[at + 5]]) as usize;
+        if t == tag {
+            return at + 6;
+        }
+        at += 6 + len;
+    }
+    panic!("no section {tag:#x}");
+}
+
+/// What the pouch was before 4c-3b: a material in the Crates and in the player's Materials
+/// together (building pays from both; deliveries go into the Crates).
+pub fn held(p: &Pocket, material: u16) -> u16 {
+    let crates = p.island().map_or(0, |i| i.crates().count(duo_pocket::Thing::Material(material)));
+    (crates + u32::from(p.materials().count(material))).min(u32::from(u16::MAX)) as u16
+}
+
+/// `n` of `material` into the Crates (through the Materials: the Crate Terminal's Put in).
+pub fn stock(p: &mut Pocket, material: u16, n: u16, ctx: &Context) {
+    p.add_material(material, n);
+    assert_eq!(p.put_in(duo_pocket::Thing::Material(material), n, ctx), Ok(0), "all stocked");
+}
+
+/// A Pokémon with `ability` (the pretend dex reads it from bytes 32–33).
+pub fn with_ability(mut m: MonBytes, ability: u16) -> MonBytes {
+    m[32..34].copy_from_slice(&ability.to_le_bytes());
+    m
+}
+
+/// Where section `tag`'s body starts in a store file, and its length (`None`: no such section).
+/// Sections follow the 14-byte file head, each a u16 tag, a u32 length and its body.
+pub fn section_at(bytes: &[u8], tag: u16) -> Option<(usize, usize)> {
+    let mut at = 14;
+    while at + 6 <= bytes.len() {
+        let t = u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let len = u32::from_le_bytes(bytes[at + 2..at + 6].try_into().ok()?) as usize;
+        if t == tag {
+            return Some((at + 6, len));
+        }
+        at += 6 + len;
+    }
+    None
 }

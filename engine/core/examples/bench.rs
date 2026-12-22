@@ -23,6 +23,7 @@ fn main() -> anyhow::Result<()> {
     let (start, mut turns) = (Instant::now(), 0);
     for seed in 0..n {
         let setup = Setup {
+            run_effects: Default::default(),
             format: Format::Doubles,
             seed: Some(seed),
             mega: true,

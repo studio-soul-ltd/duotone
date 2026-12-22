@@ -137,7 +137,7 @@ pub fn lz11(d: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Finds a Nitro section by its magic (written backwards in the file, e.g. `RAHC`).
-fn section(file: &[u8], magic: &[u8; 4]) -> Option<usize> {
+pub(crate) fn section(file: &[u8], magic: &[u8; 4]) -> Option<usize> {
     file.windows(4).position(|w| w == magic)
 }
 
@@ -165,7 +165,7 @@ fn still_pixels(ncgr: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// An NCLR's first 16 colours as 8-bit RGB (× 255 / 31, rounded down, as the Python tools).
-fn palette(nclr: &[u8]) -> Option<[[u8; 3]; 16]> {
+pub(crate) fn palette(nclr: &[u8]) -> Option<[[u8; 3]; 16]> {
     let t = section(nclr, b"TTLP")?;
     let off = u32::from_le_bytes(nclr.get(t + 20..t + 24)?.try_into().ok()?) as usize;
     let mut out = [[0u8; 3]; 16];

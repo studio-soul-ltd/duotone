@@ -10,7 +10,7 @@
   "of 262 px in the game's font: checked by the build). \"param\": \"own_type\" = rolled per Pokemon from its own",
   "types (the Veteran: \"the Fire Veteran\").",
   "rarities: how many prefixes + suffixes in total a Pokemon of that tier gets (each side at most 4), and the",
-  "lowest weight it may roll. wild_odds: percent per tier for a wild Pokemon (the rest plain). Legendary",
+  "lowest weight it may roll. How often a wild Pokemon has each rarity: src/party_tier.json (by party tier). Legendary",
   "Pokemon may roll Legendary rarity. The starter and Bianca's gift are always plain."
  ],
  "weights": {"common": 10, "uncommon": 4, "rare": 1},
@@ -21,7 +21,6 @@
   "legendary": {"tier": 4, "name": "Legendary", "count": [6, 8], "allows": ["common", "uncommon", "rare"]}
  },
  "max_per_kind": 4,
- "wild_odds": {"plain": 85.0, "trained": 10.0, "gifted": 4.0, "champion": 0.9, "legendary": 0.1},
  "affixes": [
   {"id": 1, "key": "dialga", "kind": "prefix", "name": "Touched by Dialga", "weight": "rare",
    "text": "When it comes out, both foes' Speed falls.", "numbers": {"stages": 1}},

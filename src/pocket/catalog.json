@@ -1,0 +1,184 @@
+{
+  "_doc": [
+    "The Pocket Dimension's catalog (docs/POCKET_DIMENSION.md 7.2 piece 6, 'Built: the catalog'): every material, machine, node, plant, crop, recipe, upgrade, clearing rule and keeper the island's rules run on, read by duo-pocket-data's catalog into duo_pocket::Catalog and built into the app.",
+    "Every NUMBER here is Playwright's to change (times in island seconds, costs, sizes, badges, rates): a change is this file only. Every `id` is append-only (the store's file keeps them): add at the end with the next id, never renumber or reuse, then run `make pocket-catalog-lock`; src/pocket/catalog.lock.json keeps every id with its key, and a removed entry's id stays there as a tombstone, never given again (upgrade 1, the station mine's cart, is retired; upgrades 0 bigger_bin, 2 second_machine and 4 machine_seat too: Playwright, 2026-12-20, badge upgrades dropped except More space, buildings' own steps instead). `make engine-test` refuses a catalog its lock disagrees with.",
+    "Names: `items`, `moves` and `abilities` give the game's numbers a name used below; a material, an item name and a group are all 'things' and their keys never share a word. Types by their English names. Pairs are [thing, count], in the order the game shows them.",
+    "Playwright, 2026-12-17: clay makes bottles, heals need one, made at the Kiln (2 Clay -> 1 Clay Bottle; every heal recipe takes a Clay Bottle, the Poke Ball none).",
+    "keepers: the island's keepers (7.2 row 9, Q17), each with one job, there once the player has `badges` badges. Celebi's job `speeds_up`: it looks after one station or placed machine at a time (the player's pick), which runs that many times as fast (2-4). Playwright, 2026-12-17: Celebi twice as fast, from the first badge; removed for now (Playwright, 2026-12-19: no panel to pick its spot yet, card dp9q3rj4): to bring it back, put back { \"key\": \"celebi\", \"name\": \"Celebi\", \"badges\": 1, \"job\": { \"speeds_up\": 2 } }.",
+    "Limits (checked when the app starts and by `make engine-test`): a crop, node, plant, clearing or building cycle 1 s to 30 min, a craft or machine batch 1 s to 5 min (Q9.3); machines run alone, nodes only worked; a building stands centred over its node; a keeper speeds what it looks after 2 to 4 times, and at most one keeper speeds things up."
+  ],
+  "items": {
+    "poke_ball": 4,
+    "potion": 17,
+    "antidote": 18,
+    "paralyze_heal": 22,
+    "super_potion": 26,
+    "pecha_berry": 151,
+    "oran_berry": 155,
+    "sitrus_berry": 158
+  },
+  "moves": {
+    "cut": 15,
+    "headbutt": 29,
+    "strength": 70,
+    "growth": 74,
+    "razor_leaf": 75,
+    "ember": 52,
+    "dig": 91,
+    "sweet_scent": 230,
+    "rock_smash": 249
+  },
+  "abilities": {
+    "chlorophyll": 34,
+    "honey_gather": 118,
+    "harvest": 139
+  },
+  "materials": [
+    { "id": 0, "key": "stone", "name": "Stone" },
+    { "id": 1, "key": "iron_ore", "name": "Iron Ore" },
+    { "id": 2, "key": "rift_crystal", "name": "Rift Crystal" },
+    { "id": 3, "key": "wood", "name": "Wood" },
+    { "id": 4, "key": "planks", "name": "Planks" },
+    { "id": 5, "key": "bricks", "name": "Bricks" },
+    { "id": 6, "key": "clay", "name": "Clay" },
+    { "id": 7, "key": "red_apricorn", "name": "Red Apricorn" },
+    { "id": 8, "key": "blue_apricorn", "name": "Blue Apricorn" },
+    { "id": 9, "key": "black_apricorn", "name": "Black Apricorn" },
+    { "id": 10, "key": "white_apricorn", "name": "White Apricorn" },
+    { "id": 11, "key": "yellow_apricorn", "name": "Yellow Apricorn" },
+    { "id": 12, "key": "green_apricorn", "name": "Green Apricorn" },
+    { "id": 13, "key": "pink_apricorn", "name": "Pink Apricorn" },
+    { "id": 14, "key": "clay_bottle", "name": "Clay Bottle" }
+  ],
+  "groups": [
+    {
+      "id": 0,
+      "key": "apricorn",
+      "name": "Apricorn",
+      "members": ["red_apricorn", "blue_apricorn", "black_apricorn", "white_apricorn", "yellow_apricorn", "green_apricorn", "pink_apricorn"]
+    }
+  ],
+  "crops": [
+    { "id": 0, "key": "oran", "item": "oran_berry", "per_harvest": 3, "seconds": 360 },
+    { "id": 1, "key": "pecha", "item": "pecha_berry", "per_harvest": 3, "seconds": 600 },
+    { "id": 2, "key": "sitrus", "item": "sitrus_berry", "per_harvest": 2, "seconds": 1800 }
+  ],
+  "recipes": [
+    { "id": 0, "key": "poke_ball", "inputs": [["stone", 2], ["iron_ore", 1]], "item": "poke_ball", "count": 1, "seconds": 60, "by_hand": true },
+    { "id": 1, "key": "potion", "inputs": [["stone", 1], ["rift_crystal", 1], ["clay_bottle", 1]], "item": "potion", "count": 1, "seconds": 90, "by_hand": true },
+    { "id": 2, "key": "antidote", "inputs": [["stone", 2], ["clay_bottle", 1]], "item": "antidote", "count": 1, "seconds": 60, "by_hand": true },
+    { "id": 3, "key": "super_potion", "inputs": [["iron_ore", 2], ["rift_crystal", 1], ["clay_bottle", 1]], "item": "super_potion", "count": 1, "seconds": 300, "by_hand": false },
+    { "id": 4, "key": "paralyze_heal", "inputs": [["stone", 2], ["clay_bottle", 1]], "item": "paralyze_heal", "count": 1, "seconds": 60, "by_hand": true }
+  ],
+  "upgrades": [
+    { "id": 3, "key": "more_space", "badges": 1, "cost": [["stone", 12]], "effect": { "space": 8 } }
+  ],
+  "clearing": [
+    {
+      "obstacle": "tree", "name": "Tree", "badges": 0, "seconds": 15,
+      "fitting": ["Grass", "Bug", "Fire", "Fighting"], "moves": ["cut", "razor_leaf", "headbutt"],
+      "drops": [["wood", 3]]
+    },
+    {
+      "obstacle": "rock", "name": "Rock", "badges": 0, "seconds": 25,
+      "fitting": ["Rock", "Ground", "Fighting", "Steel"], "moves": ["rock_smash", "strength", "dig"],
+      "drops": [["stone", 2]]
+    },
+    {
+      "obstacle": "boulder", "name": "Boulder", "badges": 1, "seconds": 50,
+      "fitting": ["Rock", "Ground", "Fighting", "Steel"], "moves": ["strength", "rock_smash"],
+      "drops": [["stone", 5]]
+    },
+    {
+      "obstacle": "stump", "name": "Old stump", "badges": 3, "seconds": 75,
+      "fitting": ["Grass", "Bug", "Fire", "Fighting"], "moves": ["cut", "strength"],
+      "drops": [["wood", 6]]
+    },
+    {
+      "obstacle": "ore_rock", "name": "Ore rock", "badges": 0, "seconds": 45,
+      "fitting": ["Rock", "Ground", "Fighting", "Steel"], "moves": ["rock_smash"],
+      "drops": [["iron_ore", 2], ["stone", 1]], "extra": [["iron_ore", 1]]
+    }
+  ],
+  "machines": [
+    {
+      "id": 0, "key": "sawmill", "name": "Sawmill", "size": [2, 2], "cost": [["wood", 10]], "badges": 0,
+      "machine": {
+        "inputs": [["wood", 2]], "outputs": [["planks", 1]],
+        "works": { "seconds": 5, "fitting": ["Fighting", "Normal", "Steel"], "moves": ["cut", "strength"], "holds": 10, "rate_alone": 1, "rate_worked": 1 }
+      }
+    },
+    {
+      "id": 1, "key": "stonecutter", "name": "Stonecutter", "size": [2, 2], "cost": [["planks", 6]], "badges": 0,
+      "machine": {
+        "inputs": [["stone", 2]], "outputs": [["bricks", 1]],
+        "works": { "seconds": 8, "fitting": ["Rock", "Ground", "Steel"], "moves": ["rock_smash", "strength"], "holds": 10, "rate_alone": 1, "rate_worked": 1 }
+      }
+    },
+    {
+      "id": 2, "key": "ore_vein", "name": "Ore Stone", "size": [1, 1], "badges": 1,
+      "node": {
+        "outputs": [["iron_ore", 1]], "seen": true, "sized": true,
+        "works": { "seconds": 50, "fitting": ["Rock", "Steel", "Ground", "Dark"], "moves": ["rock_smash", "dig"], "holds": 10, "rate_alone": 0, "rate_worked": 1 }
+      }
+    },
+    {
+      "id": 3, "key": "clay_pit", "name": "Clay Pit", "size": [1, 1], "badges": 0,
+      "node": {
+        "outputs": [["clay", 2]], "seen": false, "sized": false,
+        "works": { "seconds": 40, "fitting": ["Ground", "Water"], "moves": ["dig"], "holds": 10, "rate_alone": 0, "rate_worked": 1 }
+      }
+    },
+    {
+      "id": 4, "key": "mine", "name": "Mine", "size": [3, 3], "cost": [["stone", 20], ["planks", 10]], "badges": 3,
+      "building": {
+        "over": "ore_vein",
+        "works": { "seconds": 50, "fitting": ["Rock", "Steel", "Ground", "Dark"], "moves": ["rock_smash", "dig"], "holds": 20, "rate_alone": 1, "rate_worked": 3 },
+        "steps": [
+          { "badges": 4, "cost": [["bricks", 10], ["iron_ore", 10]], "rate_alone": 2, "rate_worked": 6, "holds": 20 },
+          { "badges": 5, "cost": [["bricks", 15], ["planks", 15]], "rate_alone": 2, "rate_worked": 6, "holds": 40 },
+          { "badges": 6, "cost": [["bricks", 20], ["iron_ore", 30]], "rate_alone": 3, "rate_worked": 9, "holds": 40 }
+        ]
+      }
+    },
+    { "id": 5, "key": "wooden_crate", "name": "Wooden Crate", "size": [1, 1], "cost": [["planks", 8]], "badges": 0, "crate": { "kinds": 10 } },
+    { "id": 6, "key": "brick_crate", "name": "Brick Crate", "size": [1, 1], "cost": [["bricks", 12]], "badges": 3, "crate": { "kinds": 20 } },
+    { "id": 7, "key": "iron_crate", "name": "Iron Crate", "size": [1, 1], "cost": [["iron_ore", 10], ["bricks", 6]], "badges": 5, "crate": { "kinds": 40 } },
+    { "id": 8, "key": "apricorn_red", "name": "Red Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "red_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 9, "key": "apricorn_blue", "name": "Blue Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "blue_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 10, "key": "apricorn_black", "name": "Black Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "black_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 11, "key": "apricorn_white", "name": "White Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "white_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 12, "key": "apricorn_yellow", "name": "Yellow Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "yellow_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 13, "key": "apricorn_green", "name": "Green Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "green_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 14, "key": "apricorn_pink", "name": "Pink Apricorn Tree", "size": [1, 1], "badges": 0, "plant": { "fruit": "pink_apricorn", "seconds": 900, "most": 6, "pickers": ["Grass", "Bug", "Flying"], "seen": true } },
+    { "id": 15, "key": "berry_bush", "name": "Berry Bush", "size": [1, 1], "badges": 0, "plant": { "fruit": "oran_berry", "seconds": 600, "most": 6, "pickers": ["Grass", "Bug"], "seen": false } },
+    {
+      "id": 16, "key": "ball_workshop", "name": "Ball Workshop", "size": [2, 2], "cost": [["planks", 8]], "badges": 0,
+      "machine": {
+        "inputs": [["apricorn", 1], ["iron_ore", 1]], "outputs": [["poke_ball", 1]],
+        "works": { "seconds": 20, "fitting": ["Steel", "Electric", "Psychic"], "holds": 10, "rate_alone": 1, "rate_worked": 1 }
+      }
+    },
+    {
+      "id": 17, "key": "still", "name": "Still", "size": [2, 2], "cost": [["planks", 6], ["bricks", 4]], "badges": 0,
+      "machine": {
+        "inputs": [["oran_berry", 2], ["clay_bottle", 1]], "outputs": [["potion", 1]],
+        "works": { "seconds": 20, "fitting": ["Water", "Poison", "Fire"], "holds": 10, "rate_alone": 1, "rate_worked": 1 }
+      }
+    },
+    {
+      "id": 18, "key": "kiln", "name": "Kiln", "size": [2, 2], "cost": [["planks", 6]], "badges": 0,
+      "machine": {
+        "inputs": [["clay", 2]], "outputs": [["clay_bottle", 1]],
+        "works": { "seconds": 8, "fitting": ["Fire", "Ground", "Rock"], "moves": ["ember"], "holds": 10, "rate_alone": 1, "rate_worked": 1 }
+      }
+    }
+  ],
+  "crates": { "house_kinds": 10, "stack": 99 },
+  "picking": {
+    "seconds": 6, "moves": ["growth", "sweet_scent"], "abilities": ["harvest", "chlorophyll", "honey_gather"],
+    "grow_quarters": 1, "grow_most": 4
+  },
+  "carry": { "load": 2, "fitting": ["Fighting", "Steel", "Normal"], "moves": ["strength"], "walk_seconds": 2, "fly_seconds": 1 },
+  "keepers": []
+}

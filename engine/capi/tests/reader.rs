@@ -67,7 +67,7 @@ fn name(units: &[u16]) -> String {
 
 const TABLES: &str = "T\t0\tNormal\nT\t9\tFire\nS\t498\tTepig\nY\t498\t9 9\nB\t498\t65 63 45 45 45 45\nW\t498\t3\n\
     M\t52\tEmber\t9\tspecial\t40\tadjacent\t100\t25\t0\tMay burn.\nI\t155\tOran Berry\tRestores 10 HP.\t20\t1\n\
-    K\t66\tBlaze\nZ\t29\t12\tRoute 19\nE\t12\t0\tgrass\t506\t2\t4\t40\nR\t29\t734,736\nL\t0\t17\t156\n";
+    K\t66\tBlaze\nZ\t29\t12\tRoute 19\nE\t12\t0\tgrass\t506\t2\t4\t40\nR\t29\t734,736\nL\t0\t17\t156\nH\t1025\t621\n";
 
 #[test]
 fn a_party_a_box_and_the_names_through_the_c_api() {
@@ -160,6 +160,7 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
         assert_eq!(duo_data_species(498, &mut sp), 1);
         assert_eq!((sp.types, sp.growth), ([9, 9], 3));
         assert_eq!(duo_data_level_cap(0, std::ptr::null_mut()), 17);
+        assert_eq!((duo_data_species_count(), duo_data_last_move()), (1025, 621));
         assert_eq!((duo_data_level_exp(498, 9), duo_data_level_exp(498, 1)), (419, 0), "Tepig: medium slow");
         assert_eq!(duo_data_level_exp(9999, 10), 1000, "unknown: medium fast");
         assert_eq!(duo_data_zone_encounters(29), 12);

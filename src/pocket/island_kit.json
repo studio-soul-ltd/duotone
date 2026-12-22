@@ -1,5 +1,5 @@
 {
-  "_doc": "Which of the game's models and pictures draw the Pocket Dimension's island (flyview::island::kit; docs/POCKET_DIMENSION.md 'Built: the island renderer'). Numbers and names only: everything is read from the player's ROM at run time. zone = whose texture set / building pack; map = a/0/0/8 file; tiles = a box on that map's block (x0, z0, x1, z1); turn = degrees counter-clockwise from above. 'islandview parts' lists what a zone has.",
+  "_doc": "Which of the game's models and pictures draw the Pocket Dimension's island (flyview::island::kit; docs/POCKET_DIMENSION.md 'Built: the island renderer'). Numbers and names only: everything is read from the player's ROM at run time. zone = whose texture set / building pack; map = a/0/0/8 file; tiles = a box on that map's block (x0, z0, x1, z1); turn = degrees counter-clockwise from above. 'islandview parts' lists what a zone has. Our own models (D4b): 'from': 'model' names a Blockbench project or glTF in art/pocket/machines/ (its README: the artist's rules), built into flyview, whose animations idle / working / full play by the machine's state; its 'pictures' give each of the model's pictures (by name) a game picture from the ROM (zone, map, material, optional tint), our own pictures drawn without a ROM (sawmill, stonecutter, ore_vein: the ore stone, tall enough to be seen over the forest, clay_pit, kiln: a brick kiln with a chimney, fired while working, clay bottles when full). Stand-ins: ore_rock (a rock with orange veins), ore_vein_spread_<size> (dark cracks and orange streaks on the forest floor out to its size past its tile, wide enough to show between the trees), mine (a mound over the stone); a machine's look by what it does may be added as <key>_working / <key>_full (flyview Kit::machine_look). 4c-3b's stand-ins (our shapes, the game's pictures): apricorn_<colour> (the forest's tree with fruit of its colour, a third taller: its crown shows over the forest, to be seen and tapped as an ore stone's pillar is), berry_bush (a leafy dome with berries), wooden_crate / brick_crate / iron_crate (blocks with a lid band), ball_workshop and still (bigger blocks with a coloured band).",
   "ground": {
     "grass": { "zone": 427, "map": 280, "material": "grass01ax" },
     "cliff": { "zone": 427, "map": 279, "material": "yamagake01" },
@@ -8,11 +8,9 @@
   "buildings": {
     "house": { "from": "building", "zone": 445, "id": 311 },
     "well": { "from": "building", "zone": 427, "id": 24 },
-    "tree": { "from": "tree", "zone": 427, "map": 9 },
     "farm": { "from": "piece", "zone": 427, "map": 279,
               "materials": ["C12_saien01", "C12_saien02", "C12_saien03", "C12_saien04", "C12_saien05", "C12_saku01", "C12_saku02"],
               "tiles": [18.5, 20.4, 22.2, 25.8] },
-    "mine": { "from": "mound", "rock": { "zone": 427, "map": 279, "material": "C12_tile02" } },
     "bench": { "from": "building", "zone": 427, "id": 26, "scale": 1.5 },
     "machine": { "from": "building", "zone": 427, "id": 155 }
   },
@@ -22,5 +20,36 @@
     "flowers": { "from": "bed", "side": { "zone": 427, "map": 279, "material": "C12_kadan01" },
                  "top": { "zone": 427, "map": 279, "material": "C12_kadan02" } },
     "path": { "from": "tile", "picture": { "zone": 445, "map": 620, "material": "michi01b" } }
+  },
+  "obstacles": {
+    "tree": { "from": "tree", "zone": 427, "map": 9 },
+    "rock": { "from": "rock", "rock": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": 0.8 },
+    "boulder": { "from": "rock", "rock": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": 1.6, "high": 0.55 },
+    "stump": { "from": "stump", "bark": { "zone": 427, "map": 279, "material": "C12_tile02" } },
+    "ore_rock": { "from": "rock", "rock": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": 0.8, "streaks": [222, 120, 40] }
+  },
+  "machines": {
+    "sawmill": { "from": "model", "file": "sawmill.bbmodel", "pictures": { "wood_dark": { "zone": 445, "map": 618, "material": "cart", "tint": [150, 112, 84] }, "wood": { "zone": 445, "map": 618, "material": "cart" }, "metal": { "zone": 427, "map": 280, "material": "c12_step", "tint": [180, 185, 200] }, "red": { "zone": 427, "map": 279, "material": "c12_post01" }, "dark": { "zone": 427, "map": 280, "material": "c12_step", "tint": [80, 74, 70] }, "cut": { "zone": 427, "map": 279, "material": "C12_saien02" }, "blade": { "zone": 427, "map": 280, "material": "c12_step" }, "bark": { "zone": 445, "map": 618, "material": "cart", "tint": [120, 88, 66] }, "dust": { "zone": 427, "map": 279, "material": "C12_saien02" } } },
+    "stonecutter": { "from": "model", "file": "stonecutter.bbmodel", "pictures": { "stone_dark": { "zone": 427, "map": 280, "material": "C12_tile06", "tint": [170, 170, 175] }, "wood_dark": { "zone": 445, "map": 618, "material": "cart", "tint": [150, 112, 84] }, "stone": { "zone": 427, "map": 279, "material": "C12_tile02" }, "metal": { "zone": 427, "map": 280, "material": "c12_step", "tint": [180, 185, 200] }, "wood": { "zone": 445, "map": 618, "material": "cart" }, "water": { "zone": 427, "map": 279, "material": "ike01" }, "dark": { "zone": 427, "map": 280, "material": "c12_step", "tint": [80, 74, 70] }, "red": { "zone": 427, "map": 279, "material": "c12_post01" } } },
+    "ore_vein": { "from": "model", "file": "ore_vein.bbmodel", "pictures": { "stone_dark": { "zone": 427, "map": 280, "material": "C12_tile06", "tint": [170, 170, 175] }, "moss": { "zone": 427, "map": 280, "material": "grass01ax" }, "stone": { "zone": 427, "map": 279, "material": "C12_tile02" }, "ore": { "zone": 427, "map": 279, "material": "C12_tile02", "tint": [250, 150, 70] }, "ore_bright": { "zone": 427, "map": 279, "material": "C12_saien02", "tint": [255, 190, 110] }, "dark": { "zone": 427, "map": 280, "material": "c12_step", "tint": [80, 74, 70] }, "red": { "zone": 427, "map": 279, "material": "c12_post01" } } },
+    "ore_vein_spread_small": { "from": "spread", "radius": 1, "crack": [64, 60, 66], "streak": [222, 120, 40] },
+    "ore_vein_spread_medium": { "from": "spread", "radius": 2, "crack": [64, 60, 66], "streak": [222, 120, 40] },
+    "ore_vein_spread_large": { "from": "spread", "radius": 3, "crack": [64, 60, 66], "streak": [222, 120, 40] },
+    "mine": { "from": "mound", "rock": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": 3 },
+    "kiln": { "from": "model", "file": "kiln.bbmodel", "pictures": { "stone_dark": { "zone": 427, "map": 280, "material": "C12_tile06", "tint": [170, 170, 175] }, "brick": { "zone": 427, "map": 279, "material": "c12_gake01", "tint": [235, 150, 120] }, "clay_dark": { "zone": 427, "map": 279, "material": "c12_gake01", "tint": [180, 140, 120] }, "dark": { "zone": 427, "map": 280, "material": "c12_step", "tint": [80, 74, 70] }, "cut": { "zone": 427, "map": 279, "material": "C12_saien02" }, "bark": { "zone": 445, "map": 618, "material": "cart", "tint": [120, 88, 66] }, "wood_dark": { "zone": 445, "map": 618, "material": "cart", "tint": [150, 112, 84] }, "fire": { "zone": 427, "map": 279, "material": "C12_saien02", "tint": [255, 140, 50] }, "fire_bright": { "zone": 427, "map": 279, "material": "C12_saien02", "tint": [255, 220, 140] }, "smoke": { "zone": 427, "map": 279, "material": "C12_tile02", "tint": [235, 235, 235] }, "bottle": { "zone": 427, "map": 279, "material": "c12_gake01", "tint": [255, 235, 205] }, "red": { "zone": 427, "map": 279, "material": "c12_post01" } } },
+    "clay_pit": { "from": "model", "file": "clay_pit.bbmodel", "pictures": { "earth": { "zone": 427, "map": 279, "material": "out65_zimen1", "tint": [170, 140, 120] }, "clay": { "zone": 427, "map": 279, "material": "c12_gake01" }, "water": { "zone": 427, "map": 279, "material": "ike01" }, "clay_dark": { "zone": 427, "map": 279, "material": "c12_gake01", "tint": [180, 140, 120] }, "wood": { "zone": 445, "map": 618, "material": "cart" }, "metal": { "zone": 427, "map": 280, "material": "c12_step", "tint": [180, 185, 200] }, "brick": { "zone": 427, "map": 279, "material": "c12_gake01", "tint": [235, 150, 120] }, "dark": { "zone": 427, "map": 280, "material": "c12_step", "tint": [80, 74, 70] }, "red": { "zone": 427, "map": 279, "material": "c12_post01" } } },
+    "apricorn_red": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [220, 60, 50] },
+    "apricorn_blue": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [60, 110, 220] },
+    "apricorn_black": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [44, 44, 52] },
+    "apricorn_white": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [236, 236, 228] },
+    "apricorn_yellow": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [240, 206, 60] },
+    "apricorn_green": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [96, 196, 84] },
+    "apricorn_pink": { "from": "tree", "zone": 427, "map": 9, "scale": 1.35, "fruit": [240, 140, 184] },
+    "berry_bush": { "from": "bush", "leaves": { "zone": 427, "map": 280, "material": "grass01ax" }, "size": 0.9, "fruit": [64, 104, 214] },
+    "wooden_crate": { "from": "block", "picture": { "zone": 427, "map": 279, "material": "C12_saku01" }, "size": [0.8, 0.8], "high": 0.55, "tint": [220, 170, 120], "band": [120, 84, 50] },
+    "brick_crate": { "from": "block", "picture": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": [0.85, 0.85], "high": 0.6, "tint": [220, 120, 96], "band": [150, 70, 56] },
+    "iron_crate": { "from": "block", "picture": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": [0.9, 0.9], "high": 0.65, "tint": [170, 176, 188], "band": [90, 94, 104] },
+    "ball_workshop": { "from": "block", "picture": { "zone": 427, "map": 279, "material": "C12_saku01" }, "size": [1.8, 1.8], "high": 1.0, "tint": [230, 190, 150], "band": [214, 58, 52] },
+    "still": { "from": "block", "picture": { "zone": 427, "map": 279, "material": "C12_tile02" }, "size": [1.6, 1.6], "high": 1.3, "tint": [214, 150, 96], "band": [70, 120, 210] }
   }
 }

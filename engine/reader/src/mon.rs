@@ -19,6 +19,7 @@
 use anyhow::{Result, bail};
 use duo_engine::affixes::Affixes;
 use duo_engine::party::{MoveSlot, PartyMon, Stats, Status, ball_item};
+use duo_engine::party_tier::Member;
 
 use crate::bytes::{put16, put32, u16_at, u32_at};
 
@@ -28,14 +29,22 @@ pub const PARTY_SIZE: usize = 220;
 pub const BOX_SIZE: usize = 136;
 
 /// Banked EXP is stored in units of this many EXP (16 bits: two spare bytes of the record).
-/// A write rounds down, so up to 31 EXP are lost each time a battle stores the bank.
+/// A write rounds to the nearest unit (card okw5msko), so it is at most 16 EXP off either way.
 pub const BANK_UNIT: u32 = 32;
 /// The most a Pokémon can bank: 0xFFFF units = 2,097,120 EXP (more than any level-100 curve).
 pub const BANK_MAX: u32 = 0xFFFF * BANK_UNIT;
 
-/// What a record stores for `exp` banked EXP: whole units, rounded down, at most 0xFFFF
-/// (src/code/engine/relay.cpp does the same).
+/// What a battle stores for `exp` banked EXP: the nearest whole unit (a half rounds up), at most
+/// 0xFFFF (src/code/engine/relay.cpp and tools/data/pokemon.py do the same; the cases in
+/// BANK_ROUNDING are tests/test_pokemon_codec.py's too).
 pub fn bank_units(exp: u32) -> u16 {
+    let units = exp / BANK_UNIT + u32::from(exp % BANK_UNIT >= BANK_UNIT / 2);
+    units.min(0xFFFF) as u16
+}
+
+/// The whole units in `exp` (rounded down), at most 0xFFFF: for a writer that keeps the rest
+/// itself (the Pocket: duo_pocket's `bank_rest`), which rounding up would pay twice.
+pub fn whole_bank_units(exp: u32) -> u16 {
     (exp / BANK_UNIT).min(0xFFFF) as u16
 }
 
@@ -68,6 +77,28 @@ fn crypt(data: &mut [u8], mut seed: u32) {
         pair.copy_from_slice(&v.to_le_bytes());
     }
 }
+
+/// One Pokémon's lasting identity ([`PartyBytes::identity`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MonIdentity {
+    pub pid: u32,
+    /// Trainer ID | secret ID << 16 (block A +4).
+    pub trainer: u32,
+    /// The six IVs, 5 bits each (block B +0x10 without its Egg and nickname bits).
+    pub ivs: u32,
+    /// Where and when it came: block D +0 to +0x1C (the OT's name, the egg's and the meeting's
+    /// dates and places, the ball, the met level and the OT's sex), its Pokérus byte (+0x1A,
+    /// which changes) as 0.
+    pub origin: [u8; ORIGIN_BYTES],
+}
+
+/// Block D's bytes in [`MonIdentity::origin`].
+const ORIGIN_BYTES: usize = 0x1D;
+/// Block D's Pokérus byte (in the origin's span, but it changes).
+const POKERUS: usize = 0x1A;
+
+/// The IVs' 30 bits in block B +0x10 (bit 30 Egg, bit 31 nicknamed: those can change).
+const IV_BITS: u32 = (1 << 30) - 1;
 
 /// One party Pokémon, decrypted. `blocks` are A, B, C, D in that order (whatever order the PID
 /// keeps them in), `stats` the 84-byte battle part.
@@ -243,8 +274,35 @@ impl PartyBytes {
         u16_at(&self.blocks[A], 0)
     }
 
+    /// Its form (block B 0x18's top five bits; the low three are the fateful-encounter flag and
+    /// the gender).
+    pub fn form(&self) -> u8 {
+        self.blocks[B][0x18] >> 3
+    }
+
     pub fn item(&self) -> u16 {
         u16_at(&self.blocks[A], 2)
+    }
+
+    /// What tells this Pokémon from every other, whatever happens to it later: its PID, its
+    /// trainer and secret ID, its IVs and its origin (block D: the OT's name, egg and meeting
+    /// dates and places, ball, met level). None of them changes with a level, EXP, EVs, moves, an
+    /// evolution, a nickname, Pokérus or the island's work, so two records with one identity are
+    /// copies of one Pokémon (the Pocket link: a box Pokémon the store already holds,
+    /// docs/POCKET_DIMENSION.md "Built: the inbox"). The IVs alone tell little in Duotone (every
+    /// Pokémon has 31 in each: src/patches/max_ivs.json); two different Pokémon share an identity
+    /// only if their PIDs match by chance and they also met on the same day, at the same place and
+    /// level, in the same ball.
+    pub fn identity(&self) -> MonIdentity {
+        let mut origin = [0; ORIGIN_BYTES];
+        origin.copy_from_slice(&self.blocks[D][..ORIGIN_BYTES]);
+        origin[POKERUS] = 0;
+        MonIdentity {
+            pid: self.pid,
+            trainer: u32_at(&self.blocks[A], 4),
+            ivs: u32_at(&self.blocks[B], 0x10) & IV_BITS,
+            origin,
+        }
     }
 
     /// IVs in our named order (the game packs HP, Atk, Def, Spe, SpA, SpD, 5 bits each).
@@ -323,6 +381,16 @@ impl PartyBytes {
         Affixes::from_blocks(&self.blocks[B], &self.blocks[C])
     }
 
+    /// An Egg: block B +0x10 bit 30 (the IV word; the game's own Egg flag).
+    pub fn is_egg(&self) -> bool {
+        u32_at(&self.blocks[B], 0x10) & 0x4000_0000 != 0
+    }
+
+    /// What the party tier's rule reads of it (docs/PARTY_TIER.md: its rarity, an Egg).
+    pub fn tier_member(&self) -> Member {
+        Member { rarity: self.affixes().rarity, egg: self.is_egg() }
+    }
+
     /// Writes its rarity and affixes (the rest of the blocks untouched; [`PartyBytes::encode`]
     /// makes the new checksum).
     pub fn set_affixes(&mut self, affixes: &Affixes) {
@@ -340,11 +408,17 @@ impl PartyBytes {
         u32::from(units) * BANK_UNIT
     }
 
-    /// Stores `exp` as the bank ([`bank_units`]: rounded down to [`BANK_UNIT`], at most
-    /// [`BANK_MAX`]) and clears the contest stats Cool..Smart (block A +0x16..+0x19), where the
-    /// bank was kept before Engine 12: an old save's bank isn't carried over (decision 11).
+    /// Stores `exp` as the bank as a battle does ([`bank_units`]: to the nearest [`BANK_UNIT`], at
+    /// most [`BANK_MAX`]); see [`PartyBytes::set_bank_units`].
     pub fn set_banked_exp(&mut self, exp: u32) {
-        let [lo, hi] = bank_units(exp).to_le_bytes();
+        self.set_bank_units(bank_units(exp));
+    }
+
+    /// Stores `units` × [`BANK_UNIT`] EXP as the bank and clears the contest stats Cool..Smart
+    /// (block A +0x16..+0x19), where the bank was kept before Engine 12: an old save's bank isn't
+    /// carried over (decision 11).
+    pub fn set_bank_units(&mut self, units: u16) {
+        let [lo, hi] = units.to_le_bytes();
         self.blocks[C][0x16] = lo;
         self.blocks[D][0x1E] = hi;
         self.blocks[A][0x16..0x1A].fill(0);
@@ -495,7 +569,7 @@ impl PartyBytes {
         Mon {
             pid: self.pid,
             species: self.species(),
-            form: b[0x18] >> 3,
+            form: self.form(),
             item: self.item(),
             ability: self.ability(),
             hidden_ability: b[0x1A] & 1 != 0,
@@ -507,7 +581,7 @@ impl PartyBytes {
             } else {
                 0
             },
-            egg: iv_word & 0x4000_0000 != 0,
+            egg: self.is_egg(),
             nicknamed: iv_word & 0x8000_0000 != 0,
             shiny: (tid ^ sid ^ (self.pid >> 16) as u16 ^ self.pid as u16) < 8,
             fateful: b[0x18] & 1 != 0,
@@ -718,6 +792,38 @@ pub(crate) mod tests {
         assert!(set_wild_set_in_record(&mut raw[..136], 1, &set).is_err(), "another PID: nothing written");
     }
 
+    /// The identity stays through what happens to a Pokémon later and tells apart two with one
+    /// PID, trainer and IVs that met elsewhere or another day (review L1: every Duotone Pokémon
+    /// has the same IVs).
+    #[test]
+    fn the_identity_keeps_through_changes_and_tells_origins_apart() {
+        let pid = 0x0001_2000;
+        let mut a = sample(pid);
+        a.blocks[D][0x13..0x16].copy_from_slice(&[26, 12, 12]); // met 2026-12-12
+        put16(&mut a.blocks[D], 0x18, 6); // met place
+        let id = a.identity();
+
+        let mut later = a.clone();
+        put16(&mut later.blocks[A], 0, 499); // evolved
+        put32(&mut later.blocks[A], 8, 9000); // EXP
+        later.blocks[A][0x10] = 252; // EVs
+        put16(&mut later.blocks[B], 0, 53); // a move
+        later.blocks[B][0x13] |= 0x80; // nicknamed
+        later.blocks[D][POKERUS] = 0x21; // caught Pokérus
+        assert_eq!(later.identity(), id, "the same Pokémon");
+
+        let mut met_elsewhere = a.clone();
+        put16(&mut met_elsewhere.blocks[D], 0x18, 7);
+        let mut met_another_day = a.clone();
+        met_another_day.blocks[D][0x15] = 13;
+        let mut other_ball = a.clone();
+        other_ball.blocks[D][0x1B] = 3;
+        for (what, other) in [("place", met_elsewhere), ("day", met_another_day), ("ball", other_ball)] {
+            assert_ne!(other.identity(), id, "one PID, trainer and IVs, another {what}");
+        }
+        assert_ne!(sample(pid + 1).identity(), sample(pid).identity(), "another PID");
+    }
+
     #[test]
     fn a_pokemon_round_trips_through_the_games_encryption() {
         // every shuffle: PIDs whose ((PID & 0x3E000) >> 13) % 24 is 0..23
@@ -823,17 +929,39 @@ pub(crate) mod tests {
         }
     }
 
+    /// (EXP banked, EXP stored): the battle writers' rounding; tests/test_pokemon_codec.py has
+    /// the same table for tools/data/pokemon.py (src/code/engine/relay.cpp: the same sum).
+    const BANK_ROUNDING: [(u32, u32); 12] = [
+        (0, 0),
+        (15, 0),
+        (16, 32),
+        (31, 32),
+        (48, 64),
+        (1000, 992),
+        (1008, 1024),
+        (BANK_MAX - 1, BANK_MAX),
+        (BANK_MAX + 15, BANK_MAX),
+        (BANK_MAX + 16, BANK_MAX),
+        (3_000_000, BANK_MAX),
+        (u32::MAX, BANK_MAX),
+    ];
+
     #[test]
-    fn the_bank_rounds_down_and_stops_at_its_most() {
-        let mut p = sample(0x0004_2000);
-        p.set_banked_exp(1000);
-        assert_eq!(p.banked_exp(), 992, "31 or fewer EXP lost per write");
-        p.set_banked_exp(31);
-        assert_eq!(p.banked_exp(), 0);
-        p.set_banked_exp(3_000_000);
-        assert_eq!(p.banked_exp(), BANK_MAX);
+    fn the_bank_rounds_to_the_nearest_unit_and_stops_at_its_most() {
         assert_eq!(BANK_MAX, 2_097_120);
-        assert_eq!(bank_units(u32::MAX), 0xFFFF);
+        let mut p = sample(0x0004_2000);
+        for (exp, stored) in BANK_ROUNDING {
+            p.set_banked_exp(exp);
+            assert_eq!(p.banked_exp(), stored, "{exp}");
+        }
+    }
+
+    #[test]
+    fn whole_units_round_down() {
+        assert_eq!(
+            [15, 31, 32, 1008, BANK_MAX + 31, u32::MAX].map(whole_bank_units),
+            [0, 0, 1, 31, 0xFFFF, 0xFFFF]
+        );
     }
 
     #[test]

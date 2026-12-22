@@ -1,0 +1,13 @@
+[package]
+name = "nsbmdw"
+description = "Reading and writing Black 2's map models (NSBMD / BMD0) byte for byte, and making new ones"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ndsfs = { workspace = true }
+
+# the workspace's clippy checks (its Cargo.toml)
+[lints]
+workspace = true

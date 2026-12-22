@@ -786,17 +786,18 @@ fn relay_messages(
                 Message::BattleStart { player_id: id, battle, kind, foes, trainer, level50 }
             }
             // v18: the dungeon claim goes on as it is (docs/COOP.md "Dungeons: one player at a time");
-            // v20: a move offer's Pokemon name, cut to MAX_LEARNING_NAME characters (as chats are)
-            Message::Busy { busy, dungeon, learning, .. } => {
+            // v20: a move offer's Pokemon name, cut to MAX_LEARNING_NAME characters (as chats are);
+            // v21: the lesson goes on as it is (a name, nothing to cut)
+            Message::Busy { busy, dungeon, learning, lesson, .. } => {
                 let learning = learning.map(|l| Learning {
                     species: l.species,
                     name: l.name.chars().take(MAX_LEARNING_NAME).collect(),
                 });
-                Message::Busy { player_id: id, busy, dungeon, learning }
+                Message::Busy { player_id: id, busy, dungeon, learning, lesson }
             }
             Message::BattleDecline { battle, .. } => Message::BattleDecline { player_id: id, battle },
-            Message::Engine { on, panel, affixes, .. } => {
-                Message::Engine { player_id: id, on, panel, affixes }
+            Message::Engine { on, panel, affixes, level_cap, level_cap_off, .. } => {
+                Message::Engine { player_id: id, on, panel, affixes, level_cap, level_cap_off }
             }
             Message::EngineBattle { battle, body, .. } => {
                 // the engine's own text, passed on as it is; only its size is checked

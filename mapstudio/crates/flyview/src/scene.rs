@@ -101,6 +101,12 @@ pub struct Scene {
     /// The buildings' doors, drawn shut by [`Scene::models`] (not part of the blocks' models;
     /// an opening takes out the ones it opens and draws them itself: [`crate::door`]).
     pub doors: Vec<SceneDoor>,
+    /// The zones' swarm rings and Unown letters (from the ROM's `duo/effects.bin`:
+    /// [`Scene::add_swarm`]); empty unless the reader adds them.
+    pub swarm: crate::swarm::Swarm,
+    /// The plan's battlers (their animations and glow pictures), in its order (`None`: not
+    /// readable; [`Scene::add_battlers`]).
+    pub battlers: Vec<Option<std::sync::Arc<crate::battle_cards::Battler>>>,
 }
 
 impl Scene {
@@ -110,13 +116,57 @@ impl Scene {
     }
 
     /// Reads a flight's zones and its scenery ([`crate::scenery`]) from the ROM: what the app
-    /// draws for a plan or an opening (its [`crate::timeline::Timeline::plan`]).
+    /// draws for a plan or an opening (its [`crate::timeline::Timeline::plan`]). The app's rule:
+    /// a plan that draws Unown needs the ROM's effects file ([`app_needs_effects`]).
     pub fn read_plan<B: AsRef<[u8]>>(rom: &Rom<B>, plan: &crate::plan::Plan) -> Result<Scene, String> {
+        let effects = rom.file_by_path(crate::effects_file::EFFECTS_FILE).ok();
+        app_needs_effects(plan, effects)?;
         let mut archives = Archives::open(rom)?;
         archives.season = plan.season;
         let mut scene = archives.scene(&plan.zones)?;
         scene.add_scenery(plan, |map, zone| archives.model(map, zone))?;
+        scene.add_swarm(plan, effects)?;
+        scene.add_battlers(plan, rom)?;
         Ok(scene)
+    }
+
+    /// Reads the plan's battlers' battle animations from `rom` (none when the plan has no
+    /// battlers: the archive isn't opened). Every reader goes through here.
+    pub fn add_battlers<B: AsRef<[u8]>>(
+        &mut self,
+        plan: &crate::plan::Plan,
+        rom: &Rom<B>,
+    ) -> Result<(), String> {
+        self.battlers = Vec::new();
+        if plan.effects.battlers.is_empty() {
+            return Ok(());
+        }
+        let narc = crate::puppet::archive(rom)?;
+        self.battlers = plan
+            .effects
+            .battlers
+            .iter()
+            .map(|b| {
+                let puppet = crate::puppet::Puppet::read(&narc, b.species)?;
+                Some(std::sync::Arc::new(crate::battle_cards::Battler::new(puppet, b)))
+            })
+            .collect();
+        Ok(())
+    }
+
+    /// Adds the swarm of the plan's zones when it draws Unown (`file` = the ROM's
+    /// [`crate::effects_file::EFFECTS_FILE`], read only then; none: no Unown, as Map Studio draws
+    /// a flight on the base ROM). A file this can't read (another version, damaged) is an error.
+    /// Every reader goes through here; whether a missing file is allowed is the reader's call
+    /// (the app's: [`app_needs_effects`]).
+    pub fn add_swarm(&mut self, plan: &crate::plan::Plan, file: Option<&[u8]>) -> Result<(), String> {
+        self.swarm = match (&plan.effects.unown, file) {
+            (Some(_), Some(f)) => {
+                crate::swarm::Swarm::from_file(&crate::effects_file::EffectsFile::decode(f)?, &plan.zones)?
+            }
+            _ => Default::default(),
+        };
+        Ok(())
     }
 
     /// Adds a flight's scenery ([`crate::plan::Plan::scenery_models`]; `model_of` reads a map
@@ -594,10 +644,55 @@ impl<'a> Packs<'a> {
     }
 }
 
+/// The app's rule for a plan that draws Unown (the boss reveals): the ROM must have its effects
+/// file (`file`). Without it (the base ROM, or a Duotone patch from before 2026-12-16) the plan is
+/// refused, saying so: the app then answers "can't" and the game plays its own reveal
+/// (docs/RELEASE.md), never a reveal silently without its Unown. Map Studio, drawing on the base
+/// ROM, doesn't ask this: its flights show no Unown there.
+pub fn app_needs_effects(plan: &crate::plan::Plan, file: Option<&[u8]>) -> Result<(), String> {
+    if plan.effects.unown.is_some() && file.is_none() {
+        return Err(format!(
+            "the flight draws Unown, but this ROM has no {}: it isn't a Duotone patch made since 2026-12-16 (patch it with the release that came with this app)",
+            crate::effects_file::EFFECTS_FILE
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{Material, Mesh};
+
+    /// A plan that draws Unown in zone 221 (the effects fixture's swarm).
+    fn unown_plan() -> crate::plan::Plan {
+        let mut plan = crate::plan::Plan { zones: vec![221], ..Default::default() };
+        plan.effects.unown = Some(crate::swarm::Unown { size: 0.6, keys: vec![] });
+        plan
+    }
+
+    #[test]
+    fn the_app_refuses_unown_without_the_effects_file() {
+        let plan = unown_plan();
+        let e = app_needs_effects(&plan, None).unwrap_err();
+        assert!(e.contains("duo/effects.bin"), "{e}");
+        assert!(app_needs_effects(&plan, Some(b"")).is_ok());
+        assert!(app_needs_effects(&crate::plan::Plan::default(), None).is_ok(), "no Unown: no file needed");
+    }
+
+    #[test]
+    fn a_flight_without_the_effects_file_draws_no_unown() {
+        // (Map Studio on the base ROM)
+        let plan = unown_plan();
+        let mut scene = Scene::default();
+        scene.add_swarm(&plan, None).unwrap();
+        assert_eq!(scene.swarm, crate::swarm::Swarm::default());
+        // with the file: its swarm; a file it can't read: an error
+        let raw = crate::effects_file::tests::fixture().0;
+        scene.add_swarm(&plan, Some(&raw)).unwrap();
+        assert_eq!(scene.swarm.rings.len(), 1);
+        assert!(scene.add_swarm(&plan, Some(b"DFX1")).is_err());
+    }
 
     #[test]
     fn a_turned_building_lands_where_its_spot_says() {

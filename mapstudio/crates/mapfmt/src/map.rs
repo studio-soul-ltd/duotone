@@ -27,8 +27,18 @@
 
 use crate::{bytes, Error, Result};
 
-/// Tile behaviour (byte 4) of tall grass, where wild Pokémon appear.
-pub const BEHAVIOUR_GRASS: u8 = 31;
+/// Tile behaviour (byte 4) of tall grass, where wild Pokémon appear (with collision 0x24: Route 19's
+/// grass, seen in game 2026-12-01, tools/events/geo.py). 31 with collision 0x80 is plain ground.
+pub const BEHAVIOUR_GRASS: u8 = 4;
+/// Tile behaviour of dark (very tall) grass, also collision 0x24.
+pub const BEHAVIOUR_DARK_GRASS: u8 = 6;
+/// The behaviours that are grass: tall and dark (both always with collision 0x24 in the base ROM).
+pub const GRASS_BEHAVIOURS: [u8; 2] = [BEHAVIOUR_GRASS, BEHAVIOUR_DARK_GRASS];
+/// Tile behaviour 0: nothing special (1, the most common floor, is also plain).
+pub const BEHAVIOUR_NONE: u8 = 0;
+/// Tile behaviour of plain ground (always collision 0x80 in the base ROM, 16,607 tiles; taken for
+/// tall grass until 2026-12-20).
+pub const BEHAVIOUR_PLAIN_GROUND: u8 = 31;
 /// Tile behaviour of water (Surf; its collision byte is 0x16, which has the blocked bit clear).
 pub const BEHAVIOUR_WATER: u8 = 63;
 /// Tile behaviours (byte 4) of one-way ledges: 0x72–0x75, with collision 0x01. Counted over
@@ -38,11 +48,16 @@ pub const BEHAVIOUR_WATER: u8 = 63;
 pub const BEHAVIOUR_LEDGES: std::ops::RangeInclusive<u8> = 0x72..=0x75;
 /// Collision byte of a ledge tile.
 pub const COLLISION_LEDGE: u8 = 0x01;
-/// Collision byte of walkable slopes (large areas, behaviours 4 / 6, e.g. map file 278); it was
-/// first taken for a ledge.
-pub const COLLISION_SLOPE: u8 = 0x24;
+/// Collision byte of tall grass (behaviours 4 / 6, e.g. map file 278): bit 0x04 = a step rolls a
+/// wild encounter. First taken for a ledge, then for a walkable slope (until 2026-12-20).
+pub const COLLISION_GRASS: u8 = 0x24;
 /// Collision byte of plain open floor.
 pub const COLLISION_FLOOR: u8 = 0x80;
+/// Collision byte of walkable floor of a second kind the game uses as much.
+pub const COLLISION_FLOOR2: u8 = 0x88;
+/// Collision byte of water (blocked bit clear, but only Surf gets you on it: the game checks the
+/// behaviour).
+pub const COLLISION_WATER: u8 = 0x16;
 /// Collision byte of a plain blocked tile.
 pub const COLLISION_BLOCKED: u8 = 0x81;
 /// The blocked bit of the collision byte.
@@ -54,9 +69,10 @@ pub const BLOCKED_BIT: u8 = 0x01;
 /// +0  u32  terrain: low u16 = a kind (0 flat, 2 = refers to entry `high u16` of the grid's
 ///          terrain table, others 4, 28, 32, 44, 64, 80, ...), high u16 = a value (a height
 ///          index or a table entry). Exact meaning not worked out yet (heights / slopes).
-/// +4  u8   behaviour: 31 tall grass, 63 water, 4 / 6 ledges, 1 most floor, 0 ... (76 values)
+/// +4  u8   behaviour: 4 tall grass, 6 dark grass, 63 water, 0x72–0x75 ledges, 1 most floor,
+///          31 plain ground, 0 ... (76 values)
 /// +5  u8   unknown (0, or 0xFF on 58 tiles)
-/// +6  u8   collision: bit 0 set = blocked. 0x80 / 0x88 floor, 0x81 blocked, 0x24 slope, 0x01 ledge,
+/// +6  u8   collision: bit 0 set = blocked. 0x80 / 0x88 floor, 0x81 blocked, 0x24 grass, 0x01 ledge,
 ///          0x16 water, 0x01 counter (with behaviour 0xD4), 0x84, 0x02, ... (23 values)
 /// +7  u8   unknown flags (0, 1, 128, 129, 127)
 /// ```
@@ -88,9 +104,9 @@ impl Tile {
         self.collision() & BLOCKED_BIT != 0
     }
 
-    /// Tall grass (behaviour 31).
+    /// Tall or dark grass (behaviour 4 or 6).
     pub fn is_grass(&self) -> bool {
-        self.behaviour() == BEHAVIOUR_GRASS
+        GRASS_BEHAVIOURS.contains(&self.behaviour())
     }
 
     /// Water (behaviour 63).

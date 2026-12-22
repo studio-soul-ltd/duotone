@@ -8,7 +8,7 @@ use duo_pocket::catalog::{self, Catalog, Goods, IRON_ORE, RIFT_CRYSTAL, STONE, T
 use duo_pocket::gains::{EV_SESSION_SECONDS, HAPPINESS_PLACE_SECONDS};
 use duo_pocket::island::{BIN_START, Work};
 use duo_pocket::store::START_SPACE;
-use duo_pocket::{Context, Limits, Play, Pocket, PocketError, Stat, Type};
+use duo_pocket::{Context, Play, Pocket, PocketError, Site, Stat, Type};
 
 /// The farm's bin.
 fn farm_loads(p: &Pocket) -> usize {
@@ -56,34 +56,21 @@ fn any_pokemon_does_any_job_a_fitting_one_faster() {
 }
 
 #[test]
-fn a_mine_fills_its_cart_and_collecting_fills_the_pouch() {
-    let c = open();
-    let mut p = island();
-    let id = p.admit(mon(74, [Type::ROCK, Type::GROUND], 10), &c).unwrap();
-    p.assign(id, MINE, 0, &c).unwrap();
-    live(&mut p, 0, 2 * HOUR, &c);
-    assert_eq!(p.take_report().jobs.len(), 3, "10 min a load for a fitting worker, then the cart is full");
-    assert!(p.collect(MINE, &c).unwrap().is_empty(), "materials go to the pouch, not the bag");
-    let found: u16 = p.island().unwrap().pouch().values().sum();
-    assert!(found >= 3, "three loads of at least one each");
-}
-
-#[test]
 fn a_bench_crafts_its_orders_and_gives_back_what_was_not_made() {
     let c = open();
     let mut p = island();
-    p.add_material(STONE, 10).unwrap();
-    p.add_material(IRON_ORE, 5).unwrap();
+    p.add_material(STONE, 10);
+    p.add_material(IRON_ORE, 5);
     assert_eq!(p.order(BENCH, 0, 9, &c), Err(PocketError::NotEnough));
     p.order(BENCH, 0, 3, &c).unwrap(); // 2 Stone + 1 Iron Ore each: paid now
-    assert_eq!(p.island().unwrap().pouch().get(&STONE), Some(&4));
+    assert_eq!(held(&p, STONE), 4);
     let id = p.admit(fire(10), &c).unwrap(); // Fire fits the bench: 30 s a Poké Ball
     p.assign(id, BENCH, 0, &c).unwrap();
     live(&mut p, 0, MIN, &c);
     assert_eq!(p.take_report().jobs.len(), 2);
     p.cancel_orders(BENCH, &c).unwrap();
-    assert_eq!(p.island().unwrap().pouch().get(&STONE), Some(&6));
-    assert_eq!(p.island().unwrap().pouch().get(&IRON_ORE), Some(&3));
+    assert_eq!(held(&p, STONE), 6);
+    assert_eq!(held(&p, IRON_ORE), 3);
     let made: u16 = p.collect(BENCH, &c).unwrap().iter().map(|g| g.count).sum();
     assert!(made >= 2);
 }
@@ -92,7 +79,7 @@ fn a_bench_crafts_its_orders_and_gives_back_what_was_not_made() {
 fn basics_can_be_made_by_hand() {
     let c = open();
     let mut p = island();
-    p.add_material(STONE, 2).unwrap();
+    p.add_material(STONE, 2);
     assert_eq!(p.craft_by_hand(3, &c), Err(PocketError::NotByHand));
     assert_eq!(p.craft_by_hand(2, &c), Ok(Goods { what: Thing::Item(18), count: 1 }));
     assert_eq!(p.craft_by_hand(2, &c), Err(PocketError::NotEnough));
@@ -119,15 +106,13 @@ fn a_record_that_does_not_read_does_not_work() {
 fn busy(c: &Context) -> Pocket {
     let mut p = island();
     rich(&mut p);
-    p.add_material(STONE, 400).unwrap();
+    p.add_material(STONE, 400);
     p.build(catalog::UP_SECOND_MACHINE, Some(Stat::Attack), c).unwrap();
     farmer(&mut p, c);
-    let m = p.admit(mon(74, [Type::ROCK, Type::ROCK], 10), c).unwrap();
-    p.assign(m, MINE, 0, c).unwrap();
     let capped = p.admit(fire(30), c).unwrap(); // at the cap (30): its work banks
     p.assign(capped, MACHINE, 0, c).unwrap();
     let fighter = p.admit(mon(66, [Type::FIGHTING, Type::FIGHTING], 10), c).unwrap();
-    p.assign(fighter, 4, 0, c).unwrap();
+    p.assign(fighter, MACHINE + 1, 0, c).unwrap();
     p.order(BENCH, 2, 200, c).unwrap();
     let crafter = p.admit(fire(15), c).unwrap();
     p.assign(crafter, BENCH, 0, c).unwrap();
@@ -153,7 +138,7 @@ fn live_ticks_one_long_step_and_time_away_give_the_same_island() {
     let r = b.take_report();
     assert!(a.store().members().iter().any(|m| m.happiness >= 80));
     assert!(!r.at_cap.is_empty());
-    assert!(r.jobs.iter().any(|j| j.station == BENCH));
+    assert!(r.jobs.iter().any(|j| j.site == Site::Station(BENCH)));
 }
 
 #[test]
@@ -167,27 +152,14 @@ fn an_order_of_nothing_is_refused() {
 fn a_cancel_gives_back_what_was_paid_even_if_the_recipe_changed() {
     let c = open();
     let mut p = island();
-    p.add_material(STONE, 4).unwrap();
+    p.add_material(STONE, 4);
     p.order(BENCH, 2, 2, &c).unwrap(); // 2 Stone each
     let mut later = Catalog::stand_in();
     later.recipes[2].inputs = vec![(IRON_ORE, 5)];
     let c2 = Context { catalog: &later, ..c };
     p.cancel_orders(BENCH, &c2).unwrap();
-    assert_eq!(p.island().unwrap().pouch().get(&STONE), Some(&4));
-    assert_eq!(p.island().unwrap().pouch().get(&IRON_ORE), None);
-}
-
-#[test]
-fn a_mine_with_nothing_to_find_does_not_run() {
-    let mut data = Catalog::stand_in();
-    data.ores.iter_mut().for_each(|o| o.weight = 0);
-    let c =
-        Context { catalog: &data, dex: &DEX, limits: Limits { level_cap: 100, ev_ceiling: 252, badges: 0 } };
-    let mut p = island();
-    let id = p.admit(mon(74, [Type::ROCK, Type::GROUND], 10), &c).unwrap();
-    p.assign(id, MINE, 0, &c).unwrap();
-    live(&mut p, 0, HOUR, &c);
-    assert!(p.take_report().jobs.is_empty(), "no EXP from a mine that can't fill");
+    assert_eq!(held(&p, STONE), 4);
+    assert_eq!(held(&p, IRON_ORE), 0);
 }
 
 #[test]
@@ -318,8 +290,9 @@ fn a_level_up_from_work_waits_for_the_player() {
     assert!(level > 2);
     assert_eq!(r.levelled.get(&id), Some(&(2, level)));
     assert_eq!(p.store().member(id).unwrap().unseen_from, Some(2), "its card shows \"!\"");
-    p.seen(id);
+    p.seen(id).unwrap();
     assert_eq!(p.store().member(id).unwrap().unseen_from, None);
+    assert_eq!(p.seen(duo_pocket::MemberId(999)), Err(PocketError::NoSuchMember), "nobody by that id");
 }
 
 #[test]
@@ -420,12 +393,12 @@ fn one_job_at_a_time() {
     let c = open();
     let mut p = island();
     let id = farmer(&mut p, &c);
-    assert_eq!(p.assign(id, MINE, 0, &c), Ok(None));
-    assert_eq!(p.island().unwrap().seat_of(id), Some((MINE, 0)));
+    assert_eq!(p.assign(id, BENCH, 0, &c), Ok(None));
+    assert_eq!(p.island().unwrap().seat_of(id), Some((BENCH, 0)));
     assert_eq!(p.island().unwrap().stations()[usize::from(FARM)].seats[0].worker, None);
     let other = p.admit(grass(5), &c).unwrap();
-    assert_eq!(p.assign(other, MINE, 0, &c), Ok(Some(id)), "the last worker is handed back idle");
-    assert_eq!(p.assign(other, MINE, 1, &c), Err(PocketError::NoSuchSeat));
+    assert_eq!(p.assign(other, BENCH, 0, &c), Ok(Some(id)), "the last worker is handed back idle");
+    assert_eq!(p.assign(other, BENCH, 1, &c), Err(PocketError::NoSuchSeat));
 }
 
 // ---- upgrades ----
@@ -433,7 +406,7 @@ fn one_job_at_a_time() {
 /// Enough of every stand-in material for the first badge's upgrades.
 fn rich(p: &mut Pocket) {
     for m in [STONE, IRON_ORE, RIFT_CRYSTAL] {
-        p.add_material(m, 50).unwrap();
+        p.add_material(m, 50);
     }
 }
 
@@ -442,7 +415,7 @@ fn the_first_badge_offers_its_upgrades_in_any_order() {
     let mut p = island();
     assert!(p.offered(&ctx(100, 252, 0)).is_empty());
     let c = ctx(100, 252, 1);
-    assert_eq!(p.offered(&c).len(), 4, "the badge-2 one isn't offered yet");
+    assert_eq!(p.offered(&c).len(), 3, "the badge-2 one isn't offered yet (the mine's cart retired)");
     assert_eq!(p.build(catalog::UP_MORE_SPACE, None, &c), Err(PocketError::NotEnough));
     rich(&mut p);
     p.build(catalog::UP_MORE_SPACE, None, &c).unwrap();
@@ -453,8 +426,8 @@ fn the_first_badge_offers_its_upgrades_in_any_order() {
         _ => unreachable!(),
     }
     assert_eq!(p.build(catalog::UP_FARM_BIN, None, &c), Err(PocketError::AlreadyBuilt));
-    assert_eq!(p.offered(&c).len(), 2);
-    assert_eq!(p.island().unwrap().pouch().get(&STONE), Some(&(50 - 12 - 10)));
+    assert_eq!(p.offered(&c).len(), 1);
+    assert_eq!(held(&p, STONE), (50 - 12 - 10));
 }
 
 #[test]
@@ -468,11 +441,11 @@ fn one_machine_at_the_start_and_another_as_an_upgrade() {
     rich(&mut p);
     assert_eq!(p.build(catalog::UP_SECOND_MACHINE, None, &c), Err(PocketError::NeedsStat));
     assert_eq!(p.build(catalog::UP_SECOND_MACHINE, Some(Stat::Speed), &c), Err(PocketError::StatTaken));
-    let stone = p.island().unwrap().pouch().get(&STONE).copied();
+    let stone = held(&p, STONE);
     p.build(catalog::UP_SECOND_MACHINE, Some(Stat::Attack), &c).unwrap();
     assert_eq!(machines(&p), 2);
-    assert_eq!(p.island().unwrap().machine(Stat::Attack), Some(4));
-    assert_eq!(p.island().unwrap().pouch().get(&STONE).copied(), stone, "a refused build paid nothing");
+    assert_eq!(p.island().unwrap().machine(Stat::Attack), Some(3));
+    assert_eq!(held(&p, STONE), stone, "a refused build paid nothing");
     let mut q = island();
     assert_eq!(q.open_island(T0, 0, Stat::Hp), Err(PocketError::IslandOpen));
     rich(&mut q);

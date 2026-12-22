@@ -180,6 +180,25 @@ fn the_partner_hears_who_is_choosing_a_move() {
     wait_for("the offer over", || rosa.peers()[0].learning.is_none());
 }
 
+/// Protocol 21: the tutorial our player is in reaches the partner on a busy (through the relay),
+/// every later busy repeats it, and `None` clears it.
+#[test]
+fn the_partner_hears_who_is_in_a_tutorial() {
+    use coop_protocol::Lesson;
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    wait_for("Rosa to see Nate", || rosa.peers().iter().any(|p| p.name == "Nate"));
+    assert_eq!(rosa.peers()[0].lesson, None, "no lesson until they say so");
+    nate.set_lesson(Some(Lesson::PickFour)).unwrap();
+    wait_for("Rosa to hear Pick four's lesson", || rosa.peers()[0].lesson == Some(Lesson::PickFour));
+    nate.send_busy(true).unwrap(); // a plain busy carries it on
+    wait_for("Nate busy", || rosa.peers()[0].busy);
+    assert_eq!(rosa.peers()[0].lesson, Some(Lesson::PickFour));
+    nate.set_lesson(None).unwrap();
+    wait_for("the lesson over", || rosa.peers()[0].lesson.is_none());
+}
+
 /// A relay that counts a player as gone after `secs` seconds of silence.
 fn start_relay_with_timeout(max_players: usize, secs: u64) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -385,6 +404,20 @@ fn wait_long(what: &str, secs: u64, mut check: impl FnMut() -> bool) {
     }
 }
 
+#[test]
+fn every_new_connection_in_the_room_is_an_arrival_for_the_others() {
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    wait_for("both to see each other", || nate.arrivals() == 1 && rosa.arrivals() == 1);
+
+    // (a drop too short to show in `peers` and `away`: the arrival still tells Nate that what he
+    // sent meanwhile may be lost, and Rosa that Nate is here)
+    rosa.break_connection_for_test();
+    wait_for("Rosa's return, told to both", || nate.arrivals() == 2 && rosa.arrivals() == 2);
+    assert!(nate.peers().iter().any(|p| p.name == "Rosa"));
+}
+
 /// A "game" speaking the protocol by hand: sends a hello with this room request (JSON) and
 /// returns the connection and the relay's first answer line.
 fn raw_hello(address: &str, name: &str, room: &str) -> (std::net::TcpStream, String) {
@@ -515,9 +548,15 @@ fn engine_battle_pieces_arrive_in_order_and_whole() {
     wait_for("Rosa to see Nate", || rosa.peers().iter().any(|p| p.name == "Nate"));
     wait_for("Nate to see Rosa", || nate.peers().iter().any(|p| p.name == "Rosa"));
 
-    // "battles on the engine are on here"
-    rosa.send_engine_on(true).unwrap();
+    // "battles on the engine are on here", and Rosa's level cap (protocol 22)
+    rosa.send_engine_on(true, 17, false).unwrap();
     wait_for("Nate to hear Rosa can", || nate.peers().iter().any(|p| p.name == "Rosa" && p.engine));
+    assert!(nate.peers().iter().any(|p| p.name == "Rosa" && p.level_cap == 17 && !p.level_cap_off));
+    // a new cap (a badge won) is said again
+    rosa.send_engine_on(true, 23, false).unwrap();
+    wait_for("Nate to hear Rosa's new cap", || {
+        nate.peers().iter().any(|p| p.name == "Rosa" && p.level_cap == 23)
+    });
 
     // the host's requests: many pieces, each must arrive, in order, as sent
     for n in 0..200 {
@@ -587,7 +626,7 @@ fn a_game_older_than_19_is_refused_and_a_19_game_says_panel_and_affixes() {
     assert!(answer.contains("rejected") && answer.contains("speaks 18"), "{answer}");
 
     let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
-    rosa.send_engine_on(true).unwrap();
+    rosa.send_engine_on(true, 0, false).unwrap();
     wait_for("Nate to hear Rosa's engine", || {
         nate.peers().iter().any(|p| p.name == "Rosa" && p.engine && p.engine_panel && p.engine_affixes)
     });

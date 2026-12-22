@@ -18,8 +18,10 @@
 //! | 11 | 0x16 | events file (`a/1/2/6`) |
 //! | 12 | 0x18 | parent zone (the town a building belongs to; 0 = none) |
 //! | 13 | 0x1A | low byte: place name (system text 109); high byte unknown (name banner style?) |
-//! | 14 | 0x1C | flags; 0x600 = a Pokémon Center (dev_room.py clears it); rest unknown |
-//! | 15–23 | 0x1E | unknown; 16 is often the matrix again or 0xFFFF; 19, 21, 23 are always 0 |
+//! | 14 | 0x1C | bits 0–5 weather, 6–8 actor projection (CTRMap's name; 0 or 1), 9–15 camera setup (`a/0/5/9`, [`crate::camera`]; 3 = the Pokémon Centers') |
+//! | 15 | 0x1E | bits 5–9 the battle background's field type; the rest unknown |
+//! | 16 | 0x20 | camera limits (`a/1/0/9`, [`crate::camera`]), 0xFFFF = none; the matrix's own number in 510 zones (each matrix has its own limits file): never another file's (card 1za3bxu5) |
+//! | 17–23 | 0x22 | unknown; 19, 21, 23 are always 0 |
 
 use crate::{bytes, Error, Result};
 
@@ -116,9 +118,39 @@ impl ZoneHeader {
         self.raw[0x1A]
     }
 
-    /// Field 14: flags (0x600 = a Pokémon Center).
-    pub fn flags(&self) -> u16 {
-        self.field(14)
+    /// Field 14 bits 0–5: the weather.
+    pub fn weather(&self) -> u16 {
+        self.field(14) & 0x3F
+    }
+
+    /// Field 14 bits 6–8: the actors' projection type (CTRMap's name; 0 or 1 in Black 2).
+    pub fn actor_projection(&self) -> u16 {
+        (self.field(14) >> 6) & 7
+    }
+
+    /// Field 14 bits 9–15: the camera setup (`a/0/5/9` file 0 entry).
+    pub fn camera_setup(&self) -> u16 {
+        self.field(14) >> 9
+    }
+
+    /// Sets the camera setup, keeping field 14's other bits.
+    ///
+    /// # Panics
+    /// Past [`crate::camera::MAX_SETUP`] (127): field 14 has 7 bits for it, and a bigger number
+    /// would silently name another setup.
+    pub fn set_camera_setup(&mut self, setup: u16) {
+        assert!(
+            setup <= crate::camera::MAX_SETUP,
+            "camera setup {setup}: a zone header names only 0-{}",
+            crate::camera::MAX_SETUP
+        );
+        self.set_field(14, (self.field(14) & 0x1FF) | (setup << 9));
+    }
+
+    /// Field 16: the camera limits file (`a/1/0/9`); `None` = no limits.
+    pub fn camera_limits(&self) -> Option<u16> {
+        let v = self.field(16);
+        (v != crate::camera::NO_LIMITS).then_some(v)
     }
 }
 
@@ -146,6 +178,13 @@ pub fn zone_headers_to_bytes(headers: &[ZoneHeader]) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    // Rust note: `#[should_panic(expected = …)]` passes only if the test panics with that text.
+    #[test]
+    #[should_panic(expected = "camera setup 128")]
+    fn a_camera_setup_past_field_14s_seven_bits_is_refused() {
+        ZoneHeader { raw: [0; 48] }.set_camera_setup(crate::camera::MAX_SETUP + 1);
+    }
+
     #[test]
     fn fields_and_encounters() {
         let mut h = ZoneHeader { raw: [0; 48] };
@@ -156,6 +195,14 @@ mod tests {
         assert_eq!(h.encounters(), None);
         h.set_encounters(Some(141));
         assert_eq!(h.field(10), 0xC000 | 141);
+        h.set_field(14, 0x0641);
+        assert_eq!((h.weather(), h.actor_projection(), h.camera_setup()), (1, 1, 3));
+        h.set_camera_setup(45);
+        assert_eq!(h.field(14), (45 << 9) | 0x41);
+        h.set_field(16, 0xFFFF);
+        assert_eq!(h.camera_limits(), None);
+        h.set_field(16, 444);
+        assert_eq!(h.camera_limits(), Some(444));
         let table = zone_headers_to_bytes(&[h.clone(), h.clone()]);
         assert_eq!(zone_headers(&table).unwrap(), vec![h.clone(), h]);
         assert!(zone_headers(&[0; 47]).is_err());

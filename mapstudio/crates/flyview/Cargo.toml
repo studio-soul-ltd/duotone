@@ -14,6 +14,13 @@ mapmodel = { workspace = true }
 glow = "0.17"
 serde = { workspace = true }
 serde_json = { workspace = true }
+# the Pocket Dimension's rules: the island's land (which tile holds what) is decided there once,
+# for the rules and this view alike (no dependencies of its own)
+duo-pocket = { path = "../../../engine/pocket" }
+# reading our own Blockbench / glTF models of the island's machines with their animations
+# (island::models; it brings only our own nsbmdw along: no outside crate the app doesn't
+# already build)
+dsmodel = { path = "../dsmodel" }
 
 # the workspace's clippy checks (its Cargo.toml)
 [lints]

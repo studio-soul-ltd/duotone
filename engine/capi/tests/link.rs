@@ -115,13 +115,16 @@ fn the_structs_are_laid_out_as_duo_engine_h_says() {
     assert_eq!(std::mem::size_of::<DuoLinkFrame>(), 16 + 2 * pointer.max(8));
     assert_eq!(std::mem::offset_of!(DuoLinkFrame, engine), 16);
     assert_eq!(std::mem::offset_of!(DuoShared, partner), 24);
+    assert_eq!(std::mem::offset_of!(DuoShared, partner_level_cap), 24 + pointer);
+    assert_eq!(std::mem::size_of::<DuoShared>(), 32 + pointer);
     assert_eq!(std::mem::size_of::<DuoOurMon>(), 8);
     assert_eq!(std::mem::offset_of!(DuoLinkState, winner), 12);
     assert_eq!(std::mem::offset_of!(DuoLinkState, shared_battle), 16);
     assert_eq!(std::mem::offset_of!(DuoLinkState, inbox), 40);
     assert_eq!(std::mem::offset_of!(DuoLinkState, poke_con), 60);
     assert_eq!(std::mem::offset_of!(DuoLinkState, ours), 80);
-    assert_eq!(std::mem::size_of::<DuoLinkState>(), 128);
+    assert_eq!(std::mem::offset_of!(DuoLinkState, run_refuses_items), 128);
+    assert_eq!(std::mem::size_of::<DuoLinkState>(), 132);
     assert_eq!(std::mem::size_of::<DuoLinkPreviewMon>(), 52);
     assert_eq!(std::mem::offset_of!(DuoLinkPreview, ours), 24);
     assert_eq!(std::mem::offset_of!(DuoLinkPreview, last_send), 648);
@@ -195,6 +198,47 @@ fn a_wild_battle_through_the_c_interface() {
 
         duo_link_free(link);
         duo_engine_free(engine);
+    }
+}
+
+/// A dungeon run's No Medicine (X2) reaches the battle panel: `run_refuses_items` while a battle in
+/// the run's dungeon is hosted (docs/DUNGEON_REVAMP.md "Built: run-roll"), wild or trainer, not
+/// elsewhere (whether a ball can be thrown is the game's own answer, read by the panel).
+#[test]
+fn a_run_s_no_medicine_is_in_the_link_s_state() {
+    // the Rift Grotto (dungeon 2, zone 221); No Medicine = debuff 2 (record 4's 2 << 12 | 2)
+    let no_medicine = [0x2002u16, 0, 0, 0];
+    let patrat = || mon(12, 504, 45, 3, 50, &[TACKLE]);
+    for (zone, run, trainer, items) in [
+        (Some(221), true, false, 1),
+        (Some(221), true, true, 1),
+        (Some(220), true, false, 0),
+        (Some(221), false, false, 0),
+    ] {
+        let kind = if trainer { SETUP_TRAINER } else { SETUP_WILD };
+        let mut ds =
+            Ds::new(solo::Game::new(vec![tepig(0, 30)], vec![patrat()], 1, vec![]), kind, RULE_SINGLE);
+        ds.clients.zone = zone;
+        // SAFETY: (whole loop body) pointers come from the API and are freed once, the link before
+        // its engine; `no_medicine` holds four readable u16s.
+        unsafe {
+            let engine = duo_engine_load(data_dir().as_ptr());
+            let link = duo_link_new(std::ptr::null());
+            duo_link_set_run(link, if run { 2 } else { 0 }, no_medicine.as_ptr(), no_medicine.len());
+            ds.start_battle();
+            // (until the battle's first request: the host has read the battle's zone by then)
+            for _ in 0..2000 {
+                frame(&mut ds, link, engine, 2);
+                if !ds.requests.is_empty() {
+                    break;
+                }
+            }
+            let s = state(&mut ds, link);
+            let what = format!("zone {zone:?}, run {run}, trainer {trainer}");
+            assert_eq!((s.hosting, s.run_refuses_items), (1, items), "{what}");
+            duo_link_free(link);
+            duo_engine_free(engine);
+        }
     }
 }
 
@@ -303,6 +347,8 @@ fn a_shared_battles_co_op_messages_through_the_c_interface() {
             partner_panel: 1,
             partner_affixes: 1,
             partner: partner.as_ptr(),
+            partner_level_cap: 0,
+            partner_level_cap_off: 0,
         };
         duo_link_set_shared(link, &raw const shared);
         let s = state(&mut ds, link);

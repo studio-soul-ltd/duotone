@@ -4,8 +4,9 @@
 //! and its own Pokémon IDs (the same Pokémon has different IDs on the two games: the host's lead
 //! is ID 0 on the host's game and ID 6, the partner's client, on the guest's). The host's game is
 //! driven by a [`Host`] (with the engine), the guest's by a [`Guest`]; the pieces between them
-//! go through a pretend network ([`Net`]) that can drop out, or through the real co-op relay
-//! (the last test). Needs `make engine-setup` (the battle data).
+//! go through a pretend network (tests/pretend/shared.rs `Net`) that can drop out, or through the
+//! real co-op relay. Level sync's battles together are in tests/together_level_sync.rs. Needs
+//! `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
 use duo_engine::affixes::Affixes;
@@ -14,85 +15,7 @@ use duo_engine_host::host::*;
 
 mod pretend;
 use pretend::pair::*;
-
-// --- the network between the two games --------------------------------------------------------
-
-/// The pieces between the host and the guest, in this process (the last test uses the real
-/// co-op relay instead).
-#[derive(Default)]
-struct Net {
-    /// The guest's connection is down: everything sent either way is lost.
-    down: bool,
-    to_guest: usize,
-    to_host: usize,
-}
-
-/// One frame of both games: each relay's request, then the pieces across.
-fn frame(host: &mut Host<'_>, hg: &mut Game, guest: &mut Guest, gg: &mut Game, net: &mut Net) {
-    hg.tick();
-    gg.tick();
-    if !hg.done()
-        && let Some(r) = host.step(&hg.snapshot())
-    {
-        hg.apply(r);
-    }
-    for b in host.take_outgoing() {
-        net.to_guest += 1;
-        if !net.down {
-            guest.receive(&b).unwrap();
-        }
-    }
-    if !gg.done()
-        && let Some(r) = guest.step(&gg.snapshot())
-    {
-        gg.apply(r);
-    }
-    for b in guest.take_outgoing() {
-        net.to_host += 1;
-        if !net.down {
-            host.receive(&b).unwrap();
-        }
-    }
-}
-
-fn shared<'e>(engine: &'e Engine, data: &'e HostData, battle_type: u32, kind: RemoteKind) -> Host<'e> {
-    let mask = if kind == RemoteKind::Together { CLIENTS_TOGETHER } else { CLIENTS_TWO };
-    let mut setup = HostSetup::new(battle_type, RULE_DOUBLE, mask);
-    setup.seed = Some(11);
-    let mut h = Host::new_remote(engine, data, setup, RemoteSetup { kind, level50: true }).unwrap();
-    h.set_take_items(true);
-    h
-}
-
-/// Runs both games to their ends (or `limit` frames), calling `each` before every frame.
-fn run(
-    host: &mut Host<'_>,
-    hg: &mut Game,
-    guest: &mut Guest,
-    gg: &mut Game,
-    mut each: impl FnMut(usize, &mut Host<'_>, &mut Guest, &mut Net),
-) -> Net {
-    let mut net = Net::default();
-    for f in 0..20_000 {
-        each(f, host, guest, &mut net);
-        frame(host, hg, guest, gg, &mut net);
-        if hg.done() && gg.done() {
-            return net;
-        }
-    }
-    panic!(
-        "the battle never ended\nhost: {}\nguest: {}",
-        host.take_log().join("\n"),
-        guest.take_log().join("\n")
-    );
-}
-
-fn end_of(g: &Game) -> (u32, u32, Vec<EndMon>) {
-    match g.end.clone() {
-        Some(Request::End { result, flags, mons, .. }) => (result, flags, mons),
-        other => panic!("no end request: {other:?} (detached {})", g.detached),
-    }
-}
+use pretend::shared::*;
 
 /// The host's choices for our side's one engine player.
 fn our_choices(h: &Host<'_>) -> Vec<String> {
@@ -120,7 +43,8 @@ fn a_wild_battle_together_on_both_games() {
     let wild = || vec![patrat(12, 4), lillipup(13, 4)];
     let mut hg = Game::together(host_party(), wild(), with_ids(guest_party(), 6), vec![1, 0]);
     let mut gg = Game::together(guest_party(), wild(), with_ids(host_party(), 6), vec![1, 0]);
-    gg.level_cap = 18; // the guest's own cap: its Pokémon earn no EXP (they're past it)
+    gg.level_cap = 20; // the guest's own cap: its Pokémon earn no EXP (they're at it; above
+    // it they'd battle synced: a_battle_together_syncs_each_player_to_their_own_cap)
     run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, _, _| {});
     let log = host.take_log().join("\n");
 
@@ -154,7 +78,7 @@ fn a_wild_battle_together_on_both_games() {
     assert_eq!(hg.hp_of(2), gg.own_hp(), "the guest's Pokémon on the host's game\n{log}");
     assert_eq!(gg.hp_of(2), hg.own_hp(), "the host's Pokémon on the guest's game\n{log}");
     assert_eq!(hg.hp_of(1), gg.hp_of(1), "the wild Pokémon on both");
-    // EXP only on each game for its own Pokémon (the guest is past its cap: none on its game)
+    // EXP only on each game for its own Pokémon (the guest is at its cap: none on its game)
     if hr == RESULT_WON {
         assert!(hg.exp_shown.iter().all(|e| e.0 < 6), "{:?}", hg.exp_shown);
         assert!(gg.exp_shown.is_empty(), "the guest's level cap: nothing shown {:?}", gg.exp_shown);
@@ -639,6 +563,8 @@ fn a_vs_battle_with_pick_four_at_level_50() {
         assert_eq!((result, flags, mons.len()), (RESULT_RAN, 0, 0), "{log}");
         assert!(g.exp_shown.is_empty(), "no EXP in a VS battle");
     }
+    // level 50 is VS's own rule, not a level sync: no "Synced" marks (Q5)
+    assert!(host.level_sync_marked().is_empty() && guest.level_sync_marked().is_empty());
     let winner = host.winner().expect("someone won");
     assert!(winner == 0 || winner == 1 || winner == -1);
     // the guest heard who won, from its own side
@@ -827,15 +753,26 @@ fn the_guest_gets_the_affix_view_and_the_wild_rolls() {
     let pid = 0x0102_0304u32 + 506;
     let seed = (1..)
         .find(|s: &u64| {
-            !duo_engine::affixes::roll(&[0], s ^ u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15))
-                .is_plain()
+            // (a route, no party tier: what the relay without a partyTier gets)
+            let route_none =
+                duo_engine::party_tier::odds(duo_engine::party_tier::Row::Route, Default::default());
+            !duo_engine::affixes::roll_with(
+                &[0],
+                s ^ u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                route_none,
+            )
+            .is_plain()
         })
         .unwrap();
     let mut setup = HostSetup::new(SETUP_WILD, RULE_DOUBLE, CLIENTS_TOGETHER);
     setup.seed = Some(seed);
-    let mut host =
-        Host::new_remote(&engine, &data, setup, RemoteSetup { kind: RemoteKind::Together, level50: true })
-            .unwrap();
+    let mut host = Host::new_remote(
+        &engine,
+        &data,
+        setup,
+        RemoteSetup { kind: RemoteKind::Together, level50: true, guest_cap: Default::default() },
+    )
+    .unwrap();
     host.set_take_items(true);
     host.set_guest_affixes(true);
     let mut guest = Guest::new();
@@ -919,4 +856,63 @@ fn an_older_guest_gets_no_affix_pieces() {
     run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, guest, _| {
         assert!(guest.affix_json().is_none(), "no affix piece for an older guest");
     });
+}
+
+// --- Balls in wild doubles together (docs/BATTLE_ENGINE.md "Plan: balls in wild doubles") ------
+
+/// A wild battle together where the host throws `host_ball` and the guest `guest_ball` (each a
+/// Master Ball at a battle position) in turn 1; both games' end requests.
+fn catch_together(host_ball: Option<u32>, guest_ball: Option<u32>) -> (Request, Request, Game, Game, String) {
+    const MASTER_BALL: u16 = 1;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
+    let mut guest = Guest::new();
+    let wild = || vec![patrat(12, 3), lillipup(13, 3)];
+    let mut hg = Game::together(vec![tepig(0, 30)], wild(), vec![snivy(6, 30)], vec![1]);
+    let mut gg = Game::together(vec![snivy(0, 30)], wild(), vec![tepig(6, 30)], vec![1]);
+    hg.balls = vec![host_ball.map(|p| (MASTER_BALL, p))];
+    gg.balls = vec![guest_ball.map(|p| (MASTER_BALL, p))];
+    run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, _, _| {});
+    let log = host.take_log().join("\n");
+    (hg.end.clone().expect("the host's end"), gg.end.clone().expect("the guest's end"), hg, gg, log)
+}
+
+/// An end request's result, flags and caught place.
+fn caught_of(end: &Request) -> (u32, u32, u32) {
+    match end {
+        Request::End { result, flags, caught_pos, .. } => (*result, *flags, *caught_pos),
+        other => panic!("not an end: {other:?}"),
+    }
+}
+
+#[test]
+fn each_catch_goes_to_whoever_threw_it() {
+    // both throw at the first foe: the host's ball catches it, the guest's goes to the other
+    // (Playwright 2026-12-19); each game stores the one its player caught
+    let (he, ge, hg, gg, log) = catch_together(Some(1), Some(1));
+    assert_eq!(caught_of(&he).0, RESULT_CAUGHT, "{log}");
+    assert_eq!(caught_of(&ge).0, RESULT_CAUGHT, "{log}");
+    assert_eq!(caught_of(&he).1 & (END_CAUGHT | END_CAUGHT_MORE), END_CAUGHT);
+    assert_eq!(caught_of(&ge).1 & (END_CAUGHT | END_CAUGHT_MORE), END_CAUGHT);
+    assert_eq!(caught_of(&he).2, 0, "the host's: the Patrat (place 0)\n{log}");
+    assert_eq!(caught_of(&ge).2, 1, "the guest's: the Lillipup (place 1)\n{log}");
+    let (_, _, hm) = end_of(&hg);
+    let (_, _, gm) = end_of(&gg);
+    assert!(hm.iter().any(|m| m.id == 12) && !hm.iter().any(|m| m.id == 13), "{hm:?}");
+    assert!(gm.iter().any(|m| m.id == 13) && !gm.iter().any(|m| m.id == 12), "{gm:?}");
+    // each from their own bag
+    assert_eq!(hg.taken, vec![(1, 1)], "{log}");
+    assert_eq!(gg.taken, vec![(1, 1)], "{log}");
+}
+
+#[test]
+fn a_catch_by_one_player_is_a_win_for_the_other() {
+    let (he, ge, _, gg, log) = catch_together(None, Some(3));
+    let (hr, _, _) = caught_of(&he);
+    let (gr, gf, gpos) = caught_of(&ge);
+    assert_eq!(gr, RESULT_CAUGHT, "{log}");
+    assert_eq!((gf & END_CAUGHT, gpos), (END_CAUGHT, 1), "the guest's Lillipup\n{log}");
+    assert_eq!(hr, RESULT_WON, "the host caught nothing: its game ends won\n{log}");
+    assert!(gg.taken.contains(&(1, 1)));
 }

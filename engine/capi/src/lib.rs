@@ -56,10 +56,56 @@ pub use evs::*;
 // the Pokémon's battle pictures read from the ROM's bytes; docs/POCKET_DIMENSION.md).
 pub mod island;
 pub use island::*;
+// The cart's ROM bytes lent to loaders on other threads (duo_rom_lease_*: ended before the cart
+// goes, waiting for any reader; docs/POCKET_DIMENSION.md "Built: the island screen").
+pub mod rom_lease;
+pub use rom_lease::*;
+// The Pocket Dimension's store file beside each save (duo_pocket_*: open, write at each game
+// save, import, the save's files; docs/POCKET_DIMENSION.md "Built: the store's own file").
+pub mod pocket;
+// The Pocket link: the game's IRONPOCK mailbox answered once a frame (deposits into the store,
+// the save handshake; duo_pocket_frame; docs/POCKET_DIMENSION.md "Built: the game side").
+pub mod pocket_link;
+// The player's limits for the island's rules (badges, the level cap: the game publishes them in
+// IRONPOCK; docs/POCKET_DIMENSION.md "Plan: piece 5").
+pub mod pocket_limits;
+pub use pocket::*;
+// The PC page's store (duo_pocket_view / duo_pocket_pc: what each Place holds, and the changes the
+// page makes; docs/POCKET_DIMENSION.md "Built: the Store's page").
+pub mod pocket_pc;
+
+pub use pocket_pc::*;
+// The island's land and clock for the app: duo_pocket_clock, duo_pocket_obstacle (Pocket piece
+// 4c-1).
+pub mod pocket_land;
+pub use pocket_land::*;
+// The island's factory for the app: duo_pocket_factory (Pocket piece 4c-2).
+pub mod pocket_factory;
+pub use pocket_factory::*;
+// The island's stations for the app: duo_pocket_stations (the farm, the bench, the stat machines,
+// the crops, recipes and upgrades, the keeper; docs/POCKET_DIMENSION.md "Built: the stations").
+pub mod pocket_stations;
+pub use pocket_stations::*;
+// The "While you were away" card: duo_pocket_away, duo_pocket_away_seen (Pocket 4c-3b branch 3).
+pub mod pocket_away;
+pub use pocket_away::*;
+// Things as the island's cards say them (4c-3b: materials, items, groups).
+pub mod pocket_things;
+// Who fits a task: the cards' best eight, Recommend, whether the heads-up is due
+// (duo_pocket_recommend, duo_pocket_fit_tip; the fit piece).
+pub mod pocket_fit;
+pub use pocket_fit::*;
+// A record of our save block in a .sav's bytes (duo_save_record: the save screen's new-game
+// settings; the app's one reader of the block, pocket-keep's SaveBlock; docs/SAVE_BLOCK.md).
+pub mod save_block;
+pub use save_block::*;
 // A battle on the engine as the app holds it (duo_link_*: one game's whole Battle link;
 // docs/BATTLE_ENGINE.md "The Battle link (Refactor 5)").
 pub mod link;
 pub use link::*;
+// A dungeon run's effects (duo_run_*: the draw, the card's words; docs/DUNGEON_REVAMP.md).
+pub mod runs;
+pub use runs::*;
 
 // Rust note: `extern crate` names a dependency we never call from Rust. It makes sure the co-op
 // client's `#[no_mangle]` C functions end up in this library for melonDS (see Cargo.toml).
@@ -316,15 +362,188 @@ pub unsafe extern "C" fn duo_string_free(s: *mut c_char) {
 
 // --- facts that need no battle ----------------------------------------------------------------
 
-/// The route Pokédex's facts about the dungeon at `zone` (its rarity odds, the shaking grass /
-/// dust clouds' own odds, the kind of place), as JSON (`duo_engine_host::dungeons::info_json`).
-/// Null = no dungeon at that zone. Needs no battle. Free with [`duo_string_free`].
-#[unsafe(no_mangle)]
-pub extern "C" fn duo_dungeon_info(zone: c_int) -> *mut c_char {
-    match u16::try_from(zone).ok().and_then(duo_engine_host::dungeons::info_json) {
-        Some(json) => to_c(json),
-        None => ptr::null_mut(),
+// --- the party tier (docs/PARTY_TIER.md) --------------------------------------------------------
+
+/// The rule's view of `count` party records at `records` (see [`duo_party_tier`]); `None` for bad
+/// arguments.
+///
+/// # Safety
+/// As [`duo_party_tier`].
+unsafe fn tier_members(records: *const u8, count: c_int) -> Option<Vec<duo_engine::party_tier::Member>> {
+    use duo_reader::mon::{PARTY_SIZE, PartyBytes};
+    let n = usize::try_from(count).ok()?;
+    if n > 6 || (records.is_null() && n > 0) {
+        return None;
     }
+    let bytes: &[u8] = if n == 0 {
+        &[]
+    } else {
+        // SAFETY: the caller promises `records` points to `count * 220` readable bytes, and it
+        // isn't null here (checked above).
+        unsafe { std::slice::from_raw_parts(records, n * PARTY_SIZE) }
+    };
+    // Rust note: `as_chunks` cuts the bytes into arrays of one record each (`.0`: the whole ones).
+    Some(
+        bytes
+            .as_chunks::<PARTY_SIZE>()
+            .0
+            .iter()
+            .map(|r| PartyBytes::decode(r).map_or_else(|_| Default::default(), |p| p.tier_member()))
+            .collect(),
+    )
+}
+
+/// The party tier of `count` party Pokémon records (each 220 bytes as in RAM, encrypted or in the
+/// game's fast mode; one after another at `records`), with a co-op partner's tier `partner` (0
+/// none … 4 Legendary; above 4 none) and the new-game setting `affixes_off` (not 0: always none):
+/// 0 none … 4 Legendary (`duo_engine::party_tier::party_tier`, the rule the game's
+/// src/code/include/party_tier.h also runs). A record that doesn't decode (an empty slot) counts
+/// as plain. -1: `records` is null with a count above 0, or the count is below 0 or above 6.
+///
+/// # Safety
+/// `records` points to `count * 220` readable bytes (it may be null when `count` is 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_party_tier(
+    records: *const u8,
+    count: c_int,
+    partner: c_int,
+    affixes_off: c_int,
+) -> c_int {
+    use duo_engine::party_tier::{self, Tier};
+    // SAFETY: the caller's promises, passed on.
+    let Some(members) = (unsafe { tier_members(records, count) }) else { return -1 };
+    let partner = Tier::from_game(u32::try_from(partner).unwrap_or(0));
+    party_tier::party_tier(&members, partner, affixes_off != 0) as c_int
+}
+
+/// The party tier with the count to the next (`duo_engine::party_tier::progress`), for the
+/// screens: the same arguments as [`duo_party_tier`], JSON
+/// `{"tier": "gifted", "tier_word": "Gifted", "tier_index": 2, "own": "gifted", "partner":
+/// "none", "next": "champion", "next_word": "Champion", "own_index": 2, "partner_index": 0,
+/// "next_index": 3, "reach": 1, "min_count": 3, "affixes_off": false}` (the `_index` keys are the
+/// tiers' numbers, 0 none … 4 Legendary; `next` / `next_word` / `next_index` null at Legendary or
+/// with affixes off; `reach` = how many of the party's own reach `next`). The screens only show it: they never count a party themselves. Null for bad
+/// arguments. Free with [`duo_string_free`].
+///
+/// # Safety
+/// As [`duo_party_tier`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_party_tier_json(
+    records: *const u8,
+    count: c_int,
+    partner: c_int,
+    affixes_off: c_int,
+) -> *mut c_char {
+    use duo_engine::party_tier::{self, Tier};
+    // SAFETY: the caller's promises, passed on.
+    let Some(members) = (unsafe { tier_members(records, count) }) else { return ptr::null_mut() };
+    let partner = Tier::from_game(u32::try_from(partner).unwrap_or(0));
+    to_c(party_tier::progress(&members, partner, affixes_off != 0).to_json().to_string())
+}
+
+/// The story variable the co-op partner's party tier is kept in (PartnerTier,
+/// `duo_engine::party_tier::PARTNER_TIER_VAR`; src/events_vars.json): the screens read it from
+/// the event work, as the game's `PartyTier` does, so they count the tier the game uses.
+#[unsafe(no_mangle)]
+pub extern "C" fn duo_partner_tier_var() -> c_int {
+    c_int::from(duo_engine::party_tier::PARTNER_TIER_VAR)
+}
+
+/// The level a wild Pokémon written at `level` (an encounter file's slot) comes at in `zone` for a
+/// party of tier `tier` (0 none … 4 Legendary; above 4 none): a dungeon's level rule at that tier,
+/// anywhere else as written (`duo_engine_host::dungeons::level_at`). The route Pokédex asks it for
+/// its cards' levels instead of adding the step itself. -1 for a zone or level out of range.
+#[unsafe(no_mangle)]
+pub extern "C" fn duo_wild_level(zone: c_int, tier: c_int, level: c_int) -> c_int {
+    let (Ok(zone), Ok(level)) = (u16::try_from(zone), u8::try_from(level)) else { return -1 };
+    let tier = duo_engine::party_tier::Tier::from_game(u32::try_from(tier).unwrap_or(0));
+    c_int::from(duo_engine_host::dungeons::level_at(zone, tier, level))
+}
+
+/// The party's strongest as strong wild Pokémon measure it (`duo_engine_host::dungeons::
+/// strongest_level`): the highest level of `party`'s `count` Pokémon (as [`duo_reader_party`] gives
+/// them; Eggs and empty slots don't count), at most the level cap `cap` (1-100, 100 = none). 0:
+/// nobody to measure, or bad arguments (a cap not known yet among them).
+///
+/// # Safety
+/// `party` points at `count` DuoMons (it may be null when `count` is 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_party_strongest(
+    party: *const reader::DuoMon,
+    count: c_int,
+    cap: c_int,
+) -> c_int {
+    let (Ok(count), Ok(cap @ 1..=100)) = (usize::try_from(count), u8::try_from(cap)) else { return 0 };
+    if party.is_null() || count == 0 {
+        return 0;
+    }
+    // SAFETY: the caller's promise; not null (checked above).
+    let party = unsafe { std::slice::from_raw_parts(party, count) };
+    let members = party.iter().filter(|m| m.species != 0).map(|m| (m.level, m.egg != 0));
+    c_int::from(duo_engine_host::dungeons::strongest_level(members, cap))
+}
+
+/// The levels a dungeon's wild Pokémon come at for one party ([`duo_wild_levels`]): lowest and
+/// highest of its ordinary ones and of its strong ones (`strong` 0, 0: no party to measure).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DuoWildLevels {
+    pub ordinary: [u8; 2],
+    pub strong: [u8; 2],
+}
+
+/// The levels the wild Pokémon of the dungeon at `zone` come at for a party of tier `tier` whose
+/// strongest is `strongest` ([`duo_party_strongest`]), from the lowest and highest its encounter
+/// file writes: `ground` its grass / cave floor, `patches` its shaking grass / dust clouds, `others`
+/// its kinds that are never strong (surf, fishing), null = none for the last two
+/// (`duo_engine_host::dungeons::wild_levels`, the reached tier-only species counted in). 1 = `out`
+/// written, 0 = not a dungeon, or bad arguments.
+///
+/// # Safety
+/// `ground` points at 2 bytes, `patches` and `others` at 2 bytes or null, `out` at a writable DuoWildLevels.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_wild_levels(
+    zone: c_int,
+    tier: c_int,
+    strongest: c_int,
+    ground: *const [u8; 2],
+    patches: *const [u8; 2],
+    others: *const [u8; 2],
+    out: *mut DuoWildLevels,
+) -> c_int {
+    let (Ok(zone), Ok(strongest)) = (u16::try_from(zone), u8::try_from(strongest)) else { return 0 };
+    // SAFETY: the caller's promises (null = None).
+    let (ground, patches, others, out) =
+        unsafe { (ground.as_ref(), patches.as_ref(), others.as_ref(), out.as_mut()) };
+    let (Some(&ground), Some(out)) = (ground, out) else { return 0 };
+    let tier = duo_engine::party_tier::Tier::from_game(u32::try_from(tier).unwrap_or(0));
+    let written = duo_engine_host::dungeons::WrittenLevels {
+        ground: ground.into(),
+        patches: patches.map(|&p| p.into()),
+        others: others.map(|&o| o.into()),
+    };
+    let Some(levels) = duo_engine_host::dungeons::wild_levels(zone, tier, strongest, written) else {
+        return 0;
+    };
+    *out =
+        DuoWildLevels { ordinary: levels.ordinary.into(), strong: levels.strong.map_or([0, 0], Into::into) };
+    1
+}
+
+/// What the screens show of the wild Pokémon at `zone` for a party of tier `tier` (0 none … 4
+/// Legendary; above 4 none), as JSON (`duo_engine_host::dungeons::wild_info_json`: the tier, the
+/// odds row of a route or a dungeon, the tier finds and tier-only species with whether the tier
+/// reaches each and their levels at the tier; a dungeon adds its strong odds and chance, its
+/// strong step, name, habitat).
+/// `file`: the place's encounter file (a route's tier lists are kept by it; -1 = not known; a
+/// dungeon's come by its zone). Every zone answers. Null for a zone below 0 or above 0xFFFF.
+/// Free with [`duo_string_free`].
+#[unsafe(no_mangle)]
+pub extern "C" fn duo_wild_info(zone: c_int, file: c_int, tier: c_int) -> *mut c_char {
+    let Ok(zone) = u16::try_from(zone) else { return ptr::null_mut() };
+    let file = u16::try_from(file).ok();
+    let tier = duo_engine::party_tier::Tier::from_game(u32::try_from(tier).unwrap_or(0));
+    to_c(duo_engine_host::dungeons::wild_info_json(zone, file, tier))
 }
 
 // --- Engine 11: battle logs and replays (docs/BATTLE_ENGINE.md "Engine 11") ----------------------

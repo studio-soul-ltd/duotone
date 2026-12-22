@@ -15,6 +15,7 @@ use duo_engine_host::host::Host;
 use duo_engine_host::link::{
     EngineState, FrameInput, Link, LinkSettings, LinkState, Mode, PartnerEvent, Preview, PreviewMon, Shared,
 };
+use duo_engine_host::runs::RunOn;
 use duo_reader::memory::GameMemoryWrite;
 
 use crate::reader::DuoGameMemory;
@@ -72,6 +73,11 @@ pub struct DuoShared {
     pub partner_affixes: c_int,
     /// The other player's name (UTF-8; may be null).
     pub partner: *const c_char,
+    /// The other player's level cap as their app said it (coop protocol 22: 1-100, 100 = none;
+    /// 0 = not said) and their "level cap off" setting: a battle together we host syncs their
+    /// Pokémon above it (level sync).
+    pub partner_level_cap: u32,
+    pub partner_level_cap_off: c_int,
 }
 
 /// One of our Pokémon in the battle's own party list (battle order: the first ones are out).
@@ -129,6 +135,10 @@ pub struct DuoLinkState {
     pub bag: u32,
     pub our_count: u32,
     pub ours: [DuoOurMon; 6],
+    /// This battle is a dungeon run's whose roll refuses every Bag item but a Poké Ball (No
+    /// Medicine, Q8): the battle panel greys them (hosted here only), and the whole Bag button
+    /// when the game says no ball can be thrown now (its own `canBall`).
+    pub run_refuses_items: u8,
 }
 
 impl From<&LinkState> for DuoLinkState {
@@ -173,6 +183,7 @@ impl From<&LinkState> for DuoLinkState {
             bag: s.view.bag,
             our_count: s.view.our_count,
             ours,
+            run_refuses_items: u8::from(s.run_refuses_items),
         }
     }
 }
@@ -429,6 +440,10 @@ pub unsafe extern "C" fn duo_link_set_shared(link: *mut DuoLink, shared: *const 
         partner,
         partner_panel: s.partner_panel != 0,
         partner_affixes: s.partner_affixes != 0,
+        partner_cap: duo_engine_host::level_sync::PlayerCap {
+            level_cap: s.partner_level_cap,
+            off: s.partner_level_cap_off != 0,
+        },
     });
 }
 
@@ -478,7 +493,7 @@ pub unsafe extern "C" fn duo_link_next_outgoing(
 }
 
 /// The co-op session tells the link about the other player's game: 1 the Guest's connection
-/// dropped, 2 it is back, 3 the Guest left for good, 4 our own game left the room (ran away on
+/// dropped, 2 its connection or our own is a new one, 3 the Guest left for good, 4 our own game left the room (ran away on
 /// both), 5 (a Guest's game) our connection is back, 6 the Host left (ran away here).
 ///
 /// # Safety
@@ -529,6 +544,53 @@ pub unsafe extern "C" fn duo_link_panel(link: *mut DuoLink) -> *mut c_char {
     unsafe { link.as_mut() }.and_then(|l| l.link.panel_json()).map_or(ptr::null_mut(), to_c)
 }
 
+/// One loot drop a run's battle held for the run ([`duo_link_take_run_finds`]).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DuoRunFind {
+    pub item: u16,
+    pub count: u16,
+}
+
+/// Up to `max` loot drops a run's battle held for the run since the last call, into `out`;
+/// returns how many (the rest wait for the next call). The app carries each to the game's run
+/// loot (the IRONRUNS mailbox's finds: Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"); none
+/// outside a run (the relay puts a dungeon's drops in the Bag then).
+///
+/// # Safety
+/// `link` is null or alive; `out` is null or points at `max` writable `DuoRunFind`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_take_run_finds(
+    link: *mut DuoLink,
+    out: *mut DuoRunFind,
+    max: usize,
+) -> usize {
+    // SAFETY: the caller's promises.
+    let (Some(l), false) = (unsafe { link.as_mut() }, out.is_null()) else { return 0 };
+    let finds = l.link.take_run_finds(max);
+    for (i, &(item, count)) in finds.iter().enumerate() {
+        let find = DuoRunFind { item, count: u16::try_from(count).unwrap_or(u16::MAX) };
+        // SAFETY: i < max, and `out` holds `max` (the caller's promise).
+        unsafe { out.add(i).write(find) };
+    }
+    finds.len()
+}
+
+/// The dungeon run that is on, for the link's battles from the next one on: `dungeon` = record 4's
+/// dungeon id (0 = no run is on), `codes` / `count` its roll (record 4's numbers). A battle in the
+/// dungeon's rooms then plays with the roll (not a VS battle). Hand it in whenever it changes.
+///
+/// # Safety
+/// `link` is null or alive; `codes` is null or points at `count` readable `u16`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_set_run(link: *mut DuoLink, dungeon: u16, codes: *const u16, count: usize) {
+    // SAFETY: the caller's promises.
+    let Some(l) = (unsafe { link.as_mut() }) else { return };
+    // SAFETY: the caller's promise.
+    let roll = unsafe { crate::runs::roll_at(codes, count) };
+    l.link.set_run((dungeon != 0).then_some(RunOn { dungeon, roll }));
+}
+
 /// The battle's Pokémon rarity and affixes as the player may see them (JSON array of {id, rarity
 /// 0-4, affixes: [names]}), or null. Free with duo_string_free.
 ///
@@ -538,6 +600,18 @@ pub unsafe extern "C" fn duo_link_panel(link: *mut DuoLink) -> *mut c_char {
 pub unsafe extern "C" fn duo_link_affixes(link: *mut DuoLink) -> *mut c_char {
     // SAFETY: the caller's promise.
     unsafe { link.as_mut() }.and_then(|l| l.link.affix_json()).map_or(ptr::null_mut(), to_c)
+}
+
+/// Level sync: the battle's Pokémon IDs (BattleMon +0x19, this game's) whose HP box shows the
+/// "Synced" mark (above their player's level cap: battling at the cap), as a JSON array, or null
+/// outside a battle on the engine. Free with duo_string_free.
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_synced(link: *mut DuoLink) -> *mut c_char {
+    // SAFETY: the caller's promise.
+    unsafe { link.as_mut() }.and_then(|l| l.link.synced_json()).map_or(ptr::null_mut(), to_c)
 }
 
 /// Pick four's team preview screen as it is now, into `out`: 1 = show it (the battle waits for

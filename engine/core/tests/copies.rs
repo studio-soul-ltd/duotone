@@ -18,6 +18,7 @@ fn team() -> battler::TeamData {
 
 fn setup(seed: u64) -> Setup {
     Setup {
+        run_effects: Default::default(),
         format: Format::Doubles,
         seed: Some(seed),
         mega: true,

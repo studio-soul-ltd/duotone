@@ -13,6 +13,10 @@ use crate::people::Person;
 use crate::timeline::{after_move, Action, Kind, Move, Role, Timeline, FORMAT, RUN_SPEED};
 use std::collections::HashSet;
 
+/// The last species with a cry in the game's sound data (the base game's; #650 on are silent
+/// until they get one: the emulator's IronMusic plays 1-649, card 7cmj6bli).
+pub const LAST_CRY: u16 = 649;
+
 impl Timeline {
     /// Everything wrong with it that can be seen without the town, as sentences (empty = fine):
     /// times in order and inside the flight, a prologue has a choice and an opener none, the
@@ -43,6 +47,7 @@ impl Timeline {
         self.music_problems(&mut say);
         self.choice_problems(&mut say);
         self.extra_problems(&mut say);
+        self.effects.problems().into_iter().for_each(&mut say);
         if let Some(sc) = &self.scenery {
             sc.problems().into_iter().for_each(&mut say);
         }
@@ -154,6 +159,16 @@ impl Timeline {
         for m in &self.music {
             if !m.seq.starts_with("SEQ_") || m.t < 0.0 || m.t > self.duration || m.fade_in < 0.0 {
                 say(format!("music \"{}\" at {}: a SEQ_ name inside the flight", m.seq, m.t));
+            }
+        }
+        for m in &self.music_out {
+            if !(m.t >= 0.0 && m.t <= self.duration && m.length >= 0.0) {
+                say(format!("music_out at {}: inside the flight, for 0 s or more", m.t));
+            }
+        }
+        for c in &self.cries {
+            if !(c.t >= 0.0 && c.t <= self.duration && (1..=LAST_CRY).contains(&c.species)) {
+                say(format!("cry at {}: inside the flight, species 1-{LAST_CRY} (the ones with a cry)", c.t));
             }
         }
     }

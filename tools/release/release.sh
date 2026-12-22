@@ -9,6 +9,7 @@
 #      data), then its libraries inside it and signed (tools/release/mac_bundle.py: runs without
 #      Homebrew), checked: nothing ROM-made, no developer tools, IRON_CONTROL=1 opens nothing,
 #      nothing loaded from outside the app (started with /opt/homebrew unreadable)
+# DUOTONE_SHIP = the build switches this update ships on purpose (docs/RELEASE.md "Build switches").
 # DUOTONE_ALLOW_DEV_KEY=1 = a trial run with the public development seal key (never to ship).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -22,6 +23,11 @@ if [ -z "${DUOTONE_SEAL_KEY:-}" ] && [ -f "$RELEASE_KEY_FILE" ]; then
     export DUOTONE_SEAL_KEY
 fi
 export DUOTONE_RELEASE=1
+# The build switches this release is built with (src/build_switches.json, docs/BUILD.md "Build
+# switches"). A switch on for players stops the release unless DUOTONE_SHIP names it: the update
+# that ships it says so (DUOTONE_SHIP="pocket_store" make release). check.py rom below checks the
+# ROM against the switches, and that again.
+$PY tools/release/check.py switches
 $PY tools/build.py
 $PY tools/release/check.py rom build/release/Duotone.nds
 $PY tools/make_patch.py

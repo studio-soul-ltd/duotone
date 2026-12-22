@@ -57,6 +57,7 @@ fn trainer_team(engine: &Engine, names: &Names, id: u32) -> battler::TeamData {
 
 fn setup(a: battler::TeamData, b: battler::TeamData, seed: u64, format: Format) -> Setup {
     Setup {
+        run_effects: Default::default(),
         format,
         seed: Some(seed),
         mega: true,

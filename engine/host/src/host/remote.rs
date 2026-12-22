@@ -31,12 +31,12 @@ use std::sync::Arc;
 
 use super::{
     ACMD_CHANGE, ACMD_CHOOSE, ACMD_REPLACE, ACMD_SERVER_COMMANDS, ACMD_SETUP, ACTION_SWITCH, ARRANGE_CMD,
-    CLIENTS_TWO, END_CAUGHT, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM,
-    END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup, MONS_CMD,
-    MONS_CMD_SINCE, PICK_FOUR, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK,
-    REWARD_EVS, RULE_DOUBLE, Read, Request, SETUP_TRAINER, SETUP_WILD, SWITCH_NOBODY, Seat, Snapshot,
-    actions,
+    CLIENTS_TWO, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM, END_MON_PP,
+    END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup, MONS_CMD, MONS_CMD_SINCE,
+    PICK_FOUR, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK, REWARD_EVS,
+    RULE_DOUBLE, Read, Request, SETUP_TRAINER, SETUP_WILD, SWITCH_NOBODY, Seat, Snapshot, actions,
 };
+use crate::level_sync::{LevelSync, PlayerCap, Rule};
 use crate::rewards::Rewards;
 use crate::scq::{self, Command};
 use crate::translate::{Caught, Line, Mon, Player, Translator};
@@ -54,12 +54,30 @@ pub enum RemoteKind {
     Versus,
 }
 
+impl RemoteKind {
+    /// How the guest's game numbers the host's game's client `c`: in a VS battle the two players
+    /// swap (0 ↔ 1); in a battle together the host and the partner do (0 ↔ 2), the foe stays 1.
+    pub fn client_on_guest(self, c: u8) -> u8 {
+        match (self, c) {
+            (RemoteKind::Versus, 0) => 1,
+            (RemoteKind::Versus, _) => 0,
+            (RemoteKind::Together, 0) => 2,
+            (RemoteKind::Together, 2) => 0,
+            (RemoteKind::Together, c) => c,
+        }
+    }
+}
+
 /// How the host's battle is shared with the guest's game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteSetup {
     pub kind: RemoteKind,
     /// VS: every Pokémon at level 50 (the default), else their own levels.
     pub level50: bool,
+    /// A battle together: the guest's level cap as its app said it in its coop `engine` message
+    /// (protocol 22), for level sync before command 1; `PlayerCap::default()` = not said (an
+    /// older app or ROM: its Pokémon battle at their own levels).
+    pub guest_cap: PlayerCap,
 }
 
 /// The clients of a battle together on each game: us 0, the foe 1 (two places), our partner 2
@@ -107,8 +125,11 @@ pub(super) struct Remote {
     /// Together: who chose a Bag item this turn, in place order (battler's `useitem` lines don't
     /// say which of `me`'s places used it).
     item_users: VecDeque<Owner>,
-    /// Together: who threw the Poké Ball that caught (the catch goes to them).
+    /// Together: who used the Bag item being read (its `useitem` line's owner).
     thrower: Option<Owner>,
+    /// Together: who threw the ball of each catch, in the order of the catches (the host's
+    /// `caught` and the guest's view's `guest_caught`): each catch goes to whoever threw it.
+    catch_owners: Vec<Owner>,
     /// The guest's command 3 / replacement request this turn (`None` = not asked: away).
     choose_seq: Option<u32>,
     replace_seq: Option<u32>,
@@ -127,16 +148,16 @@ pub(super) struct Remote {
     guest_ev_ceiling: u16,
     /// The guest's rewards keyed by the host's IDs (only for the EXP the engine starts with).
     guest_engine_rewards: Option<Rewards>,
-    /// The Poké Ball's catch as the guest's view saw it.
-    guest_caught: Option<Caught>,
+    /// The catches as the guest's view saw them (in order, as `catch_owners`).
+    guest_caught: Vec<Caught>,
     /// VS: the guest's Pick four.
     guest_picks: Option<Vec<usize>>,
     /// Frames the host waited for the guest's game to play something it needn't answer.
     blocked_frames: u32,
-    /// VS level 50: the relay's MonsCmd made (or not possible), and its data for the host's and
-    /// the guest's relay until it is sent.
-    level50_done: bool,
-    level50_mons: Option<(Vec<u8>, Vec<u8>)>,
+    /// Level sync in a battle together (host/sync.rs): the guest's level cap as its app said it
+    /// before the battle ([`RemoteSetup::guest_cap`]). (The rewards go by `guest_cap`, its relay's
+    /// number in the set-up's answer: the same game's, later.)
+    guest_cap_said: PlayerCap,
     /// The engine's winning side once decided (0 = the host's side, 1 = the other, -1 = a tie).
     pub(super) winner: Option<i32>,
     /// The guest's game takes battle panel numbers (coop protocol 16's `engine` `panel`): the
@@ -173,6 +194,7 @@ impl Remote {
             owners: HashMap::new(),
             item_users: VecDeque::new(),
             thrower: None,
+            catch_owners: Vec::new(),
             choose_seq: None,
             replace_seq: None,
             learn_seq: None,
@@ -182,11 +204,10 @@ impl Remote {
             guest_cap: 0,
             guest_ev_ceiling: duo_pocket::growth::EV_STAT_MAX,
             guest_engine_rewards: None,
-            guest_caught: None,
+            guest_caught: Vec::new(),
             guest_picks: None,
             blocked_frames: 0,
-            level50_done: false,
-            level50_mons: None,
+            guest_cap_said: setup.guest_cap,
             winner: None,
             panel_wanted: false,
             guest_mega_live: 0,
@@ -362,6 +383,7 @@ impl<'e> Host<'e> {
             }
             None => Vec::new(), // (before the set-up: the guest's IDs aren't known yet)
         };
+        let synced = self.guest_synced_marks();
         let mut writes: Vec<crate::wire::AffixWrite> = self
             .rolled
             .iter()
@@ -369,10 +391,10 @@ impl<'e> Host<'e> {
             .map(|(&pid, a)| crate::wire::AffixWrite { pid, affixes: a.clone() })
             .collect();
         writes.sort_by_key(|w| w.pid); // (a HashMap's order changes: the same piece must read the same)
-        if view.is_empty() && writes.is_empty() {
+        if view.is_empty() && writes.is_empty() && synced.is_empty() {
             return None;
         }
-        let text = Body::Affixes { view, writes }.to_text();
+        let text = Body::Affixes { view, writes, synced }.to_text();
         if r.affixes_sent.as_deref() == Some(text.as_str()) {
             return None;
         }
@@ -438,7 +460,7 @@ impl<'e> Host<'e> {
         Some(text)
     }
 
-    /// The guest's connection dropped (`away`: it may come back within 120 s) or came back. While
+    /// The guest's connection dropped (`away`: it may come back, and then asks to resume). While
     /// away the host goes on: the guest's Pokémon idle, its replacements are its first able ones.
     pub fn set_guest_away(&mut self, away: bool) {
         if let Some(r) = self.remote.as_mut() {
@@ -447,6 +469,13 @@ impl<'e> Host<'e> {
             }
             r.away = away;
         }
+    }
+
+    /// The guest is away and hasn't answered the set-up: the battle can't begin without it.
+    pub fn waits_for_away_guest(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_some_and(|r| r.away && r.answer(r.setup_seq()).is_none_or(|a| a.ids.is_none()))
     }
 
     /// The guest has gone for good (it left, or didn't come back within 120 s): the battle goes on
@@ -713,6 +742,11 @@ impl<'e> Host<'e> {
             let named = parts.iter().find_map(|p| p.strip_prefix("name:"));
             let o = if title == "useitem" {
                 r.item_users.pop_front().unwrap_or(Owner::Host)
+            } else if title == "catch" {
+                // the ball's owner (its `useitem` came just before): the catch goes to them
+                let o = r.thrower.unwrap_or(Owner::Host);
+                r.catch_owners.push(o);
+                o
             } else if let (true, Some(name)) = (
                 matches!(
                     title,
@@ -763,9 +797,7 @@ impl<'e> Host<'e> {
             }
         }
         commands.extend(out.commands.iter().cloned());
-        if out.caught.is_some() {
-            r.guest_caught = out.caught;
-        }
+        r.guest_caught.extend(out.caught.iter().copied());
         for (line, why) in &out.unmapped {
             self.log.push(format!("  ?? (guest) {line} ({why})"));
         }
@@ -782,6 +814,8 @@ impl<'e> Host<'e> {
             self.send(ACMD_SETUP, Vec::new(), Purpose::Setup);
             return Ok(());
         }
+        // level sync: both games' MonsCmd first (its places are the parties' as built)
+        self.push_level_sync();
         let counts: Vec<usize> = (0..4).map(|c| snap.mons[c].len()).collect();
         if counts[0] > TOGETHER_TEAM || counts[2] > TOGETHER_TEAM {
             if snap.version < super::ARRANGE_CMD_SINCE {
@@ -790,21 +824,24 @@ impl<'e> Host<'e> {
                     snap.version
                 );
             }
-            let arrange = |ours: usize, partner: usize| {
+            // the host's clients 0 and 2, each game by its own numbers (`on`: the guest's game
+            // has them the other way round, RemoteKind::client_on_guest)
+            let arrange = |on: &dyn Fn(u8) -> u8| {
                 let mut data = vec![0u8; 32];
-                for (client, n) in [(0usize, ours), (2usize, partner)] {
+                for client in [0u8, 2] {
+                    let n = counts[usize::from(client)];
                     if n > TOGETHER_TEAM {
-                        data[8 * client] = TOGETHER_TEAM as u8;
+                        let at = 8 * usize::from(on(client));
+                        data[at] = TOGETHER_TEAM as u8;
                         for k in 0..n.min(6) {
-                            data[8 * client + 1 + k] = k as u8;
+                            data[at + 1 + k] = k as u8;
                         }
                     }
                 }
                 data
             };
-            // on the host's game the host is client 0 and the guest 2; on the guest's, the other way
-            let host = arrange(counts[0], counts[2]);
-            let guest = arrange(counts[2], counts[0]);
+            let host = arrange(&|c| c);
+            let guest = arrange(&|c| RemoteKind::Together.client_on_guest(c));
             self.outbox
                 .push_back((Request::Send { cmd: ARRANGE_CMD, data: host, mask: 0 }, Purpose::Arrange));
             if let Some(r) = self.remote.as_mut() {
@@ -1003,11 +1040,12 @@ impl<'e> Host<'e> {
 
     // --- VS: Pick four and level 50 -------------------------------------------------------------
 
-    /// VS at the first wait: level 50 on the engine and on both games' screens (relay v4
-    /// `MonsCmd`, before the arrange: places are the parties' order as the games built them).
+    /// VS at the first wait: level 50 on the engine and on both games' screens (level sync's
+    /// [`Rule::Versus`] plan; its relay v4 `MonsCmd`s go with [`Host::push_level_sync`] once the
+    /// picks are in, before the arrange: places are the parties' order as the games built them).
     pub(super) fn remote_level50(&mut self, snap: &Snapshot) -> Result<()> {
         let Some(r) = self.remote.as_ref() else { return Ok(()) };
-        if !r.level50 || r.level50_done {
+        if !r.level50 || self.level_sync.is_some() {
             return Ok(());
         }
         if snap.version < MONS_CMD_SINCE {
@@ -1017,86 +1055,50 @@ impl<'e> Host<'e> {
             ));
             if let Some(r) = self.remote.as_mut() {
                 r.level50 = false;
-                r.level50_done = true;
             }
+            self.level_sync = Some(LevelSync::new(Rule::Versus));
             return Ok(());
         }
-        let mut entries: Vec<(u8, u8, [u8; 20])> = Vec::new();
+        let mut plan = LevelSync::new(Rule::Versus);
         for client in 0..2u8 {
-            for (place, m) in snap.mons[client as usize].iter().enumerate() {
+            for (place, m) in snap.mons[usize::from(client)].iter().enumerate() {
                 let read = self.read_mon(m)?;
-                let (level, max, hp, stats) = self.at_level(&read, VS_LEVEL);
-                let mut e = [0u8; 20];
-                e[2] = level;
-                e[4..6].copy_from_slice(&max.to_le_bytes());
-                e[6..8].copy_from_slice(&hp.to_le_bytes());
-                for (s, v) in stats.iter().enumerate() {
-                    e[8 + 2 * s..10 + 2 * s].copy_from_slice(&(*v as u16).to_le_bytes());
-                }
-                entries.push((client, place as u8, e));
+                plan.add(&self.data.lookup, &read.mon, client, place as u8, VS_LEVEL);
             }
         }
-        // on the guest's game the two parties are the other way round
-        let data = |swap: bool| {
-            let mut d = vec![entries.len() as u8, 0, 0, 0];
-            for (client, place, e) in &entries {
-                let mut e = *e;
-                e[0] = if swap { 1 - client } else { *client };
-                e[1] = *place;
-                d.extend(e);
-            }
-            d
-        };
-        let (host, guest) = (data(false), data(true));
-        if let Some(r) = self.remote.as_mut() {
-            r.level50_mons = Some((host, guest));
-            r.level50_done = true;
-        }
+        self.level_sync = Some(plan);
         self.log.push(format!("VS: every Pokémon at level {VS_LEVEL}"));
         Ok(())
     }
 
-    /// VS at level 50: the relay's MonsCmd for both games, once the picks are in (before the
-    /// arrange, which comes next).
-    pub(super) fn remote_push_level50(&mut self) {
-        let Some((host, guest)) = self.remote.as_mut().and_then(|r| r.level50_mons.take()) else { return };
-        self.outbox.push_back((Request::Send { cmd: MONS_CMD, data: host, mask: 0 }, Purpose::Arrange));
+    // --- level sync (host/sync.rs) ----------------------------------------------------------------
+
+    /// A battle together's guest's level cap as its app said it (`None`: not a battle together).
+    pub(super) fn remote_guest_cap(&self) -> Option<PlayerCap> {
+        self.remote.as_ref().filter(|r| r.kind == RemoteKind::Together).map(|r| r.guest_cap_said)
+    }
+
+    /// The shared battle's kind (`None`: not shared, no guest).
+    pub(super) fn remote_kind(&self) -> Option<RemoteKind> {
+        self.remote.as_ref().map(|r| r.kind)
+    }
+
+    /// The guest's relay's `MonsCmd` (before its command 1, as ours).
+    pub(super) fn remote_push_mons(&mut self, data: Vec<u8>) {
         if let Some(r) = self.remote.as_mut() {
-            r.push(Request::Send { cmd: MONS_CMD, data: guest, mask: 0 }, false);
+            r.push(Request::Send { cmd: MONS_CMD, data, mask: 0 }, false);
         }
     }
 
-    /// A Pokémon's level, max HP, HP (its share kept, alive stays alive) and stats (Atk, Def,
-    /// SpA, SpD, Spe) at `level`, by the game's formula (battler's is the same).
-    pub(super) fn at_level(&self, r: &Read, level: u8) -> (u8, u16, u16, [u32; 5]) {
-        let lookup = &self.data.lookup;
-        let data = lookup.form_of(r.party.species, r.party.form);
-        let Some(data) = data else {
-            return (r.mon.level, r.mon.max_hp as u16, r.mon.hp as u16, [0; 5]);
-        };
-        let l = u32::from(level);
-        let max = if data.base.hp == 1 {
-            1 // Shedinja
-        } else {
-            (2 * u32::from(data.base.hp) + u32::from(r.party.ivs.hp) + u32::from(r.party.evs.hp) / 4) * l
-                / 100
-                + l
-                + 10
-        };
-        let old_max = r.mon.max_hp.max(1);
-        let hp = if r.mon.hp == 0 { 0 } else { (r.mon.hp * max).div_ceil(old_max).clamp(1, max) };
-        let stats = Mon { level, ..r.mon.clone() }.stats_as(&data.base);
-        (level, max as u16, hp as u16, stats)
-    }
-
-    /// VS: the level-50 values the engine's team uses (as `at_level`, matching what the relay shows).
-    pub(super) fn remote_vs_level(&self, r: &Read, pm: &mut PartyMon) {
-        if self.remote.as_ref().is_some_and(|x| x.kind == RemoteKind::Versus && x.level50) {
-            let (level, _, hp, _) = self.at_level(r, VS_LEVEL);
-            pm.level = level;
-            pm.hp = hp;
-            pm.experience = 0; // "the level's least" to battler
-        }
+    /// The guest's "Synced" marks: the host's marked IDs as the guest's game numbers them
+    /// (known once the guest's view exists, after the set-up's answer).
+    fn guest_synced_marks(&self) -> Vec<u32> {
+        let Some(r) = self.remote.as_ref() else { return Vec::new() };
+        let marked = self.level_sync_marked();
+        let mut out: Vec<u32> =
+            r.host_ident.iter().filter(|(_, h)| marked.contains(h)).map(|(&g, _)| g).collect();
+        out.sort_unstable(); // (a HashMap's order changes: the same piece must read the same)
+        out
     }
 
     /// VS: the guest's team preview screen (its own team as `ours`, the host's as `theirs`).
@@ -1156,7 +1158,9 @@ impl<'e> Host<'e> {
             return;
         }
         let mut data = vec![0u8; 32];
-        for (seat, guest_client) in [(0usize, 1usize), (1, 0)] {
+        for seat in 0..2u8 {
+            let guest_client = usize::from(RemoteKind::Versus.client_on_guest(seat));
+            let seat = usize::from(seat);
             let Some(p) = picks.get(seat) else { continue };
             let all = sizes.get(seat).copied().unwrap_or(0);
             let order: Vec<usize> = p.iter().copied().chain((0..all).filter(|k| !p.contains(k))).collect();
@@ -1180,7 +1184,8 @@ impl<'e> Host<'e> {
         } else {
             None
         };
-        let ours = actions(&snap.answers[0].data);
+        let mut ours = actions(&snap.answers[0].data);
+        self.refuse_run_items(&mut ours)?;
         let r = self.remote.as_ref().context("not shared")?;
         let guest = r.answer(r.choose_seq).cloned();
         let guest_absent = guest.is_none();
@@ -1188,7 +1193,10 @@ impl<'e> Host<'e> {
             // (the gate let us through: the guest went away meanwhile)
             self.remote.as_mut().expect("shared").decided_without.insert(seq);
         }
-        let guest_acts = guest.as_ref().map_or_default(|a| actions(&a.data));
+        let mut guest_acts = guest.as_ref().map_or_default(|a| actions(&a.data));
+        // (the guest's Pokémon are on the player's side: the run's refusal is theirs too; a VS
+        // battle never has a run)
+        self.refuse_run_items(&mut guest_acts)?;
         let guest_mega: Vec<bool> =
             (0..3).map(|n| guest.as_ref().is_some_and(|a| a.mega & (1 << n) != 0)).collect();
         let host_mega = self.mega.to_vec();
@@ -1462,19 +1470,37 @@ impl<'e> Host<'e> {
         let names = &self.data.names;
         let after: Vec<MonAfter> = self.battle.as_mut().context("no battle")?.party_after("me", names)?;
         let r = self.remote.as_ref().context("not shared")?;
-        let (host_map, guest_map, thrower) = (r.slots(Owner::Host), r.slots(Owner::Guest), r.thrower);
+        let (host_map, guest_map) = (r.slots(Owner::Host), r.slots(Owner::Guest));
+        // each catch goes to whoever threw its ball (the host's catches as the host's view saw
+        // them, the guest's as the guest's view saw the same lines)
         let caught = result == RESULT_CAUGHT;
-        let host_caught = caught && thrower != Some(Owner::Guest);
-        let guest_caught = caught && thrower == Some(Owner::Guest);
+        let owner = |k: usize| r.catch_owners.get(k).copied().unwrap_or(Owner::Host);
+        let host_catches: Vec<Caught> = if caught {
+            self.caught
+                .iter()
+                .enumerate()
+                .filter(|&(k, _)| owner(k) == Owner::Host)
+                .map(|(_, &c)| c)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let guest_catches: Vec<(Caught, Option<Caught>)> = if caught {
+            (0..self.caught.len())
+                .filter(|&k| owner(k) == Owner::Guest)
+                .filter_map(|k| r.guest_caught.get(k).map(|&g| (g, self.caught.get(k).copied())))
+                .collect()
+        } else {
+            Vec::new()
+        };
         // the host's end: its own Pokémon
         let tr = self.tr.as_ref().context("no translator")?;
         let host_starts: Vec<PartyMon> = host_map.iter().filter_map(|&s| self.ours.get(s).cloned()).collect();
-        let host_mons = end_mons(
+        let (mut host_mons, mut notes) = self.end_mons(
             &after,
             &host_map,
             tr.player("me").context("no me")?,
             &host_starts,
-            &self.items_used,
             tr.rewards.as_ref(),
             None,
         );
@@ -1482,65 +1508,77 @@ impl<'e> Host<'e> {
         let gtr = r.tr.as_ref().context("no guest view")?;
         let host_ally_ids: Vec<u32> =
             tr.player("ally").map_or_default(|p| p.mons.iter().map(|m| m.ident).collect());
-        let guest_mons = end_mons(
+        let (mut guest_mons, guest_notes) = self.end_mons(
             &after,
             &guest_map,
             gtr.player("ally").context("no ally view")?,
             &r.guest_ours,
-            &self.items_used,
             gtr.rewards.as_ref(),
             Some(&host_ally_ids),
         );
+        notes.extend(guest_notes);
+        // the run's Second Wind (a battle together in a dungeon run: D9, one roll for both)
+        let won = matches!(result, RESULT_WON | RESULT_CAUGHT);
+        notes.extend(crate::runs::second_wind(
+            &self.run_roll,
+            won,
+            &mut host_mons,
+            tr.player("me").context("no me")?,
+        ));
+        notes.extend(crate::runs::second_wind(
+            &self.run_roll,
+            won,
+            &mut guest_mons,
+            gtr.player("ally").context("no ally view")?,
+        ));
         let (host_flags, host_rewards) = end_rewards(tr.rewards.as_ref());
         let (guest_flags, guest_rewards) = end_rewards(gtr.rewards.as_ref());
         let mut host_end_mons = host_mons;
         let mut host_flags = END_COPY_CLIENTS | host_flags;
         let mut host_pos = 6;
-        let mut host_result = if caught && !host_caught { RESULT_WON } else { result };
-        if host_caught {
-            match self.caught.map(|c| self.caught_mon(c)) {
-                Some(Ok(m)) => {
-                    host_end_mons.push(m);
-                    host_flags |= END_CAUGHT;
-                    host_pos = self.caught.map_or(6, |c| c.member);
+        let mut host_result = if caught && host_catches.is_empty() { RESULT_WON } else { result };
+        if !host_catches.is_empty() {
+            match host_catches.iter().map(|&c| self.caught_mon(c)).collect::<Result<Vec<_>>>() {
+                Ok(ms) => {
+                    host_end_mons.extend(ms);
+                    let (pos, flags) = super::caught_end(&host_catches);
+                    (host_pos, host_flags) = (pos, host_flags | flags);
                 }
-                _ => host_result = RESULT_WON,
+                Err(_) => host_result = RESULT_WON,
             }
         }
         let r = self.remote.as_ref().context("not shared")?;
         let mut guest_end_mons = guest_mons;
         let mut guest_flags = END_COPY_CLIENTS | guest_flags;
         let mut guest_pos = 6;
-        let mut guest_result = if caught && !guest_caught { RESULT_WON } else { result };
-        if guest_caught {
-            match (r.guest_caught, r.tr.as_ref()) {
-                (Some(c), Some(gtr)) => {
-                    let hp = self
-                        .caught
-                        .and_then(|hc| {
-                            self.tr
-                                .as_ref()
-                                .and_then(|t| t.players.get(hc.player))
-                                .and_then(|p| p.mons.get(hc.mon))
-                        })
-                        .map_or(1, |m| m.hp);
-                    let ident = gtr
-                        .players
-                        .get(c.player)
-                        .and_then(|p| p.mons.get(c.mon))
-                        .map_or(c.ident, |m| m.ident);
-                    guest_end_mons.push(EndMon {
-                        id: ident as u8,
-                        flags: END_MON_HP,
-                        hp: hp as u16,
-                        ..Default::default()
-                    });
-                    guest_flags |= END_CAUGHT;
-                    guest_pos = c.member;
-                }
-                _ => guest_result = RESULT_WON,
+        let mut guest_result = if caught && guest_catches.is_empty() { RESULT_WON } else { result };
+        if let Some(gtr) = r.tr.as_ref().filter(|_| !guest_catches.is_empty()) {
+            for &(c, host_view) in &guest_catches {
+                // its HP as the host's view tracked it (the engine's), its ID the guest's
+                let hp = host_view
+                    .and_then(|hc| {
+                        self.tr
+                            .as_ref()
+                            .and_then(|t| t.players.get(hc.player))
+                            .and_then(|p| p.mons.get(hc.mon))
+                    })
+                    .map_or(1, |m| m.hp);
+                let ident =
+                    gtr.players.get(c.player).and_then(|p| p.mons.get(c.mon)).map_or(c.ident, |m| m.ident);
+                guest_end_mons.push(EndMon {
+                    id: ident as u8,
+                    flags: END_MON_HP,
+                    hp: hp as u16,
+                    ..Default::default()
+                });
             }
+            let ours: Vec<Caught> = guest_catches.iter().map(|&(c, _)| c).collect();
+            let (pos, flags) = super::caught_end(&ours);
+            (guest_pos, guest_flags) = (pos, guest_flags | flags);
+        } else if !guest_catches.is_empty() {
+            guest_result = RESULT_WON;
         }
+        self.log.extend(notes);
         let words = ["lost", "won", "a draw", "fled", "the foe fled", "caught"];
         let word = |n: u32| words.get(n as usize).copied().unwrap_or("?");
         self.log.push(format!(
@@ -1571,43 +1609,50 @@ impl<'e> Host<'e> {
     }
 }
 
-/// One player's end values (as `Host::end`): HP, EXP (the level cap's way), PP, the held item,
-/// the form it came with. `slots[local]` = its team slots in the engine's `me`; `player` = its view's
-/// translator player (its own IDs); `starts` = its Pokémon as they came in; `used_ids` = the host
-/// view's IDs whose items were used up, and `host_ids` how the host's view names this player's
-/// Pokémon when that differs (the guest's).
-fn end_mons(
-    after: &[MonAfter],
-    slots: &[usize],
-    player: &Player,
-    starts: &[PartyMon],
-    used_ids: &[u32],
-    rewards: Option<&Rewards>,
-    host_ids: Option<&[u32]>,
-) -> Vec<EndMon> {
-    let mut mons = Vec::new();
-    for a in after {
-        let Some(k) = slots.iter().position(|&s| s == a.slot) else { continue };
-        let (Some(mon), Some(start)) = (player.mons.get(k), starts.get(k)) else { continue };
-        let pp = a.end_pp(&start.moves);
-        let used = host_ids.and_then(|ids| ids.get(k)).copied().unwrap_or(mon.ident);
-        let item = match a.item {
-            Some(item) => item,
-            None if used_ids.contains(&used) => 0,
-            None => a.item_at_start.unwrap_or(start.item),
-        };
-        let exp = rewards.and_then(|r| r.mon(mon.ident)).map_or(a.experience, |e| e.exp);
-        mons.push(EndMon {
-            id: mon.ident as u8,
-            flags: END_MON_HP | END_MON_EXP | END_MON_PP | END_MON_ITEM | END_MON_FORM,
-            hp: a.hp,
-            exp,
-            item,
-            pp,
-            form: start.form,
-        });
+impl Host<'_> {
+    /// One player's end values (as `Host::end`): HP (a synced Pokémon's on its real scale,
+    /// [`Host::sync_end_hp`] by the host's game's ID), EXP (the level cap's way), PP, the held
+    /// item, the form it came with; and the level sync's notes for the log. `slots[local]` = its
+    /// team slots in the engine's `me`; `player` = its view's translator player (its own IDs);
+    /// `starts` = its Pokémon as they came in; `host_ids` how the host's view names this player's
+    /// Pokémon when that differs (the guest's: the used-up items and the level sync go by them).
+    fn end_mons(
+        &self,
+        after: &[MonAfter],
+        slots: &[usize],
+        player: &Player,
+        starts: &[PartyMon],
+        rewards: Option<&Rewards>,
+        host_ids: Option<&[u32]>,
+    ) -> (Vec<EndMon>, Vec<String>) {
+        let used_ids = &self.items_used;
+        let mut mons = Vec::new();
+        let mut notes = Vec::new();
+        for a in after {
+            let Some(k) = slots.iter().position(|&s| s == a.slot) else { continue };
+            let (Some(mon), Some(start)) = (player.mons.get(k), starts.get(k)) else { continue };
+            let pp = a.end_pp(&start.moves);
+            let used = host_ids.and_then(|ids| ids.get(k)).copied().unwrap_or(mon.ident);
+            let item = match a.item {
+                Some(item) => item,
+                None if used_ids.contains(&used) => 0,
+                None => a.item_at_start.unwrap_or(start.item),
+            };
+            let exp = rewards.and_then(|r| r.mon(mon.ident)).map_or(a.experience, |e| e.exp);
+            let (hp, note) = self.sync_end_hp(used, a.hp);
+            notes.extend(note);
+            mons.push(EndMon {
+                id: mon.ident as u8,
+                flags: END_MON_HP | END_MON_EXP | END_MON_PP | END_MON_ITEM | END_MON_FORM,
+                hp,
+                exp,
+                item,
+                pp,
+                form: start.form,
+            });
+        }
+        (mons, notes)
     }
-    mons
 }
 
 /// The end flags and rewards (EVs, bank, the money doubled) from one view's rewards.

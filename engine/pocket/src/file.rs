@@ -3,8 +3,8 @@
 //! One file per save slot beside the `.sav`. Saves will keep it for ever, so once players have
 //! one, version 1 never changes. **Until the 7.2 update ships, version 1 is a draft**: its
 //! layout, and the fixture `tests/fixtures/pocket_v1.bin`, may still be remade. The release
-//! commit freezes both. This is the file's content; sealing it with the save block's key, and
-//! writing it to a temporary name then renaming, is the app's (7.2 piece 2).
+//! commit freezes both. This module is the file's *content* (bytes in, bytes out); keeping it on
+//! disk (the write-then-rename, the backup, which file matches the save) is engine/pocket-keep's.
 //!
 //! **Room to grow without a new version:** after the header, the file is a list of *sections*,
 //! each `u16 tag, u32 length, body`, in rising tag order, each tag at most once. A later field
@@ -15,29 +15,155 @@
 //! - **0x8000–0xFFFF, optional:** the section is kept as it is and written back unchanged, so an
 //!   older Duotone never loses a newer one's data.
 //!
+//! **A new version** (only when a version-1 section's own layout must change; adding a section
+//! never needs one):
+//! 1. [`VERSION`] becomes 2, and the writer writes only version 2.
+//! 2. The reader keeps reading version 1: `decode` matches on the version and reads a version-1
+//!    file into the same [`Pocket`] (the changed section through its old reader, the rest as
+//!    now), so an old file loads and is written back as version 2 at the next save.
+//! 3. `tests/fixtures/pocket_v1.bin` stays and must still load (into the same facts its test
+//!    checks); a `pocket_v2.bin` fixture joins it and must write back byte for byte.
+//! 4. The keeper needs nothing: it hashes whatever bytes the file has, so a version-1 file
+//!    still matches its save's record until the next save rewrites both.
+//!
+//! An older Duotone refuses a version-2 file ([`FileError::NewerVersion`]); the keeper then
+//! leaves the files alone and refuses to write over them (engine/pocket-keep).
+//!
 //! Version 1's sections (all numbers little-endian):
 //!
 //! ```text
 //! "DUOPOCKT"  u16 version = 1   u32 length of all the sections (a cut file never reads as
 //!                                  one with fewer sections)
-//! 0x0001 header   u32 generation   u64 dice
+//! 0x0001 header   u32 generation   u64 dice   u32 trainer (the game's trainer + secret ID,
+//!                                                          0 = never written)
 //! 0x0002 places   u16 places  { u8 kind, u16 capacity }
 //! 0x0003 members  u32 next member id
 //!                 u16 members { u32 id, u8 place, u8 happiness, u8 unseen-from level (0 = none),
 //!                               u8 banked EXP under one record unit,
 //!                               136 bytes: the game's boxed record }
-//! the island: either all four of these or none (not open yet)
+//! 0x0004 decorations u16 { u8 place, u16 tile x, u16 tile z, u8 turn (0–3),
+//!                          u8 kind length (1–32), the kind's name (UTF-8) }
+//! the island: either all three of 0x0010, 0x0011, 0x0013 or none (not open yet)
 //! 0x0010 clock    u64 island now, i64 device time last seen, u64 settled up to
-//! 0x0011 stations u8 stations { u8 kind (0 farm, 1 mine, 2 bench, 3 machine),
+//! 0x0011 stations u8 stations { u8 kind (0 farm, 1 mine: retired, 2 bench, 3 machine),
 //!                               u8 seats { u32 worker (0 = none), u32 progress },
 //!                               farm:    u16 crop (0xFFFF = none), bin
-//!                               mine:    bin
+//!                               mine:    bin (the ore piece, F12: never written now; an old
+//!                                        file's mine is read and dropped, its cart's materials
+//!                                        added to the Materials, its worker freed)
 //!                               bench:   u16 orders { u16 recipe, u16 left,
 //!                                                     u8 paid { u16 material, u16 count } },
 //!                                        goods (the tray)
 //!                               machine: u8 stat (game EV order) }
-//! 0x0012 pouch    u16 { u16 material, u16 count }
+//! 0x0012 materials u16 { u16 material, u16 count (1–999) } the player's Materials (4c-3b,
+//!                 1c: the pouch until then, the same layout; the player's, not the island's, so
+//!                 it may stand without one). Written only when not empty (a file from before
+//!                 4c-3b has it with every island)
 //! 0x0013 built    u16 { u16 upgrade }
+//! the land (piece 4c-1), with the island, each written only when it holds something (absent =
+//! nothing cleared, nothing being cleared: a file from before 4c-1 is such an island):
+//! 0x0014 cleared  u32 runs { u16 x, u16 z, u16 length } the cleared tiles by their x and z
+//!                 (crate::land::Cleared: a land made bigger or smaller moves none), in rows:
+//!                 rising (z, x), apart, each at least 1 long and inside LAND_MAX
+//! 0x0015 clearing u8 jobs { u16 tile x, u16 tile z, u32 worker (0 = stopped), u32 progress }
+//!                 (crate::island::ClearJob: at most CLEARING_MAX, each tile once, a worker once;
+//!                 progress in work units, two a one-star second since the fit piece, F1)
+//! the factory (piece 4c-2), with the island, each written once it has held something:
+//! 0x0016 machines u16 next id, u8 machines { u16 id, u16 kind, u16 tile x, u16 tile z, u8 turn,
+//!                 u32 progress, u8 started, u32 worker (0 = none), box (input), box (output) }
+//! 0x0017 routes   u16 next id, u8 routes { u16 id, end (from), end (to), u16 material,
+//!                 u32 carrier (0 = stopped), u16 hand, u8 leg (0 at the start, 1 going,
+//!                 2 returning), u32 progress }
+//! 0x0018 machines' more (the ore piece), with the island, written only when a machine has one:
+//!                 u8 machines { u16 machine id, u8 node size (1 small, 2 medium, 3 large),
+//!                 u16 building (its kind; 0xFFFF none), u8 upgrade steps built } for each machine
+//!                 that isn't small, bare and unupgraded (crate::factory::Machine::node_size,
+//!                 building, step: a found node's size kept for good, F8; the Mine over a stone,
+//!                 F10). Each id once and a machine of 0x0016; absent = all small and bare (a file
+//!                 from before the ore piece). Required: an older Duotone can't run a Mine
+//! 0x0019 forest   (F19), with the island, written once the island has run: what stood on every
+//!                 tile when it first ran (crate::land::Forest), which its land is built from for
+//!                 good. u16 width, u16 depth (each 1..=LAND_MAX), u64 seed (what a cleared tile
+//!                 gives is rolled from it), then width × depth tiles row by row, two to a byte,
+//!                 the first in the low nibble (an Obstacle's number, at most 13: the list stops
+//!                 at 14 kinds; 0xF no obstacle; 0xE a tile not rolled, one a grown land never
+//!                 had, off the land until a plan that has it rolls it; an odd count's last high
+//!                 nibble 0xF), then u16 nodes { u16 x, u16 z, u16 kind, u8 size (1 small, 2
+//!                 medium, 3 large) } in rising (z, x), each on a rolled tile of the forest, at
+//!                 most NODES_MAX. About 4.6 KB for the built-in 104 × 80 land. A plan with tiles
+//!                 it hasn't rolled grows it once, at the next run (crate::Island::keep_forest).
+//!                 Absent = a file from before F19, or an island not run yet: its land is the
+//!                 plan's as it is now, written down at its first run. Required: an older Duotone
+//!                 would show the plan's forest instead
+//! 4c-3b's things (crate::file::items), with the island, each written only when it holds
+//! something (absent = a file from before 4c-3b, or nothing of it); required: an older Duotone
+//! would lose what the Crates hold
+//! 0x001A crates   u16 holders { u16 holder (0 the house, else a crate's machine id: a machine
+//!                 of 0x0016), u16 things { u16 thing, u16 count (≥ 1) } } what the Crates hold,
+//!                 holder by holder (crate::crates::Crates; the house may hold past its room:
+//!                 things given back)
+//! 0x001B picks    u8 picks { u16 plant (once), u32 picker (once), u16 thing (never a group),
+//!                 u16 holder carried to, u8 leg (as a route's), u32 progress (island seconds
+//!                 along the leg) } (crate::picking::Pick). A pick whose plant isn't a machine of
+//!                 0x0016, whose picker isn't stored or whose holder isn't there is dropped as it
+//!                 is read (its fruit back on its plant), never refusing the file
+//! 0x001C things more  u8 routes { u16 route id, u16 thing } what a route carrying a group holds
+//!                 (its hand > 0; a one-thing route's is its own thing), then u8 machines
+//!                 { u16 machine id, box } what each batch under way took (crate::factory::
+//!                 Machine::took: given back if it is picked up; a file from before 4c-3b has
+//!                 none: its single inputs are given back)
+//! thing = u16: a material's number (under 0x4000; all a file from before 4c-3b has), an item
+//! 0x8000 | id (crate::catalog::Thing::pack); a route's u16 "material" is a want: a thing, or a
+//! group 0x4000 | id (Want::pack)
+//! box = u8 count { u16 thing, u16 count }; end = u8 (0 the house, 1 a machine, 2 a crate: the
+//! Crates at it, 4c-3b), u16 machine id
+//! (crate::factory: ids under their next id and each once; machines at most MACHINES_MAX +
+//! NODES_MAX in all, routes at most ROUTES_MAX: the reader has no catalog to tell built machines
+//! from nodes, so each cap is the rules' own, at placing and in Island::room_for_node; a Pokémon has one
+//! job: a worker or carrier is stored and has no seat, tile or other job; a route's machines are
+//! there)
+//! optional (an older Duotone keeps them unchanged):
+//! 0x8001 view     u8 the PC page's order (crate::order::PcOrder; a number this version doesn't
+//!                 know shows as Arrival), then anything a later version adds: the body is kept
+//!                 byte for byte and written back (only its first byte changes, when the player
+//!                 picks an order). Absent until the player first picks one, so a store whose
+//!                 player never sorted is byte for byte what it was before the section existed
+//! 0x8002 spots    u16 { u32 member, u8 place, u16 x, u16 z } where stored Pokémon stand on
+//!                 the island (crate::store::Spot, piece 4b-4: 1/16 tiles from the place's
+//!                 north-west corner). Absent while nobody has one. Optional, so an older
+//!                 Duotone keeps it unchanged while it moves Pokémon about: a spot whose member is
+//!                 gone or lives in another place than the one written is dropped when read, and
+//!                 a member's second entry too (the section is cosmetic: it never refuses the
+//!                 file). Its body is read whole at this length: the layout is frozen, and
+//!                 anything more goes in a new section of its own
+//! 0x8003 tips     u8 how many times the "isn't a good fit" heads-up has shown (crate::store::
+//!                 Store::fit_tips, D1: 3 = never again; a bigger number reads as 3). Absent
+//!                 while 0. Frozen at this length, as spots
+//! 0x8004 pay      u16 { u32 member, u32 seconds } each stored Pokémon's work not paid yet
+//!                 (crate::store::Member::worked, F2: a job's pay every 3 minutes worked, paid as
+//!                 its jobs finish). Absent while nobody has any. Optional: an older Duotone that
+//!                 keeps it unchanged while its island runs pays by its own rule, so an entry may
+//!                 be stale by under one job's pay; an entry whose member is gone and a member's
+//!                 second one are dropped when read, one past a day (gains::WORKED_MAX) reads as
+//!                 a day (it never refuses the file). Frozen at this length, as spots
+//! 0x8005 since    u64 from (the island time the counts start at), u8 flags (bit 0: a load
+//!                 waited at the Crates for room), u16 lines { u8 kind (0 tiles cleared: what =
+//!                 the obstacle; 1 picked: what = the fruit, a thing; 2 batches: what = the
+//!                 machine kind), u16 what, u32 count (≥ 1) } what happened since the player last
+//!                 looked at the island (crate::since, 4c-3b branch 3: the "While you were away"
+//!                 card). With the island; absent while the counts are an island's first (from 0,
+//!                 nothing counted). Optional, as it is news, not goods (an older Duotone keeping
+//!                 it unchanged only misses counting its own time). Never refuses the file: a
+//!                 body that doesn't read whole is dropped, and so is a line of an unknown kind,
+//!                 with a count of 0 or read twice; without the island it is dropped. Frozen at
+//!                 this length, as spots
+//! 0x8006 sped_up  u8 kind (0 a station, 1 a placed machine), u16 its number (a station's index,
+//!                 a machine's id) what the speeding-up keeper looks after (crate::island::
+//!                 KeeperSpot, 7.2 row 9: Celebi). With the island; absent while it looks after
+//!                 nothing. Optional (an older Duotone keeping it unchanged only runs that one
+//!                 thing at its own speed). Never refuses the file: a body that doesn't read whole,
+//!                 an unknown kind, a station or machine the island doesn't have is dropped.
+//!                 Frozen at this length, as spots
 //! bin   = u8 size, goods
 //! goods = u16 count { u8 kind (0 item, 1 material), u16 id, u16 count }
 //! ```
@@ -46,13 +172,25 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Pocket;
 use crate::catalog::{Goods, MaterialId, Thing};
-use crate::clock::Clock;
-use crate::gains::HAPPINESS_MAX;
-use crate::island::{Bin, Island, MACHINE_SEATS_MAX, Order, POUCH_MAX, Seat, Station, Work};
+use crate::crates::{MATERIALS_MAX, Materials};
+use crate::decor::{self, Decoration};
+use crate::gains::{HAPPINESS_MAX, WORKED_MAX};
+use crate::island::{Bin, Island, Work};
 use crate::mon::MON_BYTES;
 use crate::rng::Rng;
-use crate::store::{Member, MemberId, Place, STORE_MAX, Store};
-use crate::types::{PlaceKind, Stat};
+use crate::store::{FIT_TIPS_MAX, Member, MemberId, Place, STORE_MAX, Spot, Store};
+use crate::types::PlaceKind;
+
+// Rust note: `mod land;` inside file.rs is the file `file/land.rs`; a child module may use its
+// parent's private items (the Writer, the Reader), so they needn't be public.
+mod island;
+mod items;
+mod land;
+mod since;
+mod sped_up;
+use items::{crates, picks, things_more};
+use land::{cleared, clearing, forest, machines, machines_more, routes};
+pub use land::{forest_hex, read_forest_hex};
 
 /// The file's first bytes.
 pub const MAGIC: &[u8; 8] = b"DUOPOCKT";
@@ -63,12 +201,42 @@ pub const VERSION: u16 = 1;
 pub const TAG_HEADER: u16 = 0x0001;
 pub const TAG_PLACES: u16 = 0x0002;
 pub const TAG_MEMBERS: u16 = 0x0003;
+pub const TAG_DECORATIONS: u16 = 0x0004;
 pub const TAG_CLOCK: u16 = 0x0010;
 pub const TAG_STATIONS: u16 = 0x0011;
-pub const TAG_POUCH: u16 = 0x0012;
+/// The player's Materials (the pouch until 4c-3b): written only when not empty.
+pub const TAG_MATERIALS: u16 = 0x0012;
 pub const TAG_BUILT: u16 = 0x0013;
+/// The land (piece 4c-1): with the island, written only when not empty.
+pub const TAG_CLEARED: u16 = 0x0014;
+pub const TAG_CLEARING: u16 = 0x0015;
+/// The factory (piece 4c-2): with the island, written once it has held something.
+pub const TAG_MACHINES: u16 = 0x0016;
+pub const TAG_ROUTES: u16 = 0x0017;
+/// The machines' sizes, buildings and upgrades (the ore piece): with the island, written only
+/// when a machine has one.
+pub const TAG_MACHINES_MORE: u16 = 0x0018;
+/// What stands on every tile of the island's land (F19): with the island, written once it has
+/// run.
+pub const TAG_FOREST: u16 = 0x0019;
+/// 4c-3b's things (crate::file::items): with the island, each written only when not empty.
+pub const TAG_CRATES: u16 = 0x001A;
+pub const TAG_PICKS: u16 = 0x001B;
+pub const TAG_THINGS_MORE: u16 = 0x001C;
 /// Tags from here up are optional: kept and written back when not known.
 pub const FIRST_OPTIONAL_TAG: u16 = 0x8000;
+/// Optional: the PC page's order (crate::order).
+pub const TAG_VIEW: u16 = 0x8001;
+/// Optional: where stored Pokémon stand on the island (crate::store::Spot).
+pub const TAG_SPOTS: u16 = 0x8002;
+/// Optional: the heads-ups' counts (the fit piece's D1).
+pub const TAG_TIPS: u16 = 0x8003;
+/// Optional: each worker's work not paid yet (F2).
+pub const TAG_PAY: u16 = 0x8004;
+/// What happened since the player last looked (4c-3b branch 3: crate::since).
+pub const TAG_SINCE: u16 = 0x8005;
+/// What the speeding-up keeper looks after (7.2 row 9: crate::island::KeeperSpot).
+pub const TAG_SPED_UP: u16 = 0x8006;
 
 /// Island and device times past this (seconds, about 8.9 million years) can't be real: a file
 /// that has one is damaged (and the clock's sums can't overflow).
@@ -122,15 +290,61 @@ pub fn encode(pocket: &Pocket) -> Vec<u8> {
         (TAG_HEADER, header(pocket)),
         (TAG_PLACES, places(&pocket.store)),
         (TAG_MEMBERS, members(&pocket.store)),
+        (TAG_DECORATIONS, decorations(&pocket.decorations)),
     ];
     if let Some(island) = &pocket.island {
         sections.push((TAG_CLOCK, clock(island)));
         sections.push((TAG_STATIONS, stations(island)));
-        sections.push((TAG_POUCH, pouch(island)));
         sections.push((TAG_BUILT, built(island)));
+        if !island.cleared.is_empty() {
+            sections.push((TAG_CLEARED, cleared(island)));
+        }
+        if !island.clearing.is_empty() {
+            sections.push((TAG_CLEARING, clearing(island)));
+        }
+        if !island.machines.is_empty() || island.next_machine != 1 {
+            sections.push((TAG_MACHINES, machines(island)));
+        }
+        if !island.routes.is_empty() || island.next_route != 1 {
+            sections.push((TAG_ROUTES, routes(island)));
+        }
+        if let Some(body) = machines_more(island) {
+            sections.push((TAG_MACHINES_MORE, body));
+        }
+        if let Some(kept) = &island.forest {
+            sections.push((TAG_FOREST, forest(kept)));
+        }
+        let more = [
+            (TAG_CRATES, crates(island)),
+            (TAG_PICKS, picks(island)),
+            (TAG_THINGS_MORE, things_more(island)),
+        ];
+        sections.extend(more.into_iter().filter_map(|(tag, body)| Some((tag, body?))));
+        if let Some(body) = since::since(&island.since) {
+            sections.push((TAG_SINCE, body));
+        }
+        if let Some(body) = sped_up::sped_up(island) {
+            sections.push((TAG_SPED_UP, body));
+        }
     }
-    // the kept optional sections all have tags above the known ones, already in order
+    if !pocket.materials.is_empty() {
+        sections.push((TAG_MATERIALS, materials(&pocket.materials)));
+    }
+    if let Some(view) = &pocket.view {
+        sections.push((TAG_VIEW, view.clone()));
+    }
+    if pocket.store.members.iter().any(|m| m.spot.is_some()) {
+        sections.push((TAG_SPOTS, spots(&pocket.store)));
+    }
+    if pocket.store.fit_tips != 0 {
+        sections.push((TAG_TIPS, vec![pocket.store.fit_tips]));
+    }
+    if pocket.store.members.iter().any(|m| m.worked > 0) {
+        sections.push((TAG_PAY, pay(&pocket.store)));
+    }
+    // the kept optional sections (a newer Duotone's) may have tags on either side of ours
     sections.extend(pocket.kept.iter().cloned());
+    sections.sort_by_key(|(tag, _)| *tag);
     let mut all = Vec::new();
     for (tag, body) in sections {
         all.extend_from_slice(&tag.to_le_bytes());
@@ -149,6 +363,7 @@ fn header(pocket: &Pocket) -> Vec<u8> {
     let mut w = Writer::default();
     w.u32(pocket.generation);
     w.u64(pocket.rng.0);
+    w.u32(pocket.trainer);
     w.0
 }
 
@@ -177,6 +392,44 @@ fn members(store: &Store) -> Vec<u8> {
     w.0
 }
 
+fn spots(store: &Store) -> Vec<u8> {
+    let placed: Vec<(&Member, Spot)> = store.members.iter().filter_map(|m| Some((m, m.spot?))).collect();
+    let mut w = Writer::default();
+    w.len16(placed.len());
+    for (m, spot) in placed {
+        w.u32(m.id.0);
+        w.u8(m.place);
+        w.u16(spot.x);
+        w.u16(spot.z);
+    }
+    w.0
+}
+
+fn pay(store: &Store) -> Vec<u8> {
+    let working: Vec<&Member> = store.members.iter().filter(|m| m.worked > 0).collect();
+    let mut w = Writer::default();
+    w.len16(working.len());
+    for m in working {
+        w.u32(m.id.0);
+        w.u32(m.worked);
+    }
+    w.0
+}
+
+fn decorations(all: &[Decoration]) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.len16(all.len());
+    for d in all {
+        w.u8(d.place);
+        w.u16(d.tile[0]);
+        w.u16(d.tile[1]);
+        w.u8(d.turn);
+        w.u8(d.kind.len() as u8);
+        w.0.extend_from_slice(d.kind.as_bytes());
+    }
+    w.0
+}
+
 fn clock(island: &Island) -> Vec<u8> {
     let mut w = Writer::default();
     w.u64(island.clock.now());
@@ -191,7 +444,6 @@ fn stations(island: &Island) -> Vec<u8> {
     for st in &island.stations {
         w.u8(match st.work {
             Work::Farm { .. } => STATION_FARM,
-            Work::Mine { .. } => STATION_MINE,
             Work::Bench { .. } => STATION_BENCH,
             Work::Machine { .. } => STATION_MACHINE,
         });
@@ -205,7 +457,6 @@ fn stations(island: &Island) -> Vec<u8> {
                 w.u16(crop.unwrap_or(NO_CROP));
                 w.bin(bin);
             }
-            Work::Mine { bin } => w.bin(bin),
             Work::Bench { orders, tray } => {
                 w.len16(orders.len());
                 for o in orders {
@@ -222,9 +473,9 @@ fn stations(island: &Island) -> Vec<u8> {
     w.0
 }
 
-fn pouch(island: &Island) -> Vec<u8> {
+fn materials(materials: &Materials) -> Vec<u8> {
     let mut w = Writer::default();
-    let pairs: Vec<(MaterialId, u16)> = island.pouch.iter().map(|(&m, &n)| (m, n)).collect();
+    let pairs: Vec<(MaterialId, u16)> = materials.all().iter().map(|(&m, &n)| (m, n)).collect();
     w.len16(pairs.len());
     w.pairs(&pairs);
     w.0
@@ -273,7 +524,10 @@ pub fn decode(bytes: &[u8]) -> Result<Pocket, FileError> {
         }
         last = Some(tag);
         match tag {
-            TAG_HEADER | TAG_PLACES | TAG_MEMBERS | TAG_CLOCK | TAG_STATIONS | TAG_POUCH | TAG_BUILT => {
+            TAG_HEADER | TAG_PLACES | TAG_MEMBERS | TAG_DECORATIONS | TAG_CLOCK | TAG_STATIONS
+            | TAG_MATERIALS | TAG_BUILT | TAG_CLEARED | TAG_CLEARING | TAG_MACHINES | TAG_ROUTES
+            | TAG_MACHINES_MORE | TAG_FOREST | TAG_CRATES | TAG_PICKS | TAG_THINGS_MORE | TAG_VIEW
+            | TAG_SPOTS | TAG_TIPS | TAG_PAY | TAG_SINCE | TAG_SPED_UP => {
                 known.insert(tag, body);
             }
             t if t >= FIRST_OPTIONAL_TAG => kept.push((t, body.to_vec())),
@@ -282,15 +536,52 @@ pub fn decode(bytes: &[u8]) -> Result<Pocket, FileError> {
     }
     let section = |tag: u16| known.get(&tag).copied();
     let need = |tag: u16, what: &'static str| section(tag).ok_or(FileError::Invalid(what));
-    let (generation, rng) = read_whole(need(TAG_HEADER, "no header")?, |r| Ok((r.u32()?, Rng(r.u64()?))))?;
+    let (generation, rng, trainer) =
+        read_whole(need(TAG_HEADER, "no header")?, |r| Ok((r.u32()?, Rng(r.u64()?), r.u32()?)))?;
     let places = read_whole(need(TAG_PLACES, "no places")?, read_places)?;
-    let store = read_whole(need(TAG_MEMBERS, "no members")?, |r| read_members(r, places))?;
-    let island = match [TAG_CLOCK, TAG_STATIONS, TAG_POUCH, TAG_BUILT].map(section) {
-        [None, None, None, None] => None,
-        [Some(c), Some(s), Some(p), Some(b)] => Some(read_island(c, s, p, b, &store)?),
-        _ => return Err(FileError::Invalid("part of the island missing")),
+    let mut store = read_whole(need(TAG_MEMBERS, "no members")?, |r| read_members(r, places))?;
+    if let Some(body) = section(TAG_SPOTS) {
+        read_whole(body, |r| read_spots(r, &mut store))?;
+    }
+    if let Some(body) = section(TAG_TIPS) {
+        store.fit_tips = read_whole(body, Reader::u8)?.min(FIT_TIPS_MAX);
+    }
+    if let Some(body) = section(TAG_PAY) {
+        read_whole(body, |r| read_pay(r, &mut store))?;
+    }
+    let decorations =
+        read_whole(need(TAG_DECORATIONS, "no decorations")?, |r| read_decorations(r, store.places.len()))?;
+    let mut materials = match section(TAG_MATERIALS) {
+        Some(body) => read_whole(body, read_materials)?,
+        None => Materials::default(),
     };
-    Ok(Pocket::from_parts(store, island, rng, generation, kept))
+    let island = island::read(&section, &store, &mut materials)?;
+    // (kept whole, whatever its length: crate::Pocket::pc_order reads its first byte)
+    let view = section(TAG_VIEW).map(<[u8]>::to_vec);
+    Ok(Pocket::from_parts(Parts {
+        store,
+        island,
+        materials,
+        decorations,
+        rng,
+        generation,
+        trainer,
+        kept,
+        view,
+    }))
+}
+
+/// What a file holds, read and checked, for [`Pocket::from_parts`].
+pub(crate) struct Parts {
+    pub store: Store,
+    pub island: Option<Island>,
+    pub materials: Materials,
+    pub decorations: Vec<Decoration>,
+    pub rng: Rng,
+    pub generation: u32,
+    pub trainer: u32,
+    pub kept: Vec<(u16, Vec<u8>)>,
+    pub view: Option<Vec<u8>>,
 }
 
 /// Read one section's body with `read`, which must use all of it.
@@ -351,103 +642,83 @@ fn read_members(r: &mut Reader, places: Vec<Place>) -> Result<Store, FileError> 
             return Err(FileError::Invalid("unseen level"));
         }
         let unseen_from = (unseen != 0).then_some(unseen);
-        members.push(Member { id, place, mon, happiness, unseen_from, bank_rest });
+        members.push(Member { id, place, mon, happiness, unseen_from, bank_rest, spot: None, worked: 0 });
     }
-    Ok(Store { places, members, next_id })
+    Ok(Store { places, members, next_id, fit_tips: 0 })
 }
 
-fn read_island(
-    clock: &[u8],
-    stations: &[u8],
-    pouch: &[u8],
-    built: &[u8],
-    store: &Store,
-) -> Result<Island, FileError> {
-    let (now, seen_wall, settled_at) = read_whole(clock, |r| Ok((r.u64()?, r.i64()?, r.u64()?)))?;
-    if now > TIME_LIMIT || seen_wall.unsigned_abs() > TIME_LIMIT {
-        return Err(FileError::Invalid("a time past any real one"));
-    }
-    if settled_at > now {
-        return Err(FileError::Invalid("settled past the clock"));
-    }
-    let stations = read_whole(stations, |r| read_stations(r, store))?;
-    let pouch = read_whole(pouch, |r| {
-        let mut pouch = BTreeMap::new();
-        for _ in 0..r.u16()? {
-            let (m, n) = (r.u16()?, r.u16()?);
-            if n == 0 || n > POUCH_MAX || pouch.insert(m, n).is_some() {
-                return Err(FileError::Invalid("pouch"));
-            }
+/// The spots, onto their members: one whose member is gone or lives in another place by now (an
+/// older Duotone moved it) is dropped, and that member gets a new spot from the island; a
+/// member's second entry is dropped (its first stands).
+fn read_spots(r: &mut Reader, store: &mut Store) -> Result<(), FileError> {
+    let mut seen = BTreeSet::new();
+    for _ in 0..r.u16()? {
+        let (id, place) = (MemberId(r.u32()?), r.u8()?);
+        let spot = Spot { x: r.u16()?, z: r.u16()? };
+        if !seen.insert(id) {
+            continue;
         }
-        Ok(pouch)
-    })?;
-    let built = read_whole(built, |r| {
-        let mut built = BTreeSet::new();
-        for _ in 0..r.u16()? {
-            if !built.insert(r.u16()?) {
-                return Err(FileError::Invalid("an upgrade built twice"));
-            }
+        if let Some(m) = store.members.iter_mut().find(|m| m.id == id && m.place == place) {
+            m.spot = Some(spot);
         }
-        Ok(built)
-    })?;
-    Ok(Island { clock: Clock::from_saved(now, seen_wall), settled_at, stations, pouch, built })
+    }
+    Ok(())
 }
 
-fn read_stations(r: &mut Reader, store: &Store) -> Result<Vec<Station>, FileError> {
-    let mut stations: Vec<Station> = Vec::new();
-    let mut workers = BTreeSet::new();
-    for _ in 0..r.u8()? {
-        let kind = r.u8()?;
-        let mut seats = Vec::new();
-        for _ in 0..r.u8()? {
-            let worker = match r.u32()? {
-                0 => None,
-                id => Some(MemberId(id)),
-            };
-            if let Some(w) = worker
-                && (store.member(w).is_none() || !workers.insert(w))
-            {
-                return Err(FileError::Invalid("a seat's worker"));
-            }
-            seats.push(Seat { worker, progress: r.u32()? });
+/// Each worker's unpaid work, onto its member: one whose member is gone and a member's second
+/// entry are dropped, one past [`WORKED_MAX`] reads as it (the section never refuses the file).
+fn read_pay(r: &mut Reader, store: &mut Store) -> Result<(), FileError> {
+    let mut seen = BTreeSet::new();
+    for _ in 0..r.u16()? {
+        let (id, worked) = (MemberId(r.u32()?), r.u32()?);
+        if !seen.insert(id) {
+            continue;
         }
-        let work = match kind {
-            STATION_FARM => {
-                let crop = r.u16()?;
-                Work::Farm { crop: (crop != NO_CROP).then_some(crop), bin: r.bin()? }
-            }
-            STATION_MINE => Work::Mine { bin: r.bin()? },
-            STATION_BENCH => {
-                let mut orders = Vec::new();
-                for _ in 0..r.u16()? {
-                    let recipe = r.u16()?;
-                    let left = r.u16()?;
-                    let n = r.u8()?;
-                    let paid = r.pairs(usize::from(n))?;
-                    if left == 0 {
-                        return Err(FileError::Invalid("an empty order"));
-                    }
-                    orders.push(Order { recipe, left, paid });
-                }
-                Work::Bench { orders, tray: r.goods()? }
-            }
-            STATION_MACHINE => {
-                Work::Machine { stat: Stat::from_id(r.u8()?).ok_or(FileError::Invalid("stat"))? }
-            }
-            _ => return Err(FileError::Invalid("station kind")),
-        };
-        let most = if matches!(work, Work::Machine { .. }) { MACHINE_SEATS_MAX } else { 1 };
-        if seats.is_empty() || seats.len() > most {
-            return Err(FileError::Invalid("seats"));
+        if let Some(m) = store.members.iter_mut().find(|m| m.id == id) {
+            m.worked = worked.min(WORKED_MAX);
         }
-        if let Work::Machine { stat } = work
-            && stations.iter().any(|s| s.work == Work::Machine { stat })
-        {
-            return Err(FileError::Invalid("two machines for one stat"));
-        }
-        stations.push(Station { seats, work });
     }
-    Ok(stations)
+    Ok(())
+}
+
+fn read_decorations(r: &mut Reader, places: usize) -> Result<Vec<Decoration>, FileError> {
+    // the same rules as placing one (crate::decor), kept with sets: a file may hold thousands
+    let mut all: Vec<Decoration> = Vec::new();
+    let mut tiles = BTreeSet::new();
+    let mut per_place: BTreeMap<u8, usize> = BTreeMap::new();
+    for _ in 0..r.u16()? {
+        let place = r.u8()?;
+        let tile = [r.u16()?, r.u16()?];
+        let turn = r.u8()?;
+        let len = r.u8()?;
+        let kind = std::str::from_utf8(r.take(usize::from(len))?)
+            .map_err(|_| FileError::Invalid("a decoration's kind isn't UTF-8"))?
+            .to_string();
+        let d = Decoration { place, kind, tile, turn };
+        let count = per_place.entry(place).or_default();
+        *count += 1;
+        if usize::from(place) >= places || !d.well_formed() || *count > decor::PER_PLACE_MAX {
+            return Err(FileError::Invalid("decoration"));
+        }
+        if !tiles.insert((place, tile)) {
+            return Err(FileError::Invalid("two decorations on one tile"));
+        }
+        all.push(d);
+    }
+    Ok(all)
+}
+
+/// Section 0x0012: each material once, 1–[`MATERIALS_MAX`] of it.
+fn read_materials(r: &mut Reader) -> Result<Materials, FileError> {
+    let mut materials = Materials::default();
+    for _ in 0..r.u16()? {
+        let (m, n) = (r.u16()?, r.u16()?);
+        if n == 0 || n > MATERIALS_MAX || materials.count(m) > 0 {
+            return Err(FileError::Invalid("materials"));
+        }
+        materials.add(m, n);
+    }
+    Ok(materials)
 }
 
 // ---- bytes ----
@@ -472,8 +743,10 @@ impl Writer {
     fn i64(&mut self, v: i64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
-    /// A list's length as a u16 (every list in the file is far shorter).
+    /// A list's length as a u16 (every list is capped below it by the rules: decorations by
+    /// `decor::TOTAL_MAX`, the others far shorter).
     fn len16(&mut self, n: usize) {
+        debug_assert!(n <= usize::from(u16::MAX), "a list past the file's u16 count: {n}");
         self.u16(n as u16);
     }
     /// (material, count) pairs, without their number (the caller writes it first).

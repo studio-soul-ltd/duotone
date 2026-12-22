@@ -15,9 +15,12 @@
 pub mod affixes;
 pub mod ai;
 pub mod data;
+pub mod dungeons;
 pub mod names;
 pub mod party;
+pub mod party_tier;
 pub mod record;
+pub mod run_effects;
 
 use std::path::Path;
 
@@ -173,6 +176,11 @@ pub struct Setup {
     pub mega: bool,
     /// The two sides; two players on one side = a multi battle (battles together).
     pub sides: [Vec<Player>; 2],
+    /// The run's effects in this battle (docs/DUNGEON_REVAMP.md, [`run_effects`]): buffs and
+    /// debuffs on side 0 (the player's), neutral ones on the field, from the battle's start.
+    /// Empty outside a dungeon run (and in every VS battle).
+    #[serde(default)]
+    pub run_effects: run_effects::Roll,
 }
 
 impl Setup {
@@ -195,6 +203,10 @@ impl Setup {
             // bag items")
             rules.push("Bag Items".to_owned());
         }
+        // the run's effects: a format rule each puts it on at the battle's start; an endless
+        // weather is also the field's default (it comes back whenever another one ends)
+        let (run_rules, run_weather) = self.run_effects.battle_rules();
+        rules.extend(run_rules);
         let mut teams = Vec::new();
         // Rust note: a closure (`|side| …`) is a small unnamed function; this one also pushes
         // into `teams`, which it borrows from the code around it.
@@ -235,7 +247,7 @@ impl Setup {
         let options = CoreBattleOptions {
             seed: self.seed,
             format: FormatData { battle_type, rules },
-            field: FieldData::default(),
+            field: FieldData { weather: run_weather, ..FieldData::default() },
             side_1,
             side_2,
         };

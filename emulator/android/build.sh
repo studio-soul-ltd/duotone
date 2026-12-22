@@ -98,6 +98,43 @@ dep archive https://github.com/libarchive/libarchive/releases/download/v3.7.7/li
     -DENABLE_PCRE2POSIX=OFF -DENABLE_CNG=OFF -DENABLE_ICONV=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF \
     -DENABLE_LIBGCC=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF
 dep enet https://github.com/lsalzman/enet/archive/refs/tags/v1.3.18.tar.gz
+# OpenSSL: Qt Network on Android does TLS only through OpenSSL, loaded at run time as
+# libcrypto_3.so / libssl_3.so from the APK (Qt 6.5+'s names; Android has no system OpenSSL for
+# apps). Without them every https:// request fails: crash reports can't be sent
+# (docs/CRASH_REPORTS.md "The upload"). Built from the release tarball (its SHA-256 pinned here)
+# with the NDK, as KDAB's android_openssl does, into third_party/android-deps/openssl/ (gitignored,
+# never committed); the fork's CMake puts them in the APK (DUOTONE_ANDROID_OPENSSL).
+OPENSSL_V=3.5.10   # (the 3.5 LTS line; components.json's "openssl" names the same version)
+OPENSSL_SHA=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+OPENSSL_OUT=$DEPS/openssl/$OPENSSL_V
+if [ ! -f "$OPENSSL_OUT/libssl_3.so" ] || [ ! -f "$OPENSSL_OUT/libcrypto_3.so" ]; then
+    dir=$DEPS/src/openssl-$OPENSSL_V
+    rm -rf "$dir" && mkdir -p "$dir"
+    curl -sL -o "$dir.tar.gz" "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_V/openssl-$OPENSSL_V.tar.gz"
+    echo "$OPENSSL_SHA  $dir.tar.gz" | shasum -a 256 -c - >/dev/null || { echo "error: openssl-$OPENSSL_V.tar.gz: wrong SHA-256" >&2; exit 1; }
+    tar xzf "$dir.tar.gz" -C "$dir" --strip-components 1 && rm -f "$dir.tar.gz"
+    # (a target of our own, android-arm64 with the shared extension "_3.so": the libraries' file
+    # names, sonames and libssl's link to libcrypto are the ones Qt asks for)
+    printf '%s\n' 'my %targets = ("duotone-android-arm64" => { inherit_from => [ "android-arm64" ], shared_extension => "_3.so" });' \
+        > "$dir/duotone-android.conf"
+    # (its output goes to a log beside the source: shown when a step fails, quiet when all go well)
+    log=$DEPS/src/openssl-$OPENSSL_V.log
+    (cd "$dir" && export ANDROID_NDK_ROOT="$NDK" PATH="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin:$PATH" \
+        && ./Configure --config=duotone-android.conf duotone-android-arm64 shared no-tests no-docs \
+            -U__ANDROID_API__ -D__ANDROID_API__=28 \
+        && make -j"$(sysctl -n hw.logicalcpu)" build_generated \
+        && make -j"$(sysctl -n hw.logicalcpu)" libcrypto_3.so \
+        && ln -sf libcrypto_3.so libcrypto.so \
+        && make -j"$(sysctl -n hw.logicalcpu)" libssl_3.so) >"$log" 2>&1 \
+        || { tail -n 40 "$log" >&2; echo "error: building OpenSSL $OPENSSL_V failed (the whole output: $log)" >&2; exit 1; }
+    # (the link: libssl's -lcrypto finds libcrypto.so, the shared one, not libcrypto.a: one copy of
+    # libcrypto in the app, which libssl_3.so needs by its soname)
+    mkdir -p "$OPENSSL_OUT"
+    for l in libcrypto_3.so libssl_3.so; do
+        "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip" --strip-all -o "$OPENSSL_OUT/$l" "$dir/$l"
+    done
+    echo "built: OpenSSL $OPENSSL_V for Android ($OPENSSL_OUT)"
+fi
 
 # 3. melonDS source: our fork at the pinned commit (the same as make emulator). Built as it is, never
 # reset; --release needs the tree clean at the pin (emulator/setup_melonds.sh --release).
@@ -201,7 +238,7 @@ PM="-ffile-prefix-map=$ROOT=/duotone -ffile-prefix-map=$SRC=/melonds -ffile-pref
 cmake -S "$SRC" -B "$B" -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_VERSION_CODE="$VCODE" -DIRON_MAILBOX_DIR="$ROOT/src/mailboxes" -DIRON_ANDROID_PACKAGE="$PKG" ${COOP_ARGS[@]+"${COOP_ARGS[@]}"} ${ENGINE_ARGS[@]+"${ENGINE_ARGS[@]}"} -DIRON_RELEASE=$([ $RELEASE = 1 ] && echo ON || echo OFF) ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"} -G Ninja -DCMAKE_MAKE_PROGRAM=$CM/ninja \
     -DCMAKE_TOOLCHAIN_FILE=$QT/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake \
     -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QT/macos -DANDROID_SDK_ROOT=$SDK -DANDROID_NDK_ROOT=$NDK \
-    -DANDROID_DEPS=$DEPS/arm64 -DENABLE_GDBSTUB=OFF -DENABLE_JIT=ON -DENABLE_LTO_RELEASE=OFF -Wno-dev >/dev/null
+    -DANDROID_DEPS=$DEPS/arm64 -DDUOTONE_ANDROID_OPENSSL="$OPENSSL_OUT" -DENABLE_GDBSTUB=OFF -DENABLE_JIT=ON -DENABLE_LTO_RELEASE=OFF -Wno-dev >/dev/null
 JAVA_HOME=$JDK ORG_GRADLE_PROJECT_androidCompileSdkVersion=$PLATFORM cmake --build "$B"
 BT=$(ls -d "$SDK"/build-tools/* | tail -1)
 KS=$HOME/.android/debug.keystore

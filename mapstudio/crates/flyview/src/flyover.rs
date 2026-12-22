@@ -38,7 +38,8 @@ pub struct Frame {
     /// made again every frame (they turn to the camera), their pictures are the same `Arc`s
     /// every frame, so the GPU keeps them.
     pub cards: Vec<PictureMesh>,
-    /// The leaves, for [`crate::gl::Layer::Sprites`] (made again every frame).
+    /// The moving effects ([`crate::effects::Effects::sprites`]) and the roof's drips, for
+    /// [`crate::gl::Layer::Sprites`] (made again every frame).
     pub sprites: Vec<ModelInstance>,
     /// The camera.
     pub camera: GlCamera,
@@ -58,6 +59,8 @@ pub struct Flyover {
     params: ObjectParams,
     /// The ground's colour by tile, for tinting people ([`Scene::shade_at`]), filled as needed.
     shades: HashMap<(i32, i32), [f32; 3]>,
+    /// The stalactites' tips that drip (none when the roof has no `drips`).
+    drips: Vec<crate::drips::Tip>,
 }
 
 impl Flyover {
@@ -70,7 +73,8 @@ impl Flyover {
         frames_of: impl FnMut(u16) -> Option<OverworldSprite>,
     ) -> Result<Flyover, String> {
         let crowd = Crowd::new(walkers(&scene.people, &plan.extras), scene.people.len(), frames_of)?;
-        Ok(Flyover { plan, scene, crowd, params: ObjectParams::default(), shades: HashMap::new() })
+        let drips = drip_tips(&plan, &scene);
+        Ok(Flyover { plan, scene, crowd, params: ObjectParams::default(), shades: HashMap::new(), drips })
     }
 
     /// The town's own walkers (the scene's people, as the crowd moves them), without the
@@ -92,7 +96,9 @@ impl Flyover {
     /// The map's models in the world, without the plan's hidden materials (upload them once,
     /// to [`crate::gl::Layer::Models`]).
     pub fn models(&self) -> Vec<ModelInstance> {
-        self.scene.models(self.params, &self.plan.hide)
+        let mut all = self.scene.models(self.params, &self.plan.hide);
+        self.plan.effects.models(&mut all, &self.scene, self.params);
+        all
     }
 
     /// The frame `t` seconds in, for a picture `size` pixels wide and high, with `actors` (an
@@ -127,24 +133,26 @@ impl Flyover {
         };
         let people = self.crowd.pictures.dress(&figures, &view, scene, still, shade);
         let cards = billboard_cards(&people, &view, &self.scene);
-        let mut sprites = Vec::new();
-        if let Some(l) = &plan.leaves {
-            sprites.push(ModelInstance {
-                model: Arc::new(crate::leaves::leaves_model(
-                    l,
-                    plan.season,
-                    t,
-                    pose.eye,
-                    right,
-                    up,
-                    plan.wind.to_radians(),
-                )),
-                origin: [0.0; 3],
-                params: self.params,
-            });
+        let view =
+            crate::effects::SpriteView { t, eye: pose.eye, right, up, wind: plan.wind, season: plan.season };
+        let mut sprites = plan.effects.sprites(&view, &self.scene, self.params);
+        // the roof's drips after the effects: see-through too (Effects::sprites)
+        if let Some(d) = plan.scenery.as_ref().and_then(|s| s.roof.as_ref()).and_then(|r| r.drips.as_ref()) {
+            let m = crate::drips::drips_model(d, &self.drips, t, pose.eye, right, up);
+            if !m.meshes.is_empty() {
+                sprites.push(ModelInstance { model: Arc::new(m), origin: [0.0; 3], params: self.params });
+            }
         }
         Frame { cards, sprites, camera: plan.camera(t, size), options: plan.draw_options(t, self.params) }
     }
+}
+
+/// The roof's dripping tips over the scene's blocks, each with the ground's height under it
+/// (none without a roof with `drips`).
+fn drip_tips(plan: &Plan, scene: &Scene) -> Vec<crate::drips::Tip> {
+    let Some(roof) = plan.scenery.as_ref().and_then(|s| s.roof.as_ref()) else { return Vec::new() };
+    let Some(d) = &roof.drips else { return Vec::new() };
+    d.pick(&roof.drip_tips(&scene.blocks), |x, z| crate::ground::Ground::ground_at(scene, x, z))
 }
 
 /// The scene's people standing where the events put them, facing their first way (a plan with
@@ -200,7 +208,7 @@ mod tests {
         let text = format!(
             r#"{{ "zones": [1], "duration": 2, "people_move": {people_move}, "hide": {hide:?}, "keys": [] }}"#
         );
-        let mut plan: Plan = serde_json::from_str(&text).unwrap();
+        let mut plan = crate::plan::PlanFile::parse(&text).unwrap().settings().clone();
         plan.keys = vec![key(0.0), key(2.0)];
         Flyover::new(plan, scene, |_| None).unwrap()
     }

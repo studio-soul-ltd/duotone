@@ -12,8 +12,19 @@ pub const HAPPINESS_MAX: u8 = 100;
 /// From here a Pokémon is happy (×1.5), and from [`HAPPIEST_FROM`] happiest (×2).
 pub const HAPPY_FROM: u8 = 40;
 pub const HAPPIEST_FROM: u8 = 80;
-/// Each finished job raises the worker's happiness by this (Q19).
+/// Each job's pay raises the worker's happiness by this (Q19; one pay every [`PAY_SECONDS`]
+/// worked: F2).
 pub const HAPPINESS_PER_JOB: u8 = 1;
+/// A worker earns one job's pay ([`work_exp`] and [`HAPPINESS_PER_JOB`]) for every this many
+/// island seconds it works, at any job (F2, replacing Q19a's "per finished job"): counted in
+/// seconds on the worker ([`crate::store::Member::worked`]) and paid in whole pays as its jobs
+/// finish, so a job's length never changes how fast Pokémon level or grow happy.
+pub const PAY_SECONDS: u32 = 3 * 60;
+/// The most unpaid seconds a worker can hold: far past anything real (pays come as each job
+/// finishes, and the longest job, a crop, takes at most half an hour:
+/// [`crate::catalog::MAX_CYCLE_SECONDS`]). A store file saying more is damaged there: crate::file
+/// reads it as this.
+pub const WORKED_MAX: u32 = 24 * 60 * 60;
 /// Living in a place that suits it raises a Pokémon's happiness by 1 every this many island
 /// seconds (Q6, Q9.1).
 pub const HAPPINESS_PLACE_SECONDS: u64 = 10 * 60;
@@ -68,9 +79,9 @@ impl Mood {
     }
 }
 
-/// The EXP one finished job earns (Q19a): ¼ of what beating a wild Pokémon of the worker's own
-/// species and level gives by the engine's Gen 5 formula (wild, one participant:
-/// `floor(b·L/5) + 1`, since the level factor is 1 at equal levels), × the mood.
+/// The EXP one job's pay is (Q19a; one every [`PAY_SECONDS`] worked): ¼ of what beating a wild
+/// Pokémon of the worker's own species and level gives by the engine's Gen 5 formula (wild, one
+/// participant: `floor(b·L/5) + 1`, since the level factor is 1 at equal levels), × the mood.
 /// Whose base EXP counts ("a wild Pokémon of the worker's own level") is taken as the worker's
 /// own species'. **Open for Playwright.**
 pub fn work_exp(base_exp: u16, level: u8, mood: Mood) -> u32 {
@@ -169,6 +180,10 @@ mod tests {
             exp: u32::from(level).pow(3),
             banked,
             evs: [0; 6],
+            moves: [0; 4],
+            fully_evolved: false,
+            rarity: 0,
+            ability: 0,
         }
     }
 

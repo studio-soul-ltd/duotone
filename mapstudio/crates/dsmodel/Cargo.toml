@@ -1,0 +1,29 @@
+[package]
+name = "dsmodel"
+description = "Importing models made in Blockbench, Blender and others (glTF, OBJ, .bbmodel) as DS models: checks, conversion, quantised textures, previews"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "dsmodel"
+path = "src/bin/dsmodel.rs"
+
+[dependencies]
+# Writing the converted model as an NSBMD (MDL0 + our TEX0) and reading it back for previews.
+nsbmdw = { path = "../nsbmdw" }
+mapmodel = { workspace = true }
+# Baking into map files: their tiles (footprints) and ground heights (Phase 4b).
+mapfmt = { workspace = true }
+# glTF and Blockbench files are JSON.
+serde_json = { workspace = true }
+# Reading PNG textures (MIT / Apache-2.0; already used by mapmodel and btlscene).
+png = "0.17"
+
+# the bake test reads a real block and texture set from the user's ROM (skipped without one)
+[dev-dependencies]
+ndsfs = { workspace = true }
+
+# the workspace's clippy checks (its Cargo.toml)
+[lints]
+workspace = true

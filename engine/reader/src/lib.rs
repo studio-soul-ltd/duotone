@@ -13,6 +13,7 @@
 //! battle   the battle's own copy of a Pokémon (BattleMon)
 //! save     where the Pokémon are: a party, the save's data in RAM (boxes, badges, Pokédex)
 //! heap     the game's heap blocks, found by name (its screens, the battle's set-up)
+//! mailbox  a module's mailbox found in main RAM (every live copy; the links' one finder)
 //! growth   a box Pokémon's level and stats (Gen 5's formulas)
 //! edit     changes to one party record's bytes (EVs, level, moves): never the game's memory
 //! tables   battle_data.tsv: names, moves, items, zones … read once
@@ -26,6 +27,7 @@ pub mod bytes;
 pub mod edit;
 pub mod growth;
 pub mod heap;
+pub mod mailbox;
 pub mod memory;
 pub mod mon;
 pub mod save;

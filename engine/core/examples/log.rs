@@ -15,6 +15,7 @@ fn main() -> anyhow::Result<()> {
         mon("Venusaur", None, "Overgrow", &["Sludge Bomb"]),
         mon("Garchomp", None, "Rough Skin", &["Earthquake"])]}))?;
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(4),
         mega: true,

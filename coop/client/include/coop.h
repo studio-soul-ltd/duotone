@@ -72,9 +72,12 @@ int coop_closed_reason(const CoopClient* client, char* out, size_t cap);
    with the relay's token and gets its number (and host role) back; meanwhile
    coop_is_reconnecting is 1 and nobody else is listed. coop_is_connected turns 0 only when
    that fails (the room closed, or ~2 minutes passed). Another player whose connection dropped is
-   "away" until they come back: coop_away returns how many and copies the first one's name. */
+   "away" until they come back: coop_away returns how many and copies the first one's name.
+   coop_arrivals counts up each time another player is here (joined or back, or we're back and they
+   were here): what a quick drop lost is asked for again on it (peers and away may look the same). */
 int coop_is_reconnecting(const CoopClient* client);
 int coop_away(const CoopClient* client, char* out, size_t cap);
+uint32_t coop_arrivals(const CoopClient* client);
 
 /* A battle together we can't join (protocol 11): tell the other game, so it calls it off at once.
    Take: 1 and the number of OUR battle the other game declined, or 0. */
@@ -123,6 +126,15 @@ int coop_peer_busy(const CoopClient* client, int index);
 int coop_set_learning(const CoopClient* client, uint16_t species, const char* name);
 int coop_peer_learning(const CoopClient* client, int index, char* out, size_t cap);
 
+/* A tutorial the player is in (protocol 21): every frame, ours (COOP_LESSON_*), sent to the others
+   when it changes. coop_peer_lesson: the other player's (as coop_peer's index; COOP_LESSON_NONE for
+   none, no such player or an older game). */
+#define COOP_LESSON_NONE 0
+#define COOP_LESSON_PICK_FOUR 1   /* Pick four's "Played VGC-style battles before?" and its tutorial */
+#define COOP_LESSON_OTHER 255     /* a newer game's tutorial this build doesn't know */
+int coop_set_lesson(const CoopClient* client, int lesson);
+int coop_peer_lesson(const CoopClient* client, int index);
+
 /* One player per dungeon (protocol 18; docs/COOP.md "Dungeons: one player at a time"), once a
    frame: held = the dungeon (zone) our game holds (0 none), inside 1 = we're in it, ask_zone /
    ask_id = what the game asks to go into now (0 = nothing). Returns 0 wait, 1 go in, 2 refused
@@ -155,7 +167,9 @@ typedef struct CoopBattleStart {
     uint8_t level50;   /* 1 = a VS battle at level 50 */
     uint16_t trainer;  /* a trainer battle's trainer ID (0 otherwise) */
 } CoopBattleStart;
-int coop_send_engine_on(const CoopClient* client, int on);
+/* Protocol 15: battles on the engine on in our game; 22: with our level cap now (1-100, 0 = not
+   known) and the "level cap off" setting (1 = on). Send again when any changes. */
+int coop_send_engine_on(const CoopClient* client, int on, int level_cap, int level_cap_off);
 int coop_peer_engine(const CoopClient* client, int index);
 /* Engine 12: how a battle together / VS with the player at `index` can run now. Returns 0 no
    partner, 1 on the engine, 2 waiting (the partner hasn't said yet), 3 refused (our game has no
@@ -167,6 +181,10 @@ int coop_together_route(const CoopClient* client, int index, int ours, char* msg
 int coop_peer_engine_panel(const CoopClient* client, int index);
 /* Protocol 17: 1 = that player's game takes the host's affix view and wild rolls (Engine 9). */
 int coop_peer_engine_affixes(const CoopClient* client, int index);
+/* Protocol 22: that player's level cap as last said (1-100, 100 = none; 0 = not said: an older game
+   or ROM), and in *off (may be NULL) 1 when their "level cap off" setting is on. A battle together's
+   host syncs the guest's Pokemon above it (level sync). */
+int coop_peer_level_cap(const CoopClient* client, int index, int* off);
 int coop_send_engine_start(const CoopClient* client, uint32_t battle, uint8_t kind, const uint8_t* foes, int count,
                            uint16_t trainer, int level50);
 int coop_take_engine_start(const CoopClient* client, CoopBattleStart* out, uint8_t* foes, size_t cap);

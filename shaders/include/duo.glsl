@@ -7,6 +7,15 @@ float duo_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // A repeatable pseudo-random number 0..1 for a 2D point.
 float duo_hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
+// Smooth value noise 0..1 for a 2D point (duo_hash on the whole-number corners, blended).
+float duo_noise(vec2 p) {
+    vec2 i = floor(p), u = fract(p);
+    u = u * u * (3.0 - 2.0 * u);
+    float a = duo_hash(i), b = duo_hash(i + vec2(1.0, 0.0));
+    float c = duo_hash(i + vec2(0.0, 1.0)), d = duo_hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
 // Rounds a 0..1 value to `steps` flat bands (toon shading).
 float duo_bands(float x, float steps) { return floor(clamp(x, 0.0, 0.999) * steps) / (steps - 1.0); }
 

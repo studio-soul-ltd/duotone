@@ -20,7 +20,8 @@
 # (assets/OFL-Pixelbasel.txt: the OFL wants its text with every copy; docs/legal/licences.md),
 # assets/logos/duotone.png (ours; never the folder: it held the Black 2 logo), THIRD_PARTY_NOTICES.txt + LICENSES/ + credits.json for the platform
 # (tools/release/notices.py: every component's and linked Rust crate's licence; docs/RELEASE.md
-# "Third-party notices"). Then tools/release/check.py's bundle rules are applied to it.
+# "Third-party notices"), report_url.txt when DUOTONE_REPORT_URL is set (the crash report service:
+# docs/CRASH_REPORTS.md). Then tools/release/check.py's bundle rules are applied to it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT=$1; PATCH=$2; shift 2
@@ -49,6 +50,12 @@ if [ $ART = 1 ]; then
 fi
 if [ $ENGINE = 1 ]; then
   cp -R third_party/battler/battle-data/data "$OUT/engine-data"
+fi
+# the crash report service's address (docs/CRASH_REPORTS.md, tools/reports/README.md): only when
+# given; a bundle without it can't send reports (the screen offers Share / Show the file)
+if [ -n "${DUOTONE_REPORT_URL:-}" ]; then
+  case "$DUOTONE_REPORT_URL" in https://*) ;; *) echo "error: DUOTONE_REPORT_URL must be https://" >&2; exit 1 ;; esac
+  printf '%s\n' "$DUOTONE_REPORT_URL" > "$OUT/report_url.txt"
 fi
 PY=.venv/bin/python; [ -x "$PY" ] || PY=.venv/Scripts/python
 "$PY" tools/release/notices.py "$PLATFORM" "$OUT"

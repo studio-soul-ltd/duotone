@@ -36,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: imports are `tools.…`
 from tools import melonds_pin  # noqa: E402  (the fork's URL and the pinned commit)
+from tools import rust_cargo  # noqa: E402
 
 HERE = ROOT / "tools" / "release"
 LICENCES = HERE / "licences"
@@ -103,6 +104,15 @@ def _run(*cmd: str, cwd: Path | None = None) -> str | None:
     return r.stdout if r.returncode == 0 else None
 
 
+def _cargo(cargo: rust_cargo.Cargo, *args: str) -> str | None:
+    """`cargo <args>` in engine/ (its pinned nightly): stdout, or None when it fails."""
+    try:
+        r = cargo.run(list(args), capture_output=True, text=True, cwd=ENGINE, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
 def brew_version(formula: str) -> str | None:
     for prefix in (Path("/opt/homebrew"), Path("/usr/local")):
         p = prefix / "opt" / formula
@@ -141,27 +151,12 @@ def version_of(comp: dict, platform: str) -> str:
 # ---------------------------------------------------------------- Rust crates
 
 
-def cargo() -> str | None:
-    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    for cand in (
-        os.environ.get("CARGO"),
-        home / "bin" / "cargo",
-        home / "bin" / "cargo.exe",
-        Path("/opt/homebrew/opt/rustup/bin/cargo"),
-        shutil.which("cargo"),
-    ):
-        if cand and Path(cand).exists():
-            return str(cand)
-    return None
-
-
 def cargo_metadata(platform: str) -> dict:
-    exe = cargo()
-    if exe is None:
+    cargo = rust_cargo.find()
+    if cargo is None:
         raise SystemExit("notices: no cargo (rustup's) found: the Rust crates can't be listed")
     target = PLATFORMS[platform][1]
     args = [
-        exe,
         "metadata",
         "--format-version",
         "1",
@@ -171,7 +166,7 @@ def cargo_metadata(platform: str) -> dict:
         "--features",
         "duo-engine-capi/release",
     ]
-    out = _run(*args, "--offline", cwd=ENGINE) or _run(*args, cwd=ENGINE)
+    out = _cargo(cargo, *args, "--offline") or _cargo(cargo, *args)
     if out is None:
         raise SystemExit(f"notices: `cargo metadata` failed in {ENGINE} (make engine-setup first?)")
     return json.loads(out)

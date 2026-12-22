@@ -1,0 +1,25 @@
+[package]
+name = "duo-pocket-data"
+description = "The Pocket Dimension's data files (the island's catalog and land), read into the rules' types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The rules (duo-pocket) read no files and have no dependencies; their data is read here, once,
+# for every caller (the C API for the rules and the island, islandview for its pictures).
+[dependencies]
+duo-pocket = { path = "../pocket" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
+# every engine crate: see the workspace's Cargo.toml for why it isn't shared)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

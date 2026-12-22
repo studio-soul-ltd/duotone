@@ -45,7 +45,7 @@
     16
    ],
    [
-    "Bronzor",
+    "Baltoy",
     15,
     17
    ],
@@ -70,39 +70,57 @@
     18
    ],
    [
-    "Gible",
+    "Gligar",
     17,
     18
    ]
   ],
+  "tier_finds": [
+   "Riolu",
+   "Gligar"
+  ],
+  "tier_only": [
+   {
+    "species": "Anorith",
+    "from": "gifted",
+    "percent": 5,
+    "levels": [
+     16,
+     17
+    ]
+   },
+   {
+    "species": "Zorua",
+    "from": "champion",
+    "percent": 5,
+    "levels": [
+     16,
+     17
+    ]
+   },
+   {
+    "species": "Turtwig",
+    "from": "legendary",
+    "percent": 5,
+    "levels": [
+     16,
+     17
+    ]
+   }
+  ],
   "rustling_grass": [
    [
-    "Spiritomb",
+    "Croagunk",
     17,
     17
    ],
    [
-    "Bronzong",
+    "Baltoy",
     17,
     17
    ],
    [
-    "Mismagius",
-    17,
-    17
-   ],
-   [
-    "Lucario",
-    17,
-    17
-   ],
-   [
-    "Mismagius",
-    17,
-    17
-   ],
-   [
-    "Lucario",
+    "Gligar",
     17,
     17
    ],
@@ -112,27 +130,42 @@
     17
    ],
    [
-    "Bronzong",
+    "Bronzor",
     17,
     17
    ],
    [
-    "Mismagius",
+    "Ferroseed",
     17,
     17
    ],
    [
-    "Lucario",
+    "Gligar",
     17,
     17
    ],
    [
-    "Mismagius",
+    "Spiritomb",
     17,
     17
    ],
    [
-    "Lucario",
+    "Misdreavus",
+    17,
+    17
+   ],
+   [
+    "Riolu",
+    17,
+    17
+   ],
+   [
+    "Hippopotas",
+    17,
+    17
+   ],
+   [
+    "Chingling",
     17,
     17
    ]
@@ -153,14 +186,14 @@
      "spd": 252
     }
    },
-   "Bronzong": {
+   "Bronzor": {
     "moves": [
      "Gyro Ball",
      "Zen Headbutt",
      "Confuse Ray",
      "Payback"
     ],
-    "item": "Oran Berry",
+    "item": "Eviolite",
     "ability": "Levitate",
     "nature": "Relaxed",
     "evs": {
@@ -168,12 +201,12 @@
      "def": 252
     }
    },
-   "Mismagius": {
+   "Misdreavus": {
     "moves": [
-     "Mystical Fire",
-     "Power Gem",
-     "Magical Leaf",
-     "Icy Wind"
+     "Confusion",
+     "Astonish",
+     "Confuse Ray",
+     "Spite"
     ],
     "ability": "Levitate",
     "nature": "Timid",
@@ -182,33 +215,21 @@
      "spe": 252
     }
    },
-   "Lucario": {
+   "Ferroseed": {
     "moves": [
-     "Aura Sphere",
-     "Metal Claw",
-     "Quick Attack",
-     "Detect"
+     "Leech Seed",
+     "Iron Head",
+     "Seed Bomb",
+     "Iron Defense"
     ],
-    "item": "Sitrus Berry",
-    "ability": "Inner Focus",
-    "nature": "Timid",
+    "item": "Rocky Helmet",
+    "ability": "Iron Barbs",
+    "nature": "Relaxed",
     "evs": {
-     "spa": 252,
-     "spe": 252
+     "atk": 252,
+     "def": 252
     }
    }
-  },
-  "rarity": {
-   "plain": 40,
-   "trained": 30,
-   "gifted": 20,
-   "champion": 8,
-   "legendary": 2
-  },
-  "rustling_rarity": {
-   "gifted": 55,
-   "champion": 35,
-   "legendary": 10
   },
   "loot": {
    "drops": {
@@ -313,5 +334,6 @@
     }
    ]
   }
- }
+ },
+ "dungeon": "floccesy_woods"
 }

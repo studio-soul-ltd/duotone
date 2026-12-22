@@ -1,5 +1,5 @@
 // Unit tests of the analog stick / grid movement logic (IronStick.h, in the melonDS fork;
-// docs/CONTROLLER.md). Built and run by tests/test_ironstick.py:
+// docs/CONTROLLER.md). Built and run by tests/test_ironstick.py against IronStick.h at the pin:
 //   c++ -std=c++17 -I third_party/melonDS/src/frontend/qt_sdl emulator/tests/ironstick_test.cpp
 #include "IronStick.h"
 
@@ -321,46 +321,76 @@ static void android_pad()
     CHECK(m.update(PadFlat(0.9f, 0.04f), PadFlat(0.02f, 0.04f), 0.25f) == Right);
 }
 
-#ifndef NO_TOUCH_STICK   // (a melonDS tree built before the on-screen stick: tests/test_ironstick.py)
 // the phone's on-screen stick (IronStick::TouchStick): floating starts at rest where the finger
-// lands, its drawn base kept whole on the screen; a fixed one is pushed by an off-centre landing;
-// past the radius a floating centre follows, a fixed one clamps; through the mapper it walks / runs
+// lands, but its centre stays within HomeLeash radii of home (the D-pad's place); the drawn base
+// stays whole on the screen; a fixed one is pushed by an off-centre landing; past the radius
+// neither centre moves (the value clamps at 1); through the mapper it walks / runs
+static bool near(float a, float b) { return std::fabs(a - b) < 1e-3f; }
+
 static void touch_stick()
 {
+    // a 900 x 405 landscape window: radius 60, home (the D-pad's place) at 77, 250, the drawn
+    // base's centre kept within 62..838 x 62..343
+    const float R = 60, HX = 77, HY = 250, leash = TouchStick::HomeLeash * R;
+    auto floating = [&](TouchStick& t, int id, float px, float py) { t.start(id, px, py, R, true, HX, HY, 62, 62, 838, 343); };
     TouchStick t;
-    // floating, landing in the middle of the area: at rest, base = the landing point
-    t.start(3, 100, 200, 60, true, 77, 250, 62, 62, 838, 343);
-    CHECK(t.active && t.finger == 3 && t.x == 0 && t.y == 0 && t.bx == 100 && t.by == 200);
-    t.move(130, 200, 60, true);
-    CHECK(std::fabs(t.x - 0.5f) < 1e-5f && t.y == 0);
-    // past the radius: value 1 that way, the centre dragged after the finger
-    t.move(250, 200, 60, true);
-    CHECK(std::fabs(t.x - 1) < 1e-5f && std::fabs(t.ox - 190) < 1e-3f && std::fabs(t.bx - 190) < 1e-3f);
-    t.move(220, 200, 60, true);   // back in: reacts at once
-    CHECK(std::fabs(t.x - 0.5f) < 1e-5f);
+    // landing at home: at rest, centre and base at home
+    floating(t, 3, HX, HY);
+    CHECK(t.active && t.finger == 3 && t.x == 0 && t.y == 0 && t.ox == HX && t.bx == HX && t.by == HY);
+    CHECK(t.r == R && t.hx == HX && t.hy == HY && near(t.leash, leash));
     t.end();
     CHECK(!t.active && t.finger == -1 && t.x == 0);
-    // floating at the screen's edge: drawn moved in, but still at rest
-    t.start(1, 10, 395, 60, true, 77, 250, 62, 62, 838, 343);
-    CHECK(t.x == 0 && t.y == 0 && t.bx == 62 && t.by == 343 && t.ox == 10);
-    t.move(10, 365, 60, true);
-    CHECK(std::fabs(t.y + 0.5f) < 1e-5f);
-    // fixed: the base's place is the centre; an off-centre landing already pushes; clamped
-    t.start(2, 107, 250, 60, false, 77, 250, 62, 62, 838, 343);
-    CHECK(t.bx == 77 && std::fabs(t.x - 0.5f) < 1e-5f);
-    t.move(77, 400, 60, false);
-    CHECK(std::fabs(t.y - 1) < 1e-5f && t.ox == 77 && t.oy == 250);
+    // landing within the leash: at rest, base = the landing point
+    floating(t, 3, 150, 200);
+    CHECK(t.x == 0 && t.y == 0 && t.ox == 150 && t.bx == 150 && t.by == 200);
+    t.move(180, 200);
+    CHECK(near(t.x, 0.5f) && t.y == 0);
+    // past the radius: value 1 that way, the centre stays where it landed
+    t.move(800, 200);
+    CHECK(near(t.x, 1) && near(t.y, 0) && t.ox == 150 && t.oy == 200 && t.bx == 150);
+    t.move(150, 404);   // a long drag down: still put, full push down
+    CHECK(near(t.y, 1) && near(t.x, 0) && t.ox == 150 && t.oy == 200);
+    t.move(180, 200);   // back in: reacts at once
+    CHECK(near(t.x, 0.5f) && near(t.y, 0));
+    t.end();
+    // landing past the leash to the right: centre at the leash's edge, already pushing right fully
+    floating(t, 1, 450, HY);
+    CHECK(near(t.ox, HX + leash) && near(t.oy, HY) && near(t.bx, HX + leash) && near(t.x, 1) && near(t.y, 0));
+    t.move(HX + leash, HY);   // the thumb moves onto the centre: at rest
+    CHECK(near(t.x, 0) && near(t.y, 0));
+    t.end();
+    // landing at the screen's bottom-left corner: the centre on the leash towards it, the drawn
+    // base moved in to stay whole on the screen; the push points from the centre to the finger
+    floating(t, 1, 0, 404);
+    {
+        const float dx = 0 - HX, dy = 404 - HY, d = std::sqrt(dx * dx + dy * dy);
+        CHECK(d > leash);
+        CHECK(near(t.ox, HX + dx * leash / d) && near(t.oy, HY + dy * leash / d));
+        const float ddx = 0 - t.ox, ddy = 404 - t.oy, dd = std::sqrt(ddx * ddx + ddy * ddy);
+        CHECK(dd < R && near(t.x, ddx / R) && near(t.y, ddy / R));
+        CHECK(t.bx >= 62 && t.bx <= 838 && t.by >= 62 && t.by <= 343 && near(t.by, 343));
+    }
+    t.end();
+    // floating at the screen's edge within the leash: drawn moved in, but still at rest
+    floating(t, 1, 30, 330);
+    CHECK(t.x == 0 && t.y == 0 && t.bx == 62 && t.by == 330 && t.ox == 30);
+    t.move(30, 300);
+    CHECK(near(t.y, -0.5f));
+    // fixed: home is the centre; an off-centre landing already pushes; clamped
+    t.start(2, 107, 250, R, false, HX, HY, 62, 62, 838, 343);
+    CHECK(t.bx == HX && near(t.x, 0.5f) && t.leash == 0);
+    t.move(77, 400);
+    CHECK(near(t.y, 1) && t.ox == HX && t.oy == HY);
     // through the mapper: a full push runs, a small one turns, inside the dead zone nothing
     Mapper m;
     CHECK(m.update(t.x, t.y, 0.25f) == Down && m.band == Run);
     Mapper m2;
-    t.move(77 + 20, 250, 60, false);   // 0.33: past the 0.25 dead zone, light
+    t.move(77 + 20, 250);   // 0.33: past the 0.25 dead zone, light
     CHECK(m2.update(t.x, t.y, 0.25f) == Right && m2.band == Light);
     Mapper m3;
-    t.move(77 + 10, 250, 60, false);   // 0.17: at rest
+    t.move(77 + 10, 250);   // 0.17: at rest
     CHECK(m3.update(t.x, t.y, 0.25f) == None);
 }
-#endif
 
 int main()
 {
@@ -371,9 +401,7 @@ int main()
     light_push();
     menus();
     android_pad();
-#ifndef NO_TOUCH_STICK
     touch_stick();
-#endif
     if (g_fail) { std::printf("%d failed\n", g_fail); return 1; }
     std::printf("ok\n");
     return 0;

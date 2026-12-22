@@ -24,11 +24,13 @@ use crate::{bytes, Error, Result};
 pub struct Furniture {
     /// +0: script run when checked (zone script n = entry n - 1; 2000+ shared scripts).
     pub script: u16,
-    /// +2: unknown (0, 1, 2, 4).
+    /// +2: when A checks it (0, 1, 2, 4 seen): 0 / 1 always, 2 not once its script's flag is set,
+    /// 3 and up never (docs/GAME_FACTS.md "Checking furniture").
     pub unknown_2: u16,
-    /// +4: type (0–6; 4 most common).
+    /// +4: the facing that reads it (0 up, 1 right, 2 left, 3 down, 4 any, 5 left or right,
+    /// 6 up or down; 4 most common).
     pub kind: u16,
-    /// +6: unknown (0 or 1).
+    /// +6: 0 a grid map's tile check, 1 a rail map's.
     pub unknown_6: u16,
     /// +8: x in tiles.
     pub x: u16,

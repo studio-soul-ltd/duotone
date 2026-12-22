@@ -1,0 +1,112 @@
+{
+ "_doc": [
+  "Each run effect's rule (docs/DUNGEON_REVAMP.md \"The first effect lists\"; docs/BATTLE_ENGINE.md \"Run effects\"), in battler's",
+  "fxlang, by the key in src/dungeon_effects.json (names, texts, numbers: the tunable part). engine/core/src/run_effects.rs",
+  "turns each into a battler condition `run<key without _>` (name \"Run <key>\"): a buff or debuff is a side condition on the",
+  "player's side (side 0: the partner's and an ally's Pokemon too), a neutral effect a field condition (pseudo-weather). Each is",
+  "put on at the battle's start (the StartBattle event, after the leads are out) by a format rule of ours, \"Run Effect <key>\",",
+  "so it is on before the first choice and never ends. %name% is a number from src/dungeon_effects.json (%x_num% / %x_den% its",
+  "parts). A side condition hears its side's Pokemon's events ($target / $user the Pokemon; on_source_* when the Pokemon is the",
+  "event's source) but not their allies' or foes' (no on_ally_* / on_foe_* / on_any_*); per-Pokemon memory is a list of",
+  "Pokemon in $effect_state (started in on_side_start). \"default_weather\": the field's default weather (it comes back whenever",
+  "another ends). An effect that does something the player should be told logs `activate|mon:X|condition:Run <key>` or names",
+  "itself with from:condition:Run <key> (the translator's translate/runs.rs). Host-only effects (built_by host) have no entry.",
+  "Event names and variables: third_party/battler/fxlang.md."
+ ],
+
+ "head_start": {"callbacks": {
+  "on_side_start": ["$effect_state.used = []"],
+  "on_sub_priority": ["if !($effect_state.used has $user):", ["return %sub_priority%"]],
+  "on_use_move": ["if !($effect_state.used has $user):",
+   ["$effect_state.used = func_call(append: $effect_state.used $user)", "log_activate: $user with_target"]]
+ }},
+ "keen_eye": {"callbacks": {
+  "on_modify_crit_ratio": ["return $crit_ratio + %stages%"]
+ }},
+ "clear_head": {"callbacks": {
+  "on_source_modify_boosts": [
+   "require $effect.is_defined and $effect.is_move else return",
+   "require $target != $source and !func_call(is_ally: $target $source) else return",
+   "if $boosts.def > 0:", ["$boosts.def = 0"],
+   "if $boosts.spd > 0:", ["$boosts.spd = 0"],
+   "return $boosts"]
+ }},
+ "thick_skin": {"callbacks": {
+  "on_source_modify_damage": ["return $damage * %taken%"]
+ }},
+ "steady_nerves": {"callbacks": {
+  "on_add_volatile": ["if $volatile.id == flinch or $volatile.id == confusion:", ["return false"]]
+ }},
+ "rally": {"callbacks": {
+  "on_faint": ["foreach $ally in func_call(adjacent_allies: $target):",
+   ["if $ally.hp > 0:", ["log_activate: $ally with_target", "boost: $ally 'atk:%stages%' 'spa:%stages%'"]]]
+ }},
+
+ "worn_out": {"callbacks": {
+  "on_side_start": ["foreach $mon in func_call(all_mons_on_side: $side):",
+   ["$most = func_call(floor: expr($mon.max_hp * %most_num% / %most_den%))",
+    "if $mon.hp > $most:", ["direct_damage: $mon expr($mon.hp - $most)"]]]
+ }},
+ "heavy_feet": {"callbacks": {
+  "on_modify_spe": ["return $spe * %factor%"]
+ }},
+ "no_reset": {"callbacks": {
+  "on_disable_move": ["foreach $move_slot in $mon.move_slots:",
+   ["if [haze, clearsmog, roar, whirlwind, dragontail, circlethrow] has $move_slot.id:", ["disable_move: $mon $move_slot.id"]]],
+  "on_before_move": {"priority": 5, "program": ["if [haze, clearsmog, roar, whirlwind, dragontail, circlethrow] has $move.id:",
+   ["log_cant: with_move", "return stopfail"]]}
+ }},
+ "hesitant": {"callbacks": {
+  "on_disable_move": ["if $mon.active_turns <= 1:", ["foreach $move_slot in $mon.move_slots:",
+   ["$move = func_call(get_move: $move_slot.id)", "if $move.is_defined and $move.category == status:", ["disable_move: $mon $move.id"]]]],
+  "on_before_move": {"priority": 5, "program": ["if !$move.upgraded and $move.category == status and $user.active_turns <= 1:",
+   ["log_cant: with_move", "return stopfail"]]}
+ }},
+ "sour_berries": {"callbacks": {
+  "on_try_eat_item": ["return false"]
+ }},
+ "cursed_ground": {"callbacks": {
+  "on_residual": ["require $target.hp > 0 else return", "damage: $target expr($target.base_max_hp / %hurt%)"]
+ }},
+ "off_guard": {"callbacks": {
+  "on_side_start": ["$effect_state.guarded = []"],
+  "on_disable_move": ["if $effect_state.guarded has $mon:", ["foreach $move_slot in $mon.move_slots:",
+   ["if [protect, detect, wideguard, quickguard] has $move_slot.id:", ["disable_move: $mon $move_slot.id"]]]],
+  "on_before_move": {"priority": 5, "program": ["if [protect, detect, wideguard, quickguard] has $move.id:",
+   ["if $effect_state.guarded has $user:", ["log_cant: with_move", "return stopfail"],
+    "$effect_state.guarded = func_call(append: $effect_state.guarded $user)"]]}
+ }},
+
+ "endless_rain": {"default_weather": "rainweather", "callbacks": {
+  "on_set_weather": ["return $weather == rainweather"],
+  "on_clear_weather": ["return false"]
+ }},
+ "blazing_sun": {"default_weather": "harshsunlight", "callbacks": {
+  "on_set_weather": ["return $weather == harshsunlight"],
+  "on_clear_weather": ["return false"]
+ }},
+ "twisted_space": {"callbacks": {
+  "on_field_start": ["add_pseudo_weather: trickroom"]
+ }},
+ "heavy_air": {"callbacks": {
+  "on_field_start": ["add_pseudo_weather: gravity"]
+ }},
+ "still_air": {"callbacks": {
+  "on_field_start": ["$effect_state.left = %every% - 1"],
+  "on_field_residual": {"order": 30, "program": ["$effect_state.left = $effect_state.left - 1",
+   "require $effect_state.left <= 0 else return", "$effect_state.left = %every%",
+   "log: clearallboosts", "foreach $mon in func_call(all_active_mons):", ["clear_boosts: $mon silent"]]}
+ }},
+
+ "_type": "every type effect (group type) shares this rule: its numbers name the types",
+ "high_tide": "type",
+ "deep_current": "type",
+ "molten_ground": "type",
+ "heat_haze": "type",
+ "torn_space": "type",
+ "frozen_hour": "type",
+ "type": {"callbacks": {
+  "on_base_power": ["if $move.type == %stronger%:", ["return $base_power * %up%"],
+   "if $move.type == %weaker%:", ["return $base_power * %down%"]]
+ }}
+}

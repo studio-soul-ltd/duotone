@@ -1,0 +1,74 @@
+{
+  "_doc": [
+    "The lock on src/pocket/catalog.json's ids (duo-pocket-data's catalog/lock.rs; catalog review finding 2, 2026-12-17). Written by `make pocket-catalog-lock`: never by hand.",
+    "Each list's entry N is id N and the key it was given to: the store's file keeps ids, so an id names the same thing for good. A removed id stays here as {\"gone\": key}, never given again. `make engine-test` refuses a catalog this disagrees with."
+  ],
+  "materials": [
+    "stone",
+    "iron_ore",
+    "rift_crystal",
+    "wood",
+    "planks",
+    "bricks",
+    "clay",
+    "red_apricorn",
+    "blue_apricorn",
+    "black_apricorn",
+    "white_apricorn",
+    "yellow_apricorn",
+    "green_apricorn",
+    "pink_apricorn",
+    "clay_bottle"
+  ],
+  "groups": [
+    "apricorn"
+  ],
+  "crops": [
+    "oran",
+    "pecha",
+    "sitrus"
+  ],
+  "recipes": [
+    "poke_ball",
+    "potion",
+    "antidote",
+    "super_potion",
+    "paralyze_heal"
+  ],
+  "upgrades": [
+    {
+      "gone": "bigger_bin"
+    },
+    {
+      "gone": "mine_cart"
+    },
+    {
+      "gone": "second_machine"
+    },
+    "more_space",
+    {
+      "gone": "machine_seat"
+    }
+  ],
+  "machines": [
+    "sawmill",
+    "stonecutter",
+    "ore_vein",
+    "clay_pit",
+    "mine",
+    "wooden_crate",
+    "brick_crate",
+    "iron_crate",
+    "apricorn_red",
+    "apricorn_blue",
+    "apricorn_black",
+    "apricorn_white",
+    "apricorn_yellow",
+    "apricorn_green",
+    "apricorn_pink",
+    "berry_bush",
+    "ball_workshop",
+    "still",
+    "kiln"
+  ]
+}

@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 use duo_engine::affixes::{self, Affixes};
 use duo_engine::names::Names;
+use duo_engine::party_tier::{self, Row, Tier};
 use duo_engine::{Engine, Format, Kind, Player, Setup};
 use serde_json::{Value, json};
 
@@ -32,6 +33,7 @@ fn with(mut m: Value, key: &str, v: Value) -> Value {
 fn play(format: Format, me: Vec<Value>, foe: Vec<Value>, turns: &[(&str, &str)], seed: u64) -> Vec<String> {
     let team = |m: Vec<Value>| serde_json::from_value(json!({ "members": m })).unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format,
         seed: Some(seed),
         mega: false,
@@ -170,9 +172,11 @@ fn bytes_round_trip() {
 #[test]
 fn rolls_follow_the_rules() {
     let t = affixes::table();
+    // a wild Pokémon on a route, no party tier
+    let route_none = party_tier::odds(Row::Route, Tier::None);
     let mut tiers = [0u32; 5];
     for seed in 0..20_000u64 {
-        let a = affixes::roll(&[9, 2], seed);
+        let a = affixes::roll_with(&[9, 2], seed, route_none);
         tiers[usize::from(a.rarity)] += 1;
         let r = t.rarity(a.rarity);
         if let Some(r) = r {
@@ -197,7 +201,7 @@ fn rolls_follow_the_rules() {
     assert!((120..250).contains(&tiers[3]), "{tiers:?}");
     assert!(tiers[4] < 60, "{tiers:?}");
     // the same seed, the same roll
-    assert_eq!(affixes::roll(&[1], 77), affixes::roll(&[1], 77));
+    assert_eq!(affixes::roll_with(&[1], 77, route_none), affixes::roll_with(&[1], 77, route_none));
 }
 
 #[test]

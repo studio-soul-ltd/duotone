@@ -1,0 +1,51 @@
+{
+  "_doc": "The party tier (docs/PARTY_TIER.md; GLOSSARY.md \"Party tier\"): every number that changes with it, in one place. Party tier = the highest rarity (1 Trained ... 4 Legendary) that at least min_count of the party's Pokemon reach (Eggs and rarity bytes above 4 count as plain; fainted ones count); none below that. With a co-op partner the higher of the two players' tiers counts; with affixes off (the new-game setting) it is always none. The tiers, in order: none, trained, gifted, champion, legendary. Read by the engine (engine/core/src/party_tier.rs, compiled in: the host rolls wild rarities with these odds), codebuild (iron_party_tier.h and iron_wild_levels.h: the game's side) and tools (tools/party_tier.py).",
+  "min_count": 3,
+  "_odds": "Playwright, 2026-12-16 (docs/PARTY_TIER.md Q2: the starting rows, to tune after the simulator run). Odds rows: percent per rarity in the order plain, trained, gifted, champion, legendary (each row adds up to 100), one row per party tier. route_odds: a wild Pokemon anywhere but a dungeon (routes, caves, shaking grass on routes). dungeon_odds: a dungeon's wild Pokemon (zones whose area file has a wild section); an area file's wild.rarity may replace a tier's row for its dungeon. strong_odds: a dungeon's strong wild Pokemon (src/wild_levels.json chance: every shaking grass / dust cloud, 1 in 3 others). Dungeon and strong rows made rarer for 0.2.0 (Playwright, 2026-12-19, after a Champion in the 3rd and a Legendary in the 7th Woods battle: a dungeon battle is a double and 1 in 3 is strong, so the 2026-12-16 rows gave a Champion about 1 battle in 4.5 and a Legendary 1 in 17 at no party tier; now about 1 in 9 and 1 in 50). Before: dungeon none 40/30/20/8/2, trained 35/30/22/10/3, gifted 25/30/25/15/5, champion 15/25/30/22/8, legendary 5/20/35/28/12; strong none and trained 0/40/35/20/5, gifted 0/25/40/27/8, champion 0/15/40/33/12, legendary 0/5/35/42/18. The better tiers' rows scaled down the same way (dungeon rows: Gifted x0.55, Champion x0.44, Legendary x0.25; strong rows: Champion x0.5, Legendary x0.4; plain or Trained takes the rest). Strong rows rarer again for 0.2.0 (Playwright, 2026-12-20, after two Champions in shaking grass on the phone: a shaking-grass battle is a double of two strong Pokemon, so the 0/50/38/10/2 row gave a Champion or better about 1 battle in 4.4 and a Legendary 1 in 25; now about 1 in 10 and 1 in 83): every tier's strong Champion and Legendary just above its dungeon row's (Playwright's 2026-12-16 rule, kept 2026-12-20: strong ones likelier to be Champion / Legendary than a dungeon's ordinary ones; the engine checks it per tier): none 0/64.9/30/4.5/0.6, trained 0/64/30/5/1, gifted 0/57.5/34/7/1.5, champion 0/53.75/34/10/2.25, legendary 0/54.25/30/12.5/3.25; Gifted as the 2026-12-19 rows x0.79, Trained takes the rest. Before: strong gifted 0/40.5/43/13.5/3, champion 0/35.5/43/16.5/5, legendary 0/34/38/21/7.",
+  "route_odds": {
+    "none": [85, 10, 4, 0.9, 0.1],
+    "trained": [70, 20, 8, 1.7, 0.3],
+    "gifted": [55, 25, 15, 4, 1],
+    "champion": [40, 30, 20, 8, 2],
+    "legendary": [25, 30, 25, 15, 5]
+  },
+  "dungeon_odds": {
+    "none": [60, 25, 11, 3.5, 0.5],
+    "trained": [57.75, 25, 12, 4.5, 0.75],
+    "gifted": [53.25, 25, 14, 6.5, 1.25],
+    "champion": [51, 21, 16.5, 9.5, 2],
+    "legendary": [49, 17, 19, 12, 3]
+  },
+  "strong_odds": {
+    "none": [0, 64.9, 30, 4.5, 0.6],
+    "trained": [0, 64, 30, 5, 1],
+    "gifted": [0, 57.5, 34, 7, 1.5],
+    "champion": [0, 53.75, 34, 10, 2.25],
+    "legendary": [0, 54.25, 30, 12.5, 3.25]
+  },
+  "_dungeon_levels": "Levels in a dungeon, per party tier (Playwright, 2026-12-16, Q1; the game uses the none row until party tier branch 2 builds the rest). strong: a strong wild Pokemon comes at the party's strongest (its highest level, counted at most at the level cap) + this, never below the level its slot drew. rest: the dungeon's other wild Pokemon come this many levels above the area file's.",
+  "dungeon_levels": {
+    "strong": {"none": 1, "trained": 1, "gifted": 3, "champion": 6, "legendary": 8},
+    "rest": {"none": 0, "trained": 0, "gifted": 2, "champion": 4, "legendary": 6}
+  },
+  "_find_share": "(Playwright, 2026-12-16; used from party tier branch 2.) A place's tier finds (a dungeon area file's wild.tier_finds, a route's routes tier_finds below): their share of its encounters is multiplied by this, per party tier.",
+  "find_share": {"none": 1, "trained": 1, "gifted": 1.5, "champion": 2, "legendary": 3},
+  "_routes": "Party tier lists on routes (docs/PARTY_TIER.md \"Built: branch 3\", the species table approved by Playwright 2026-12-16), one entry per encounter file (a/1/2/7: `file`; the game finds the zone's from zone header field 10, so every zone using that file shares them; `place` is for people). tier_finds: species of the file's own grass, dark grass or surf lists whose share grows by find_share. tier_only: species that come only from that party tier on (`from`: trained ... legendary), each its whole `percent` of the place's grass, dark grass and surf encounters (at most 50 in all), at the party's level (its strongest, at most the level cap: no `levels`), never one reached by level-up evolution, never one of the file's own lists. Grass, dark grass and surfing only (Q3). Checked and made into the game's tables by codebuild (codebuild/src/wild_tier.rs -> iron_wild_levels.h -> src/code/field/wild_levels.cpp); src/events/rustling_grass.py refuses a tier-only species in the file's generated shaking grass.",
+  "routes": [
+    {"file": 128, "place": "Route 19", "_why": "meadow by Aspertia; Snubbull (Intimidate: Cheren's Balance), Kangaskhan (Scrappy: Fake Out, hits Ghosts)", "tier_finds": ["Litwick", "Makuhita"], "tier_only": [
+      {"species": "Snubbull", "from": "gifted", "percent": 5},
+      {"species": "Kangaskhan", "from": "champion", "percent": 5},
+      {"species": "Chikorita", "from": "legendary", "percent": 5}
+    ]},
+    {"file": 129, "place": "Route 20", "_why": "grass and dark grass; Volbeat (Prankster support), Happiny (the healer line, as Cheren's Audino)", "tier_finds": ["Timburr", "Litwick"], "tier_only": [
+      {"species": "Volbeat", "from": "gifted", "percent": 5},
+      {"species": "Happiny", "from": "champion", "percent": 5},
+      {"species": "Treecko", "from": "legendary", "percent": 5}
+    ]},
+    {"file": 45, "place": "Floccesy Ranch", "_why": "Teddiursa (the ranch's honey), Snorlax (a big sleeper in the fields; friendship, so at any level)", "tier_finds": ["Riolu", "Mareep"], "tier_only": [
+      {"species": "Teddiursa", "from": "gifted", "percent": 5},
+      {"species": "Snorlax", "from": "champion", "percent": 5},
+      {"species": "Bulbasaur", "from": "legendary", "percent": 5}
+    ]}
+  ]
+}

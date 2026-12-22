@@ -318,9 +318,9 @@
     {
       "id": "openssl", "name": "OpenSSL (libssl, libcrypto; Qt Network's TLS)",
       "licence": "Apache-2.0", "url": "https://www.openssl.org/",
-      "platforms": ["mac"], "how": "dynamic",
-      "files": {"mac": ["libssl*.dylib", "libcrypto*.dylib"]},
-      "version": {"mac": {"brew": "openssl"}},
+      "platforms": ["mac", "android"], "how": "dynamic",
+      "files": {"mac": ["libssl*.dylib", "libcrypto*.dylib"], "android": ["libssl_3.so", "libcrypto_3.so"]},
+      "version": {"mac": {"brew": "openssl"}, "android": "3.5.10 (emulator/android/build.sh)"},
       "licence_files": ["openssl/LICENSE.txt"]
     },
     {

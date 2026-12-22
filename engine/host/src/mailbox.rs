@@ -3,12 +3,15 @@
 //! Its layout and numbers are the Mailbox description `src/mailboxes/IRONENGN.json`; the constants
 //! below (`OFF_*`, `STATE_*`, `LEVEL_CAP_*`, ...) are made from it by codebuild (`make mailboxes`)
 //! into `src/mailboxes/IRONENGN.rs` and taken in here with `include!`. Version 1 (`SIZE_V1`
-//! bytes, before Engine 3's rewards) is still read: it has no level cap and no rewards. The glue
-//! copies the whole mailbox (it's small) and [`Snapshot::from_mailbox`] reads the game-written
-//! half; what the host asks for comes back as a [`crate::Request`] the glue writes into the other
-//! half, `hostSeq` last.
+//! bytes, before Engine 3's rewards) is still read: it has no level cap and no rewards; versions
+//! 2-5 (`SIZE_V5`) have no party tier (none); 7 has 6's layout (level sync's `MonsCmd`). Each
+//! field is read only when the copy reaches it. The glue copies the whole mailbox (it's small)
+//! and [`Snapshot::from_mailbox`] reads the game-written half; what the host asks for comes back
+//! as a [`crate::Request`] the glue writes into the other half, `hostSeq` last.
 
 use anyhow::{Result, bail};
+
+use duo_engine::party_tier::Tier;
 
 use crate::host::{Answer, Snapshot};
 
@@ -37,7 +40,8 @@ impl Snapshot {
             bail!("mailbox version {version}, this host reads 1 to {VERSION}");
         }
         // Rust note: `&&` stops at the first `false`, so the length is checked before reading.
-        let raw_cap = if version >= 2 && bytes.len() >= SIZE { u32_at(bytes, OFF_LEVEL_CAP) } else { 0 };
+        let raw_cap =
+            if version >= 2 && bytes.len() >= OFF_LEVEL_CAP + 4 { u32_at(bytes, OFF_LEVEL_CAP) } else { 0 };
         // Rust note: `&` keeps only the bits of the mask; `!= 0` turns the bit into a `bool`.
         let level_cap = raw_cap & 0xFF;
         let no_key_stone = version >= 5 && raw_cap & LEVEL_CAP_NO_KEY_STONE != 0;
@@ -48,10 +52,15 @@ impl Snapshot {
         // Rust note: `bool::then_some` makes `Some(value)` when true, `None` when false.
         let zone = (version >= 5 && raw_cap & LEVEL_CAP_ZONE != 0)
             .then_some(((raw_cap >> LEVEL_CAP_ZONE_SHIFT) & 0xFFF) as u16);
-        let phenomenon = version >= 5 && raw_cap & LEVEL_CAP_PHENOMENON != 0;
+        let strong_wild = version >= 5 && raw_cap & LEVEL_CAP_STRONG_WILD != 0;
         // Rust note: `as u8` keeps the low 8 bits; the field is 4 bits (0-8), so nothing is lost.
         let badges = (version >= 5 && raw_cap & LEVEL_CAP_BADGES != 0)
             .then_some((raw_cap >> LEVEL_CAP_BADGES_SHIFT & 0xF) as u8);
+        // version 6: the party tier, when the relay wrote it (bit 7); else not known
+        let raw_tier =
+            if version >= 6 && bytes.len() > OFF_PARTY_TIER { u32::from(bytes[OFF_PARTY_TIER]) } else { 0 };
+        let party_tier =
+            (raw_tier & PARTY_TIER_KNOWN != 0).then(|| Tier::from_game(raw_tier & PARTY_TIER_MASK));
         let mut snap = Snapshot {
             state: u32_at(bytes, OFF_STATE),
             wait_seq: u32_at(bytes, OFF_WAIT_SEQ),
@@ -65,8 +74,9 @@ impl Snapshot {
             pick_four_off,
             level_cap_off,
             zone,
-            phenomenon,
+            strong_wild,
             badges,
+            party_tier,
             version,
             ..Default::default()
         };
@@ -135,7 +145,7 @@ mod tests {
         b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4].copy_from_slice(&cap.to_le_bytes());
         let snap = Snapshot::from_mailbox(&b).unwrap();
         assert_eq!((snap.level_cap, snap.zone), (13, Some(220)), "a dungeon's battle");
-        assert!(!snap.phenomenon, "bit 14 clear: an ordinary step's battle");
+        assert!(!snap.strong_wild, "bit 14 clear: an ordinary step's battle");
         let with_badges = 13 | LEVEL_CAP_BADGES | (1 << LEVEL_CAP_BADGES_SHIFT);
         b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4].copy_from_slice(&with_badges.to_le_bytes());
         let snap = Snapshot::from_mailbox(&b).unwrap();
@@ -143,10 +153,10 @@ mod tests {
         b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4]
             .copy_from_slice(&(13 | LEVEL_CAP_ZONE | (220 << LEVEL_CAP_ZONE_SHIFT)).to_le_bytes());
         assert_eq!(Snapshot::from_mailbox(&b).unwrap().badges, None, "an older relay: not known");
-        let cap = cap | LEVEL_CAP_PHENOMENON;
+        let cap = cap | LEVEL_CAP_STRONG_WILD;
         b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4].copy_from_slice(&cap.to_le_bytes());
         let snap = Snapshot::from_mailbox(&b).unwrap();
-        assert_eq!((snap.zone, snap.phenomenon), (Some(220), true), "a shaking-grass battle in the woods");
+        assert_eq!((snap.zone, snap.strong_wild), (Some(220), true), "a shaking-grass battle in the woods");
         b[OFF_LEVEL_CAP..OFF_LEVEL_CAP + 4].copy_from_slice(&13u32.to_le_bytes());
         // the new-game settings: bits 9 (affixes off) and 12 (Pick four off)
         assert!(!snap.affixes_off && !snap.pick_four_off, "clear bits: everything on");
@@ -183,8 +193,44 @@ mod tests {
             5,
             "version 5: levelCap bit 8 = no Key Stone"
         );
-        b[OFF_VERSION] = 6;
+        assert_eq!(Snapshot::from_mailbox(&b).unwrap().party_tier, None, "version 5: no party tier");
+        b[OFF_VERSION] = 7;
+        assert_eq!(
+            Snapshot::from_mailbox(&b).unwrap().version,
+            7,
+            "version 7: the same layout, level sync's MonsCmd"
+        );
+        b[OFF_VERSION] = 8;
+        assert_eq!(
+            Snapshot::from_mailbox(&b).unwrap().version,
+            8,
+            "version 8: the same layout, more than one catch in the end request"
+        );
+        b[OFF_VERSION] = 9;
         assert!(Snapshot::from_mailbox(&b).is_err());
         assert!(Snapshot::from_mailbox(&b[..0x100]).is_err());
+    }
+
+    #[test]
+    fn version_6_carries_the_party_tier() {
+        let mut b = vec![0u8; SIZE];
+        b[..8].copy_from_slice(MAGIC);
+        b[OFF_VERSION] = 6;
+        b[OFF_LEVEL_CAP] = 13;
+        assert_eq!(Snapshot::from_mailbox(&b).unwrap().party_tier, None, "bit 7 clear: not written");
+        b[OFF_PARTY_TIER] = (PARTY_TIER_KNOWN | 2) as u8;
+        let snap = Snapshot::from_mailbox(&b).unwrap();
+        assert_eq!((snap.party_tier, snap.level_cap), (Some(Tier::Gifted), 13));
+        b[OFF_PARTY_TIER] = PARTY_TIER_KNOWN as u8;
+        assert_eq!(Snapshot::from_mailbox(&b).unwrap().party_tier, Some(Tier::None), "known: none");
+        b[OFF_PARTY_TIER] = (PARTY_TIER_KNOWN | 6) as u8;
+        assert_eq!(Snapshot::from_mailbox(&b).unwrap().party_tier, Some(Tier::None), "5-7 mean none");
+        // a glue that copies a version 5 mailbox's bytes: the cap still, the tier not known
+        b[OFF_PARTY_TIER] = (PARTY_TIER_KNOWN | 4) as u8;
+        let short = Snapshot::from_mailbox(&b[..SIZE_V5]).unwrap();
+        assert_eq!((short.party_tier, short.level_cap), (None, 13));
+        // a version 5 relay's mailbox ends before the field: whatever follows isn't read
+        b[OFF_VERSION] = 5;
+        assert_eq!(Snapshot::from_mailbox(&b).unwrap().party_tier, None);
     }
 }

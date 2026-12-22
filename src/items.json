@@ -14,8 +14,9 @@
   "the Red / Blue Orb were key items left over from older games, now held items for Primal Reversion.",
   "Their pocket, price and description change; the icon stays the game's.",
   "tools/items.py writes the item data, names, descriptions and icons; src/code/items raises the game's limits.",
-  "bag_use: what the bag says when the item is Used (a key item: the build sets its field-use byte so the bag offers Use). One message (bag text = system text 6, appended); src/code/items/items.cpp BagUse_Item is where an item's real use goes later (the Pocket Key: the Pocket Dimension).",
-  "join: {with, makes, message}: Using this item while the bag also holds `with` removes one of each, gives one `makes` and shows `message` (both items need bag_use: it's said when `with` is missing). The Time / Space Shards -> the Pocket Key. Same message rules as bag_use."
+  "bag_use: what the bag says when the item is Used (a key item: the build sets its field-use byte so the bag offers Use). One message (bag text = system text 6, appended); the game's own Bag shows it from src/code/items/items.cpp BagUse_Item, our Bag (the app's) from src/code/menu/bag_screen.h.",
+  "join: {with, makes, message}: Using this item while the bag also holds `with` removes one of each, gives one `makes` and shows `message` (both items need bag_use: it's said when `with` is missing). The Time / Space Shards -> the Pocket Key. Same message rules as bag_use.",
+  "map_use: {opens, from, refused}: the item opens something on the map. opens = what: pocket_door (the Pocket Key: the island, docs/POCKET_DIMENSION.md 'Built: the broken PC'). from = where it opens from: pc (a PC used while the Bag holds the item opens as the door: src/code/menu/pc_screen.h). refused = what our Bag says when the item is Used there: it doesn't open from the Bag, the line points to where it does (Playwright, 2026-12-17: the Pocket Key opens only from a PC). Same message rules as bag_use. Nothing else is taken (tools/items.py). The Bag's own door (from bag, with refused_zones) was removed on 2026-12-17 until an item needs it: docs/POCKET_DIMENSION.md 'The Bag's door, removed'. Needs bag_use: the game's own Bag (no app to draw the island) still says that, and so does ours in a build where the opened thing's build switch is off (codebuild/src/headers.rs MAP_USES: pocket_door belongs to pocket_store; the row is left out of kMapUseItems, so no PC is the door either)."
  ],
  "first_id": 639,
  "items": [
@@ -979,6 +980,13 @@
    "plural": "Pocket Keys",
    "description": "Folded time and folded space, joined\ninto one. It hums, as if a door\nsomewhere is waiting for it.",
    "bag_use": "The Pocket Key hums softly...\nThe tear is still too weak to open.",
+   "map_use": {
+    "opens": "pocket_door",
+    "from": [
+     "pc"
+    ],
+    "refused": "The Pocket Key quivers...\nIt wants to be near a PC."
+   },
    "icon": {
     "shape": "pocket_key",
     "colors": [

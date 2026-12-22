@@ -793,6 +793,19 @@ pub unsafe extern "C" fn duo_data_item(id: u16, out: *mut DuoItemFacts) -> c_int
     1
 }
 
+/// The last species number (H line: src/species.json `count`), 0 = not known. The battle panel's
+/// record check and the Test battles list go by it.
+#[unsafe(no_mangle)]
+pub extern "C" fn duo_data_species_count() -> u32 {
+    tables().map_or(0, |t| u32::from(t.species_count))
+}
+
+/// The last move with data in the game (H line: a/0/2/1's last entry), 0 = not known.
+#[unsafe(no_mangle)]
+pub extern "C" fn duo_data_last_move() -> u32 {
+    tables().map_or(0, |t| u32::from(t.last_move))
+}
+
 /// How a move of type `attacker` hits the single type `defender`: 0 no effect, 2 half, 4 normal,
 /// 8 double (4 when unknown; C lines).
 #[unsafe(no_mangle)]

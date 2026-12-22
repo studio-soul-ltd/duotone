@@ -42,6 +42,9 @@ mod read;
 pub mod render;
 mod tex0;
 
+// Rust note: `pub use` makes an item of a private module part of this crate's public face.
+pub use tex0::decode_texels;
+
 use std::fmt;
 
 /// Everything that can go wrong reading a model or its textures.

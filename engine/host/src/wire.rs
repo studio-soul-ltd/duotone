@@ -10,7 +10,8 @@
 //!                 {"type":"preview", …}        (VS: the team preview screen's contents)
 //!                 {"type":"result","won":true} (just before the guest's end: who won)
 //!                 {"type":"panel","seq":7,"panel":{…}}  (the battle panel's numbers: Engine 7)
-//!                 {"type":"affixes","view":[…],"writes":[…]} (tier words, affixes shown, wild rolls: Engine 9)
+//!                 {"type":"affixes","view":[…],"writes":[…],"synced":[…]} (tier words, affixes shown,
+//!                                              wild rolls: Engine 9; "Synced" marks: level sync)
 //!  guest → host   {"type":"answer","seq":7,"data":"61150000","mega":0, …}
 //!                 {"type":"picks","picks":[1,3,0,4]}   (VS: the guest's Pick four)
 //!                 {"type":"resume","next":12,"answered":11}  (after a rejoin: "send me 12 onwards")
@@ -124,12 +125,16 @@ pub enum Body {
     /// Host → guest (Engine 9; only to a guest whose `engine` message said `affixes`: coop
     /// protocol 17): the affix view from the guest's side (its battle's Pokémon IDs; ours with
     /// every affix, a foe's once shown) and every wild roll so far. Sent whenever it changes; the
-    /// guest keeps the latest view and writes each PID's roll once.
+    /// guest keeps the latest view and writes each PID's roll once. `synced` (level sync,
+    /// docs/PARTY_TIER.md "Built: branch 4"): the guest's battle IDs whose HP box shows the
+    /// "Synced" mark (left out when none, so an older guest reads the piece as before).
     Affixes {
         #[serde(default)]
         view: Vec<AffixShown>,
         #[serde(default)]
         writes: Vec<AffixWrite>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        synced: Vec<u32>,
     },
 }
 
@@ -243,6 +248,7 @@ mod tests {
                     pid: 0x1234_5678,
                     affixes: duo_engine::affixes::Affixes { rarity: 3, ids: vec![1, 24], veteran_type: None },
                 }],
+                synced: vec![0, 1],
             },
         ];
         for b in bodies {

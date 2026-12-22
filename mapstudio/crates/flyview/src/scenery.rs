@@ -52,6 +52,9 @@
 //! - `shore` (tiles, optional, default 0): no tree of the woods within this far of the water
 //!   named in `water`, so the ponds lie in open grass.
 //!
+//! - `roof` (optional, [`crate::roof`]): a cave's ceiling over the zones' blocks, with
+//!   stalactites hanging from it and stalagmites on the rock beside the ways.
+//!
 //! The copies of one map file become **one** model (positions in the world, origin 0), so its
 //! pictures are uploaded once whatever the count; each model keeps only the materials and
 //! pictures its meshes use ([`prune`]).
@@ -105,6 +108,9 @@ pub struct Scenery {
     /// No tree of the woods within this many tiles of the `water` (0 = trees up to it).
     #[serde(default)]
     pub shore: f32,
+    /// A cave's roof over the zones' blocks ([`crate::roof`]).
+    #[serde(default)]
+    pub roof: Option<crate::roof::Roof>,
 }
 
 /// Copies of a far-away backdrop in a ring round the town.
@@ -165,7 +171,7 @@ pub struct Forest {
 impl Scenery {
     /// What's wrong with it without the ROM, as sentences (empty = fine).
     pub fn problems(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = self.roof.as_ref().map_or_default(crate::roof::Roof::problems);
         if let Some(b) = &self.backdrop {
             if b.count == 0 || b.count > MAX_PIECES {
                 out.push(format!("scenery: the backdrop's count must be 1 .. {MAX_PIECES}"));
@@ -295,6 +301,9 @@ impl Scenery {
             };
             out.extend(self.woods_models(w, hide, &mut read, terraces.as_ref(), &open)?);
         }
+        if let Some(r) = &self.roof {
+            out.push(r.model(town, |name| zone_material(town, name, "the roof's"))?);
+        }
         Ok(out
             .into_iter()
             .map(|mut m| {
@@ -313,7 +322,7 @@ impl Scenery {
             .ok_or("scenery: the hills need a forest block with flat ground")?;
         let mat = s.piece.materials.get(g.material).cloned().unwrap_or_default();
         let pic = mat.texture.and_then(|k| s.piece.textures.get(k).cloned());
-        let named = |name: &str| zone_material(town, name);
+        let named = |name: &str| zone_material(town, name, "the hills'");
         Ok(Pictures {
             grass: (mat, pic),
             ground: (g.y, g.colour),
@@ -434,8 +443,8 @@ impl ForestGround {
 }
 
 /// A zone material by name, with its picture, from the zones' blocks (blocks in order); an
-/// error names it when no block draws it.
-fn zone_material(blocks: &[Block], name: &str) -> Result<Picture, String> {
+/// error names it (as `whose` material: "the hills'") when no block draws it.
+fn zone_material(blocks: &[Block], name: &str, whose: &str) -> Result<Picture, String> {
     blocks
         .iter()
         .filter_map(|b| b.model.as_ref())
@@ -443,7 +452,7 @@ fn zone_material(blocks: &[Block], name: &str) -> Result<Picture, String> {
             let mat = m.materials.iter().find(|x| x.name == name)?;
             Some((mat.clone(), mat.texture.and_then(|t| m.textures.get(t).cloned())))
         })
-        .ok_or(format!("scenery: the hills' {name}: no zone draws that material"))
+        .ok_or(format!("scenery: {whose} {name}: no zone draws that material"))
 }
 
 /// The materials and pictures no mesh of `m` uses left out, the meshes' and materials' numbers
@@ -863,7 +872,7 @@ mod tests {
         )
         .is_err());
         assert!(parse(r#"{}"#).problems().is_empty());
-        let e = zone_material(&[town_block()], "yamagake01").unwrap_err();
+        let e = zone_material(&[town_block()], "yamagake01", "the hills'").unwrap_err();
         assert!(e.contains("yamagake01"), "{e}");
     }
 

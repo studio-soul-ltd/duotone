@@ -52,9 +52,18 @@
 //!   pictures for every facing, on tiles people can walk ([`crate::opening::Opening::new`]).
 //! - `scenery`: far mountains in a ring and forest blocks past the zones' edges, drawn only
 //!   in the flight, read from the ROM when the opening is opened ([`crate::scenery`]).
-//! - `leaves`: leaves blowing through the air round the camera with the `wind`
-//!   ([`crate::leaves::Leaves`]: `count`, `span`, `heights`, `speed`, `seed`); none when left
-//!   out.
+//! - `effects`: what is drawn or done over the map ([`crate::effects::Effects`], one object; every
+//!   field optional): `leaves` blowing round the camera with the `wind` ([`crate::leaves`]),
+//!   `gusts` (the wind made visible: [`crate::gusts`]), `dust` hanging in the air
+//!   ([`crate::dust`]; water dripping from a cave's stalactites is the roof's,
+//!   `scenery.roof.drips`: [`crate::drips`]), `unown` streaming round the zones' swarm rings
+//!   ([`crate::swarm`]: `size`, `keys` of `t`, `speed`, `spread`), `battlers` (Pokémon as their
+//!   battle pictures, a dark shape turning to its colours: [`crate::battle_cards`]), `mist` (the
+//!   fog's range over time) and `shakes` ([`crate::camera_fx`]), `float` (the camera flown like
+//!   something floating: [`crate::camera_fx::Float`]: `bank` degrees of lean per degree a second
+//!   of turning, up to `max_bank`; `bob` tiles of drift; `rock` degrees of rocking), `repaint`
+//!   (rows of a material's picture painted over: [`crate::repaint`]), `sway` (materials bending
+//!   in the `wind`: [`crate::sway`]), `grass` (tall grass as blades: [`crate::grass`]).
 //! - `actors`: `role` = `boy` / `girl` (the app puts "you" and "your partner" there in co-op:
 //!   [`Timeline::cast`]), `pokemon` or `extra`. `moves` happen at their `t`, one at a time:
 //!   `walk` along tiles from where the actor is (`speed` tiles a second, at most
@@ -78,7 +87,8 @@
 //!   onto a town person's home tile or into a wanderer's reach (home ± range).
 //! - `cards`: [`crate::cards`] (the words are not in the file).
 //! - `music`: a `SEQ_BGM_*` name starts at `t` (fading in over `fade_in`); everything fades out
-//!   over `fade_out` before the end.
+//!   over `fade_out` before the end. `music_out`: the music fades out sooner, at `t` over `for`
+//!   seconds (a hush before a cry). `cries`: a Pokémon's cry at `t` (`species`, the ROM's own).
 //! - `choice` (prologue only): from `t` the player picks the boy or the girl actor; the scene
 //!   holds until then. Every actor's own moves must be done by the choice's `t`. The pick's
 //!   `after` moves (`t` from the pick, from where the flight left each actor) play for `for`
@@ -368,6 +378,28 @@ pub struct Camera {
     pub keys: Vec<Key>,
 }
 
+/// The music fading out at `t` over `for` seconds, before the end (a hush before a cry).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MusicOut {
+    /// When (seconds).
+    pub t: f32,
+    /// How long it takes (seconds).
+    #[serde(rename = "for")]
+    pub length: f32,
+}
+
+/// A Pokémon's cry at `t`: the ROM's own (the app plays its wave archive's first wave, as the
+/// game's `PVPlay` does).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Cry {
+    /// When (seconds).
+    pub t: f32,
+    /// The species (National Dex number, one with a cry: 1-[`crate::checks::LAST_CRY`]).
+    pub species: u16,
+}
+
 /// A piece of music starting.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -446,9 +478,10 @@ pub struct Timeline {
     /// Fog start / full in tiles.
     #[serde(default)]
     pub fog: Option<[f32; 2]>,
-    /// Leaves blowing through the air with the wind ([`crate::leaves`]).
+    /// What is drawn or done over the map: leaves, gusts, dust, Unown, battle pictures, mist,
+    /// shakes, the floating camera, repainted / swaying materials, grass ([`crate::effects`]).
     #[serde(default)]
-    pub leaves: Option<crate::leaves::Leaves>,
+    pub effects: crate::effects::Effects,
     /// Doors that open and shut (the Pokémon Center's as someone comes out): [`DoorMove`].
     #[serde(default)]
     pub doors: Vec<DoorMove>,
@@ -482,6 +515,12 @@ pub struct Timeline {
     /// The music.
     #[serde(default)]
     pub music: Vec<Music>,
+    /// The music fading out before the end ([`MusicOut`]).
+    #[serde(default)]
+    pub music_out: Vec<MusicOut>,
+    /// Cries ([`Cry`]).
+    #[serde(default)]
+    pub cries: Vec<Cry>,
     /// Fade-out before the end (seconds).
     #[serde(default)]
     pub fade_out: f32,
@@ -574,7 +613,7 @@ pub struct Sample {
     pub cards: Vec<(CardKind, f32)>,
 }
 
-/// A music cue for the player.
+/// A sound cue for the player (the music and the cries).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cue {
     /// Start this sequence, fading in over `fade_in` seconds.
@@ -593,6 +632,22 @@ pub enum Cue {
         /// How long.
         secs: f32,
     },
+    /// A Pokémon's cry.
+    Cry {
+        /// When.
+        t: f32,
+        /// The species.
+        species: u16,
+    },
+}
+
+impl Cue {
+    /// When it plays (seconds).
+    pub fn t(&self) -> f32 {
+        match self {
+            Cue::Play { t, .. } | Cue::FadeOut { t, .. } | Cue::Cry { t, .. } => *t,
+        }
+    }
 }
 
 impl Timeline {
@@ -657,7 +712,7 @@ impl Timeline {
             sun: self.sun.unwrap_or(defaults.sun),
             wind: self.wind,
             fog: self.fog,
-            leaves: self.leaves.clone(),
+            effects: self.effects.clone(),
             season: self.season.unwrap_or_default(),
             fov: self.fov.unwrap_or(defaults.fov),
             people_move: self.people_move,
@@ -754,16 +809,15 @@ impl Timeline {
         self.cards.iter().map(|c| (c.kind, c.opacity(t))).filter(|&(_, o)| o > 0.0).collect()
     }
 
-    /// The music cues with times in `from < t <= to` (a cue at 0 counts for `from` < 0), the
-    /// fade-out included once the end is known.
+    /// The sound cues with times in `from < t <= to` (a cue at 0 counts for `from` < 0), in time
+    /// order, the fade-out included once the end is known.
     pub fn music_between(&self, from: f32, to: f32, pick: Option<Pick>) -> Vec<Cue> {
         let inside = |t: f32| from < t && t <= to;
-        let mut out: Vec<Cue> = self
-            .music
-            .iter()
-            .filter(|m| inside(m.t))
-            .map(|m| Cue::Play { t: m.t, seq: m.seq.clone(), fade_in: m.fade_in })
-            .collect();
+        let plays = self.music.iter().map(|m| Cue::Play { t: m.t, seq: m.seq.clone(), fade_in: m.fade_in });
+        let outs = self.music_out.iter().map(|m| Cue::FadeOut { t: m.t, secs: m.length });
+        let cries = self.cries.iter().map(|c| Cue::Cry { t: c.t, species: c.species });
+        let mut out: Vec<Cue> = plays.chain(outs).chain(cries).filter(|c| inside(c.t())).collect();
+        out.sort_by(|a, b| a.t().total_cmp(&b.t()));
         if let Some(end) = self.end(pick) {
             let t = (end - self.fade_out).max(0.0);
             if inside(t) {

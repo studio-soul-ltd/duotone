@@ -7,10 +7,11 @@
   "the message's number: an existing line is replaced, a new one must come right after the file's last",
   "(the build checks). Text is the event editor's form (tools/events/msgtext.py): {code 0102 n} = the",
   "Pokemon in argument n, 0103 a type, 0106 an ability, 0107 a move, 0109 an item, 0200 a number.",
-  "A set entry with \"variants\": n has n lines instead of three (Frisk: who frisked whom). Mega: 1228 must keep \"reacting to\" and 1231 \"Mega Evolved\" (the emulator's Mega effect looks for them).",
+  "A set's lines: three (ours, \"The wild ...\", \"The foe's ...\"), or seven when it names two Pokemon ({code 0102 n}, {pokemon n}): the game then picks from both Pokemon's sides (ours with ours / wild / foe's, wild with not wild / wild, foe's with not foe's / foe's: Frisk, Infestation, Mega); src/events/engine_texts.py works out which from the text and checks it. \"retired\": true = the lines stay at their numbers, the translator can't send them. Mega: mega_reacting must keep \"reacting to\" and mega_evolved_into \"Mega Evolved\" (the emulator's Mega effect looks for them).",
   "Applied by src/events/engine_texts.py; the translator (engine/host/src/translate/engine8.rs) reads the",
   "numbers by key from this file, so a key's line never changes once it's used.",
-  "Engine 9: affix_<key> = an affix showing itself for the first time (src/affixes.json; argument 0 the Pokemon, 1 the Veteran's type); appended in id order, one per affix."
+  "Engine 9: affix_<key> = an affix showing itself for the first time (src/affixes.json; argument 0 the Pokemon, 1 the Veteran's type); appended in id order, one per affix.",
+  "run_<key> = a dungeon run's effect acting (src/dungeon_effects.json; docs/DUNGEON_REVAMP.md): only the ones the player should be told about, argument 0 the Pokemon."
  ],
  "set": {
   "electric_terrain_protected": {
@@ -208,10 +209,12 @@
   "mega_evolved": {
    "line": 1231,
    "text": [
-    "{code 0102 0} Mega Evolved\ninto Mega {pokemon 1}!",
-    "The wild {code 0102 0} Mega Evolved\ninto Mega {pokemon 1}!",
-    "The foe's {code 0102 0} Mega Evolved\ninto Mega {pokemon 1}!"
-   ]
+    "{code 0102 0} Mega Evolved!",
+    "The wild {code 0102 0}\nMega Evolved!",
+    "The foe's {code 0102 0}\nMega Evolved!"
+   ],
+   "_why": "Retired 2026-12-17 (card 2xsy9p6q): it named the Pokemon twice in three lines, so the game took it for a two-Pokemon set and a foe's Mega showed set 1236 / 1237; mega_evolved_into replaces it (\"retired\": the translator can't send it)",
+   "retired": true
   },
   "item_set_off_ability": {
    "line": 1234,
@@ -266,24 +269,12 @@
    "text": [
     "{code 0102 0} frisked {code 0102 1}\nand turned up one {code 0109 2}!",
     "{code 0102 0} frisked\nthe wild {code 0102 1}{scroll}\nand turned up one {code 0109 2}!",
-    "{code 0102 0} frisked\nthe foe's {code 0102 1}{scroll}\nand turned up one {code 0109 2}!"
-   ]
-  },
-  "frisk_by_wild": {
-   "line": 1255,
-   "text": [
+    "{code 0102 0} frisked\nthe foe's {code 0102 1}{scroll}\nand turned up one {code 0109 2}!",
     "The wild {code 0102 0}\nfrisked {code 0102 1}{scroll}\nand turned up one {code 0109 2}!",
-    "The wild {code 0102 0}\nfrisked the wild {code 0102 1}{scroll}\nand turned up one {code 0109 2}!"
-   ],
-   "variants": 2
-  },
-  "frisk_by_foe": {
-   "line": 1257,
-   "text": [
+    "The wild {code 0102 0}\nfrisked the wild {code 0102 1}{scroll}\nand turned up one {code 0109 2}!",
     "The foe's {code 0102 0}\nfrisked {code 0102 1}{scroll}\nand turned up one {code 0109 2}!",
     "The foe's {code 0102 0}\nfrisked the foe's {code 0102 1}{scroll}\nand turned up one {code 0109 2}!"
-   ],
-   "variants": 2
+   ]
   },
   "mat_block": {
    "line": 1259,
@@ -368,10 +359,12 @@
   "infestation": {
    "line": 1289,
    "text": [
-    "{code 0102 0} has been\ninfested by {code 0102 1}!",
-    "The wild {code 0102 0} has been\ninfested by {code 0102 1}!",
-    "The foe's {code 0102 0} has been\ninfested by {code 0102 1}!"
-   ]
+    "{code 0102 0} has been infested!",
+    "The wild {code 0102 0}\nhas been infested!",
+    "The foe's {code 0102 0}\nhas been infested!"
+   ],
+   "_why": "Retired 2026-12-17 (card 2xsy9p6q): two Pokemon in three lines (see mega_evolved); infestation_by replaces it (\"retired\": the translator can't send it)",
+   "retired": true
   },
   "absorbing_power": {
    "line": 1292,
@@ -726,6 +719,68 @@
     "The foe's {code 0102 0} is\nshielded by the Psychic Terrain!"
    ],
    "_why": "Psychic Terrain stopping a priority move aimed at a grounded Pokemon (battler: activate|mon:X|move:Psychic Terrain); engine/host/src/translate/engine8.rs"
+  },
+  "mega_evolved_into": {
+   "line": 1424,
+   "text": [
+    "{code 0102 0} Mega Evolved\ninto Mega {pokemon 1}!",
+    "{code 0102 0} Mega Evolved\ninto Mega {pokemon 1}!",
+    "{code 0102 0} Mega Evolved\ninto Mega {pokemon 1}!",
+    "The wild {code 0102 0}\nMega Evolved into Mega {pokemon 1}!",
+    "The wild {code 0102 0}\nMega Evolved into Mega {pokemon 1}!",
+    "The foe's {code 0102 0}\nMega Evolved into Mega {pokemon 1}!",
+    "The foe's {code 0102 0}\nMega Evolved into Mega {pokemon 1}!"
+   ],
+   "_why": "A Mega Evolution (the Pokemon, the Pokemon again: the second name is the species); a Pokemon can only Mega Evolve itself, so the lines for a second Pokemon of another side are never picked; engine/host/src/translate.rs"
+  },
+  "infestation_by": {
+   "line": 1431,
+   "text": [
+    "{code 0102 0} has been\ninfested by {code 0102 1}!",
+    "{code 0102 0} has been infested\nby the wild {code 0102 1}!",
+    "{code 0102 0} has been infested\nby the foe's {code 0102 1}!",
+    "The wild {code 0102 0} has been\ninfested by {code 0102 1}!",
+    "The wild {code 0102 0} has been{scroll}\ninfested by the wild {code 0102 1}!",
+    "The foe's {code 0102 0} has been\ninfested by {code 0102 1}!",
+    "The foe's {code 0102 0} has been{scroll}\ninfested by the foe's {code 0102 1}!"
+   ],
+   "_why": "Infestation (the Pokemon infested, the user); engine/host/src/translate/engine8.rs"
+  },
+  "run_worn_out": {
+   "line": 1438,
+   "text": [
+    "{code 0102 0} is worn out\nfrom the dungeon!",
+    "The wild {code 0102 0} is worn\nout from the dungeon!",
+    "The foe's {code 0102 0} is worn\nout from the dungeon!"
+   ],
+   "_why": "a run's Worn Out (docs/DUNGEON_REVAMP.md X1): a Pokemon out at the battle's start loses HP down to 3/4 (battler: damage|...|from:condition:Run worn_out); engine/host/src/translate/runs.rs"
+  },
+  "run_cursed_ground": {
+   "line": 1441,
+   "text": [
+    "{code 0102 0} is hurt\nby the cursed ground!",
+    "The wild {code 0102 0} is hurt\nby the cursed ground!",
+    "The foe's {code 0102 0} is hurt\nby the cursed ground!"
+   ],
+   "_why": "a run's Cursed Ground (X7): 1/16 HP at the end of each turn (damage|...|from:condition:Run cursed_ground); translate/runs.rs"
+  },
+  "run_head_start": {
+   "line": 1444,
+   "text": [
+    "{code 0102 0} got\na head start!",
+    "The wild {code 0102 0} got\na head start!",
+    "The foe's {code 0102 0} got\na head start!"
+   ],
+   "_why": "a run's Head Start (B2): a Pokemon's first move goes first (activate|mon:X|condition:Run head_start); translate/runs.rs"
+  },
+  "run_rally": {
+   "line": 1447,
+   "text": [
+    "{code 0102 0} rallies for\nits fallen partner!",
+    "The wild {code 0102 0} rallies\nfor its fallen partner!",
+    "The foe's {code 0102 0} rallies\nfor its fallen partner!"
+   ],
+   "_why": "a run's Rally (B8): its partner fainted, its Attack and Sp. Atk rise (activate|mon:X|condition:Run rally, then the boosts); translate/runs.rs"
   }
  },
  "std": {

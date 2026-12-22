@@ -20,6 +20,7 @@ fn main() -> anyhow::Result<()> {
         serde_json::from_value(json!({ "members": members })).unwrap()
     };
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Doubles,
         seed: Some(5),
         mega: true,

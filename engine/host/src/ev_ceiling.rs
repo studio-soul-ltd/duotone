@@ -62,9 +62,10 @@ pub fn for_trainer(badges: u8, level_cap_off: bool) -> u16 {
 }
 
 /// The player's limits for the island's rules (`duo_pocket::Limits`): the same level cap and
-/// EV ceiling the battles use ([`for_player`]: none with the level cap off).
+/// EV ceiling the battles use ([`for_player`]: none with the level cap off). Known: the caller
+/// has the player's numbers (engine/capi's `pocket_limits::limits` says when it hasn't).
 pub fn pocket_limits(level_cap: u8, badges: u8, level_cap_off: bool) -> duo_pocket::Limits {
-    duo_pocket::Limits { level_cap, ev_ceiling: for_player(level_cap_off, Some(badges)), badges }
+    duo_pocket::Limits { level_cap, ev_ceiling: for_player(level_cap_off, Some(badges)), badges, known: true }
 }
 
 /// A trainer's Pokémon's EVs at `ceiling` ([`for_trainer`]: one step behind the player).

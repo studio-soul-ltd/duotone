@@ -33,6 +33,7 @@ fn play(engine: &Engine, seed: Option<u64>) -> Record {
         ("Cinccino", None, &["Tail Slap", "Bullet Seed", "Rock Blast", "U-turn"]),
     ]);
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Doubles,
         seed,
         mega: true,
@@ -93,6 +94,7 @@ fn a_changed_choice_is_found() {
 fn a_copy_has_no_record() {
     let engine = Engine::load_default().unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(1),
         mega: false,

@@ -52,6 +52,7 @@ fn a_party_goes_in_and_comes_back_out() {
     assert_eq!(member.ball.as_deref(), Some("Poké Ball"));
 
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(3),
         mega: false,
@@ -90,6 +91,7 @@ fn starting_hp_pp_and_status_carry_into_the_battle() {
     hurt.moves[1].pp = 2;
     hurt.status = Status::Paralysis;
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(5),
         mega: false,
@@ -122,6 +124,7 @@ fn a_mega_evolution_is_undone_afterwards() {
         ..Default::default()
     };
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(1),
         mega: true,
@@ -156,6 +159,7 @@ fn asleep_battle<'e>(engine: &'e Engine, names: &Names, turns: u8) -> duo_engine
     let mut sleeper = tepig();
     sleeper.status = Status::Sleep(turns);
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(11),
         mega: false,

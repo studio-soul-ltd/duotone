@@ -128,6 +128,8 @@ pub struct Game {
     pub end: Option<Request>,
     pub detached: bool,
     pub level_cap: u32,
+    /// The relay's mailbox version (7: level sync's `MonsCmd`; 4 = `MonsCmd` for VS only).
+    pub version: u32,
     /// Frames this game's player takes to choose a move (0 = at once): the relay is busy meanwhile.
     pub think: usize,
     /// Frames left before this game's player has chosen.
@@ -145,6 +147,11 @@ pub struct Game {
     pub exp_shown: Vec<(u32, u32)>,
     pub arranged: Vec<Vec<u8>>,
     pub levelled: bool,
+    /// Our player's Poké Balls: per turn, `Some((ball, battle position))` = a ball at that foe
+    /// instead of the plan's move (balls in wild doubles).
+    pub balls: Vec<Option<(u16, u32)>>,
+    /// Items the relay took out of this game's bag (request 3): (item, how many).
+    pub taken: Vec<(u16, u32)>,
 }
 
 impl Game {
@@ -176,6 +183,7 @@ impl Game {
             end: None,
             detached: false,
             level_cap: 100,
+            version: 7,
             think: 0,
             busy: 0,
             frames: 0,
@@ -185,6 +193,8 @@ impl Game {
             exp_shown: vec![],
             arranged: vec![],
             levelled: false,
+            balls: vec![],
+            taken: vec![],
         }
     }
 
@@ -210,7 +220,7 @@ impl Game {
             client_mask: self.mask,
             data_max: 3000,
             level_cap: self.level_cap,
-            version: 4,
+            version: self.version,
             ..Default::default()
         };
         for c in 0..self.mons.len() {
@@ -262,7 +272,11 @@ impl Game {
                 self.play(cmd, &data, mask);
                 self.wait_seq += 1;
             }
-            Request::TakeItem { .. } | Request::GiveItem { .. } => self.wait_seq += 1,
+            Request::TakeItem { item, count } => {
+                self.taken.push((item, count));
+                self.wait_seq += 1;
+            }
+            Request::GiveItem { .. } => self.wait_seq += 1,
             end @ Request::End { .. } => self.end = Some(end),
             Request::Detach { .. } => self.detached = true,
         }
@@ -305,12 +319,15 @@ impl Game {
                 self.menus.push(self.frames);
                 self.busy = self.think;
                 let slot = self.plan.get(self.turn).copied().unwrap_or(0);
+                let ball = self.balls.get(self.turn).copied().flatten();
                 self.turn += 1;
                 let mut answer = Vec::new();
                 for p in 0..self.positions[0].len() {
                     let m = &self.mons[0][self.order[0][p]];
                     let act = if m.hp == 0 {
                         0
+                    } else if let Some((item, pos)) = ball {
+                        2 | pos << 4 | u32::from(item) << 7
                     } else {
                         1 | 1 << 4 | u32::from(m.moves[slot.min(m.moves.len() - 1)].0) << 7
                     };

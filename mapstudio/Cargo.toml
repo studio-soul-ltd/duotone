@@ -3,7 +3,7 @@
 # `cargo build` here; the app builds them through engine/capi.
 
 [workspace]
-members = ["crates/ndsfs", "crates/mapfmt", "crates/mapmodel", "crates/flyview"]
+members = ["crates/ndsfs", "crates/mapfmt", "crates/mapmodel", "crates/nsbmdw", "crates/dsmodel", "crates/flyview"]
 resolver = "2"
 
 [workspace.package]

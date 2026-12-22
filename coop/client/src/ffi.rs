@@ -404,6 +404,16 @@ pub unsafe extern "C" fn coop_is_reconnecting(client: *const Client) -> c_int {
     unsafe { client.as_ref() }.is_some_and(super::Client::is_reconnecting) as c_int
 }
 
+/// Counts up each time another player is (again) here (see [`Client::arrivals`]).
+///
+/// # Safety
+/// `client` as for `coop_send_state`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_arrivals(client: *const Client) -> u32 {
+    // SAFETY: as documented above.
+    unsafe { client.as_ref() }.map_or(0, super::Client::arrivals)
+}
+
 /// How many other players are away (their connection dropped; they may come back). If `out` isn't
 /// NULL, the first one's name is copied there (NUL-terminated, at most `cap` bytes).
 ///
@@ -573,6 +583,48 @@ pub unsafe extern "C" fn coop_peer_learning(
     c_int::from(learning.species)
 }
 
+/// Protocol 21: the tutorial our player is in, every frame: 0 none, 1 Pick four's question and
+/// tutorial ([`coop_protocol::Lesson`]; other numbers = none). A change goes to the others at once
+/// (on a `busy`). Returns 1 if sent or nothing changed, 0 with no client or a failed write.
+///
+/// # Safety
+/// `client` as for `coop_send_state`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_set_lesson(client: *const Client, lesson: c_int) -> c_int {
+    // SAFETY: as documented above.
+    let Some(client) = (unsafe { client.as_ref() }) else {
+        return 0;
+    };
+    let lesson = (lesson == LESSON_PICK_FOUR).then_some(coop_protocol::Lesson::PickFour);
+    client.set_lesson(lesson).is_ok() as c_int
+}
+
+/// [`coop_set_lesson`] / [`coop_peer_lesson`]'s numbers for [`coop_protocol::Lesson`].
+const LESSON_NONE: c_int = 0;
+const LESSON_PICK_FOUR: c_int = 1;
+/// A newer game's tutorial this build doesn't know ([`coop_protocol::Lesson::Other`]).
+const LESSON_OTHER: c_int = 255;
+
+/// Protocol 21: the tutorial the other player at `index` (as [`coop_peer`]) is in: 0 none (or no
+/// such player, or a v19 / v20 game), 1 Pick four's question and tutorial, 255 one this build
+/// doesn't know.
+///
+/// # Safety
+/// `client` as for `coop_send_state`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_peer_lesson(client: *const Client, index: c_int) -> c_int {
+    // SAFETY: as documented above.
+    let Some(client) = (unsafe { client.as_ref() }) else {
+        return LESSON_NONE;
+    };
+    let peers = client.peers();
+    match usize::try_from(index).ok().and_then(|i| peers.get(i)).and_then(|p| p.lesson) {
+        None => LESSON_NONE,
+        Some(coop_protocol::Lesson::PickFour) => LESSON_PICK_FOUR,
+        Some(coop_protocol::Lesson::Other) => LESSON_OTHER,
+    }
+}
+
 /// One player per dungeon (protocol 18; `Client::dungeon_frame`, docs/COOP.md "Dungeons: one
 /// player at a time"), once a frame: `held` = the dungeon (zone) our game holds, 0 none; `inside`
 /// 1 = we're in it; `ask_zone` / `ask_id` = what the game asks to go into now (0 = nothing).
@@ -734,18 +786,26 @@ pub unsafe extern "C" fn coop_take_engine_start(
     copied as c_int
 }
 
-/// Protocol 15: tells the others whether battles on the battle engine are on in our game.
-/// Returns 1 if sent.
+/// Protocol 15: tells the others whether battles on the battle engine are on in our game; 22:
+/// with our level cap now (`level_cap` 1-100, 0 = not known; `level_cap_off` 1 = the new-game
+/// setting is on). Send again when any changes. Returns 1 if sent.
 ///
 /// # Safety
 /// `client` as for `coop_send_state`.
 #[no_mangle]
-pub unsafe extern "C" fn coop_send_engine_on(client: *const Client, on: c_int) -> c_int {
+pub unsafe extern "C" fn coop_send_engine_on(
+    client: *const Client,
+    on: c_int,
+    level_cap: c_int,
+    level_cap_off: c_int,
+) -> c_int {
     // SAFETY: as documented above.
     let Some(client) = (unsafe { client.as_ref() }) else {
         return 0;
     };
-    client.send_engine_on(on != 0).is_ok() as c_int
+    // (a cap outside 1-100 isn't one: "not known")
+    let cap = u8::try_from(level_cap).ok().filter(|c| (1..=100).contains(c)).unwrap_or(0);
+    client.send_engine_on(on != 0, cap, level_cap_off != 0).is_ok() as c_int
 }
 
 /// Protocol 15: 1 when another player (by index, as `coop_peer`) has battles on the engine on.
@@ -825,6 +885,27 @@ pub unsafe extern "C" fn coop_peer_engine_affixes(client: *const Client, index: 
     };
     let peers = client.peers();
     usize::try_from(index).ok().and_then(|i| peers.get(i)).is_some_and(|p| p.engine_affixes) as c_int
+}
+
+/// Protocol 22: the level cap the other player at `index` (as [`coop_peer`]) last said (1-100,
+/// 100 = none), or 0 when not said (a protocol 19-21 game, an older ROM, not known yet, no such
+/// player). `off` (may be NULL) gets 1 when their new-game setting "level cap off" is on.
+///
+/// # Safety
+/// `client` as for `coop_send_state`; `off` must be NULL or point to a writable `int`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_peer_level_cap(client: *const Client, index: c_int, off: *mut c_int) -> c_int {
+    // SAFETY: as documented above.
+    let Some(client) = (unsafe { client.as_ref() }) else {
+        return 0;
+    };
+    let peers = client.peers();
+    let peer = usize::try_from(index).ok().and_then(|i| peers.get(i));
+    // SAFETY: `off` is NULL or writable (the caller's promise).
+    if let Some(off) = unsafe { off.as_mut() } {
+        *off = peer.is_some_and(|p| p.level_cap_off) as c_int;
+    }
+    peer.map_or(0, |p| c_int::from(p.level_cap))
 }
 
 /// Protocol 15: sends one piece of battle `battle` on the engine: `body` is the text the

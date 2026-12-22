@@ -271,6 +271,7 @@ struct DuoVertex {
     vec4 color;     // vertex colour, alpha = the material's alpha
 };
 uniform mat4 duo_model;        // the object's placement (model -> world)
+uniform mat3 duo_normal;       // turns its normals as duo_model turns it (its inverse transpose, up to a size)
 "#;
 
     /// The vertex shader's `main`.
@@ -283,10 +284,31 @@ out vec3 v_world;
 out vec3 v_normal;
 out vec2 v_uv;
 out vec4 v_color;
+uniform vec2 duo_sway;  // per material (model.rs Bend): reach (world units, 0 = still), share (< 0 = by the picture's height)
+uniform vec2 duo_wind;  // where the wind blows (world x, z; length 1)
+
+// A bending material's lean at world spot p (x, z), share 1: downwind in gusts, a little across.
+// Slow over the world (one tree's parts move together, the next tree a little differently).
+vec2 duo_lean(vec2 p) {
+    vec2 q = p * 0.0015;
+    float t = duo_time;
+    float gust = 0.55 + 0.45 * sin(t * 0.7 + q.x * 3.0 + q.y * 2.0);
+    float along = gust * (0.55 + 0.45 * sin(t * 1.9 + q.x * 7.0 + q.y * 5.0));
+    float across = 0.25 * sin(t * 2.6 + q.y * 9.0 - q.x * 4.0);
+    return duo_wind * along + vec2(-duo_wind.y, duo_wind.x) * across;
+}
+
 void main() {
     DuoVertex v;
     v.position = (duo_model * vec4(a_position, 1.0)).xyz;
-    v.normal = mat3(duo_model) * a_normal;
+    if (duo_sway.x > 0.0) {
+        float share = duo_sway.y >= 0.0 ? duo_sway.y : clamp(1.0 - a_uv.y, 0.0, 1.0);
+        v.position.xz += duo_lean(v.position.xz) * duo_sway.x * share;
+    }
+    // one long again (a grown piece's normal matrix changes its length); a model without
+    // normals (shorter than a half) keeps none
+    vec3 n = duo_normal * a_normal;
+    v.normal = dot(a_normal, a_normal) > 0.25 && dot(n, n) > 1e-12 ? normalize(n) : vec3(0.0);
     v.uv = a_uv;
     v.color = a_color;
 #ifdef DUO_HOOK_VERTEX
@@ -309,25 +331,36 @@ struct DuoFragment {
     vec3  to_eye;       // unit direction from here to the camera
     float distance;     // to the camera, world units
     vec2  uv;           // texture coordinate
+    vec4  uv_rect;      // the polygon's own part of its texture, as uv (lowest, highest): the whole texture here
+    vec2  local;        // 0..1 across uv_rect (here: uv, clamped to 0..1 as melonDS does; 0 when untextured)
+    vec2  texel_size;   // one texel, as uv (0 when untextured)
     vec4  color;        // vertex colour (alpha = material alpha)
     vec4  texel;        // the texture's colour here (white when untextured)
     bool  textured;
     int   poly_mode;    // DS polygon mode: 0 modulate, 1 decal, 2 toon/highlight
     bool  lit;          // the DS lights light this material
+    float seed;         // 0..1 per object where the host knows objects apart (melonDS: by texture slot and polygon ID); 0 here
 };
 uniform sampler2D duo_texture;
 uniform int duo_textured;
 uniform int duo_poly_mode;
 uniform int duo_lit;
 uniform int duo_pass;          // 0 opaque pass, 1 translucent pass, 2 x-ray (editor markers)
+// The texture's colour at another place `uv` (white when untextured): a hook looking round its pixel.
+vec4 duo_texel_at(vec2 uv) { return duo_textured != 0 ? texture(duo_texture, uv) : vec4(1.0); }
+in vec3 v_normal;              // the model's own normal ((0,0,0) when it has none)
 
 // The DS's own colour for a pixel (melonDS GPU3D_OpenGL FinalColor): modulate = vertex colour x
 // texel; decal = texel over the vertex colour by the texel's alpha. Toon mode uses the identity
-// toon table (the game's table isn't known here). Lit materials get a fixed light.
+// toon table (the game's table isn't known here). Lit materials get a fixed light, by the
+// model's own normal as it is: the DS never turns a normal toward the camera, and turning it
+// would darken every face seen from its back (a tree's canopy, whose normals point up, went
+// dark above the camera's eye height). The face's normal only when the model has none.
 vec4 duo_ds_colour(DuoFragment f) {
     vec4 v = f.color;
     if (f.lit) {
-        float k = max(dot(f.normal, normalize(vec3(0.35, 1.0, 0.55))), 0.0);
+        vec3 n = length(v_normal) > 0.5 ? normalize(v_normal) : f.normal;
+        float k = max(dot(n, normalize(vec3(0.35, 1.0, 0.55))), 0.0);
         v.rgb *= 0.55 + 0.45 * k;
     }
     if (!f.textured) return v;
@@ -339,7 +372,6 @@ vec4 duo_ds_colour(DuoFragment f) {
     /// The object fragment shader's `main`.
     pub const OBJECT_MAIN: &str = r#"
 in vec3 v_world;
-in vec3 v_normal;
 in vec2 v_uv;
 in vec4 v_color;
 layout(location = 0) out vec4 o_color;
@@ -355,11 +387,16 @@ void main() {
     if (dot(n, f.to_eye) < 0.0) n = -n;
     f.normal = n;
     f.uv = v_uv;
+    // (this host knows a material's texture, not a polygon's part of it: the whole texture)
+    f.uv_rect = vec4(0.0, 0.0, 1.0, 1.0);
     f.color = v_color;
     f.textured = duo_textured != 0;
+    f.local = f.textured ? clamp(v_uv, 0.0, 1.0) : vec2(0.0);
+    f.texel_size = f.textured ? 1.0 / vec2(textureSize(duo_texture, 0)) : vec2(0.0);
     f.texel = f.textured ? texture(duo_texture, v_uv) : vec4(1.0);
     f.poly_mode = duo_poly_mode;
     f.lit = duo_lit != 0;
+    f.seed = 0.0;
 #ifdef DUO_HOOK_OBJECT
     vec4 c = duo_object(f);
 #else
@@ -528,6 +565,35 @@ mod tests {
             assert!(f.has_object() || f.has_post() || f.has_vertex(), "{name} has a hook");
         }
         assert!(lib.include.contains("duo_luma"));
+    }
+
+    /// The field names of a GLSL `struct DuoFragment { … }` in `text` (comments dropped), in order.
+    fn fragment_fields(text: &str) -> Vec<String> {
+        let start =
+            text.find("struct DuoFragment {").expect("struct DuoFragment") + "struct DuoFragment {".len();
+        let body = &text[start..start + text[start..].find('}').expect("its end")];
+        // Rust note: `lines()` + `split("//").next()` drops each line's comment; `flat_map` turns
+        // each declaration ("vec3 world, normal") into its names.
+        let code: String =
+            body.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join(" ");
+        code.split(';')
+            .filter_map(|decl| decl.trim().split_once(char::is_whitespace))
+            .flat_map(|(_ty, names)| names.split(',').map(|n| n.trim().to_string()).collect::<Vec<_>>())
+            .collect()
+    }
+
+    #[test]
+    fn this_hosts_fragment_is_the_one_shaders_readme_describes() {
+        // (melonDS's host, IronObjects.cpp in the fork, declares the same struct; shaders/README.md
+        // "Object stage" is the interface both follow)
+        let dir = find_shader_dir(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("shaders/");
+        let readme = std::fs::read_to_string(dir.join("README.md")).expect("shaders/README.md");
+        let readme = readme.replace('`', "").replace('\n', " ");
+        let ours = fragment_fields(host::OBJECT);
+        assert_eq!(ours, fragment_fields(&readme));
+        for field in ["uv_rect", "local", "texel_size"] {
+            assert!(ours.iter().any(|f| f == field), "{field}");
+        }
     }
 
     /// Writes every example's assembled GLSL ES 3.00 stages to build/gl/glsl/ (for checking with

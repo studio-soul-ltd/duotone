@@ -1,0 +1,434 @@
+{
+ "meta": {
+  "format_version": "4.10",
+  "model_format": "free",
+  "box_uv": false
+ },
+ "name": "pillar",
+ "resolution": {
+  "width": 16,
+  "height": 16
+ },
+ "elements": [
+  {
+   "name": "base",
+   "type": "cube",
+   "uuid": "e1",
+   "from": [
+    -8,
+    0,
+    -8
+   ],
+   "to": [
+    8,
+    4,
+    8
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      16,
+      4
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      16,
+      4
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      16,
+      4
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      16,
+      4
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      16,
+      4
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      16,
+      4
+     ],
+     "texture": 0
+    }
+   }
+  },
+  {
+   "name": "shaft",
+   "type": "cube",
+   "uuid": "e2",
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    30,
+    5
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      3,
+      0,
+      13,
+      16
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      3,
+      0,
+      13,
+      16
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      3,
+      0,
+      13,
+      16
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      3,
+      0,
+      13,
+      16
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      3,
+      0,
+      13,
+      16
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      3,
+      0,
+      13,
+      16
+     ],
+     "texture": 0
+    }
+   }
+  },
+  {
+   "name": "cap",
+   "type": "cube",
+   "uuid": "e3",
+   "from": [
+    -6,
+    30,
+    -6
+   ],
+   "to": [
+    6,
+    34,
+    6
+   ],
+   "origin": [
+    0,
+    32,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": 0
+    }
+   },
+   "rotation": [
+    0,
+    45,
+    0
+   ]
+  },
+  {
+   "name": "point",
+   "type": "mesh",
+   "uuid": "e4",
+   "origin": [
+    0,
+    34,
+    0
+   ],
+   "vertices": {
+    "a": [
+     -4,
+     0,
+     -4
+    ],
+    "b": [
+     4,
+     0,
+     -4
+    ],
+    "c": [
+     4,
+     0,
+     4
+    ],
+    "d": [
+     -4,
+     0,
+     4
+    ],
+    "t": [
+     0,
+     6,
+     0
+    ]
+   },
+   "faces": {
+    "f1": {
+     "vertices": [
+      "a",
+      "d",
+      "t"
+     ],
+     "uv": {
+      "a": [
+       0,
+       16
+      ],
+      "d": [
+       16,
+       16
+      ],
+      "t": [
+       8,
+       0
+      ]
+     },
+     "texture": 0
+    },
+    "f2": {
+     "vertices": [
+      "d",
+      "c",
+      "t"
+     ],
+     "uv": {
+      "d": [
+       0,
+       16
+      ],
+      "c": [
+       16,
+       16
+      ],
+      "t": [
+       8,
+       0
+      ]
+     },
+     "texture": 0
+    },
+    "f3": {
+     "vertices": [
+      "c",
+      "b",
+      "t"
+     ],
+     "uv": {
+      "c": [
+       0,
+       16
+      ],
+      "b": [
+       16,
+       16
+      ],
+      "t": [
+       8,
+       0
+      ]
+     },
+     "texture": 0
+    },
+    "f4": {
+     "vertices": [
+      "b",
+      "a",
+      "t"
+     ],
+     "uv": {
+      "b": [
+       0,
+       16
+      ],
+      "a": [
+       16,
+       16
+      ],
+      "t": [
+       8,
+       0
+      ]
+     },
+     "texture": 0
+    },
+    "bottom": {
+     "vertices": [
+      "a",
+      "b",
+      "c",
+      "d"
+     ],
+     "uv": {
+      "a": [
+       0,
+       0
+      ],
+      "b": [
+       16,
+       0
+      ],
+      "c": [
+       16,
+       16
+      ],
+      "d": [
+       0,
+       16
+      ]
+     },
+     "texture": 0
+    }
+   }
+  }
+ ],
+ "outliner": [
+  "e1",
+  "e2",
+  {
+   "name": "top",
+   "uuid": "g1",
+   "origin": [
+    0,
+    30,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "children": [
+    "e3",
+    "e4"
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "name": "stone.png",
+   "uuid": "t1",
+   "width": 16,
+   "height": 16,
+   "uv_width": 16,
+   "uv_height": 16,
+   "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANUlEQVR42mOYNqnrPy7s5mTzv6GmDCcGyTMMvAEgghLMQKqNKxZNQ8GDwACqhsFoOhix6QAAFTlOnxo/ANUAAAAASUVORK5CYII="
+  }
+ ]
+}

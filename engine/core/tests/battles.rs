@@ -22,6 +22,7 @@ fn player(id: &str, kind: Kind, team: battler::TeamData) -> Player {
 fn charizard_mega_evolves_with_its_stone() {
     let engine = Engine::load_default().unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(1),
         mega: true,
@@ -46,6 +47,7 @@ fn charizard_mega_evolves_with_its_stone() {
 fn no_mega_when_the_rule_is_off() {
     let engine = Engine::load_default().unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(1),
         mega: false,
@@ -62,6 +64,7 @@ fn no_mega_when_the_rule_is_off() {
 fn a_wild_battle_runs_to_the_end() {
     let engine = Engine::load_default().unwrap();
     let setup = Setup {
+        run_effects: Default::default(),
         format: Format::Singles,
         seed: Some(7),
         mega: false,
@@ -112,6 +115,7 @@ fn random_doubles_with_mega_stones_finish() {
             .map(|seed| {
                 scope.spawn(move || {
                     let setup = Setup {
+                        run_effects: Default::default(),
                         format: Format::Doubles,
                         seed: Some(seed),
                         mega: true,

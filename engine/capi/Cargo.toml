@@ -32,11 +32,18 @@ ndsfs = { path = "../../mapstudio/crates/ndsfs" }
 # the Pocket Dimension's rules: the island's layout is made from its store and stations
 # (src/island.rs's layout_of)
 duo-pocket = { path = "../pocket" }
+duo-pocket-data = { path = "../pocket-data" }
+# the store's file on disk beside each save (duo_pocket_*, src/pocket.rs)
+duo-pocket-keep = { path = "../pocket-keep" }
 # the opening's JSON as typed structs (src/opening.rs: State, Info)
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # the player build (make release): the host's test switches left out (engine/host's `release`)
+[dev-dependencies]
+tempfile = "3"
+duo-pocket-keep = { path = "../pocket-keep", features = ["test-saves"] }
+
 [features]
 release = ["duo-engine-host/release"]
 

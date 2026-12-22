@@ -10,7 +10,7 @@ SOURCE CODE (GNU GPL version 3)
   The complete corresponding source code of this build is at
   https://github.com/studio-soul-ltd/duotone (tag v0.1.0: the Rust library linked into it and
   the build scripts) and at
-  https://github.com/studio-soul-ltd/melonDS/tree/f67fd1d618c7319f1ce9d9bb7d17f2ca615f6097
+  https://github.com/studio-soul-ltd/melonDS/tree/e1565ff052b389bcff4f9e8f1553ccf90099d0fb
   (melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). We keep it
   there for at least three years after this release and for as long as we offer this build; if
   it is ever missing, ask us (the contact on the download page) and we will send it.
@@ -148,6 +148,13 @@ copyright files) and LICENSES/rust/<crate>-<version>/.
   In this app: dynamic (Android: static)
   Licence text: LICENSES/enet/LICENSE
 
+-- OpenSSL (libssl, libcrypto; Qt Network's TLS) [openssl]
+  Licence: Apache-2.0    Version: 3.5.10 (emulator/android/build.sh)
+  Home: https://www.openssl.org/
+  In this app: its own library file(s) in this package
+  Files: libssl_3.so, libcrypto_3.so
+  Licence text: LICENSES/openssl/LICENSE.txt
+
 -- LLVM libc++ (the Android NDK's C++ library) [llvm-libcxx]
   Licence: Apache-2.0 WITH LLVM-exception    Version: Android NDK r27
   Home: https://libcxx.llvm.org/
@@ -203,18 +210,26 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: battler-data 0.4.0  [MIT]  LICENSES/rust/battler-data-0.4.0/
   crate: battler-prng 0.3.0  [MIT]  LICENSES/rust/battler-prng-0.3.0/
   crate: bitflags 1.3.2  [MIT/Apache-2.0]  LICENSES/rust/bitflags-1.3.2/
+  crate: block-buffer 0.12.2  [MIT OR Apache-2.0]  LICENSES/rust/block-buffer-0.12.2/
   crate: cfg-if 1.0.5  [MIT OR Apache-2.0]  LICENSES/rust/cfg-if-1.0.5/
   crate: cgmath 0.16.1  [Apache-2.0]  LICENSES/rust/cgmath-0.16.1/
   crate: chacha20 0.10.2  [MIT OR Apache-2.0]  LICENSES/rust/chacha20-0.10.2/
+  crate: const-oid 0.10.3  [Apache-2.0 OR MIT]  LICENSES/rust/const-oid-0.10.3/
   crate: coop-client 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: coop-protocol 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: coop-relay 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: cpufeatures 0.3.1  [MIT OR Apache-2.0]  LICENSES/rust/cpufeatures-0.3.1/
   crate: crc32fast 1.5.6  [MIT OR Apache-2.0]  LICENSES/rust/crc32fast-1.5.6/
+  crate: crypto-common 0.2.2  [MIT OR Apache-2.0]  LICENSES/rust/crypto-common-0.2.2/
+  crate: digest 0.11.3  [MIT OR Apache-2.0]  LICENSES/rust/digest-0.11.3/
+  crate: dsmodel 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-engine 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-engine-capi 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-engine-host 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-ondevice 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-pocket 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-pocket-data 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: duo-pocket-keep 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: duo-reader 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: either 1.19.0  [MIT OR Apache-2.0]  LICENSES/rust/either-1.19.0/
   crate: equivalent 1.0.3  [Apache-2.0 OR MIT]  LICENSES/rust/equivalent-1.0.3/
@@ -226,6 +241,7 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: glow 0.17.0  [MIT OR Apache-2.0 OR Zlib]  LICENSES/rust/glow-0.17.0/
   crate: hashbrown 0.14.5  [MIT OR Apache-2.0]  LICENSES/rust/hashbrown-0.14.5/
   crate: hashbrown 0.17.2  [MIT OR Apache-2.0]  LICENSES/rust/hashbrown-0.17.2/
+  crate: hybrid-array 0.4.16  [MIT OR Apache-2.0]  LICENSES/rust/hybrid-array-0.4.16/
   crate: itertools 0.14.0  [MIT OR Apache-2.0]  LICENSES/rust/itertools-0.14.0/
   crate: itoa 1.0.19  [MIT OR Apache-2.0]  LICENSES/rust/itoa-1.0.19/
   crate: json 0.12.4  [MIT/Apache-2.0]  LICENSES/rust/json-0.12.4/
@@ -236,6 +252,7 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: memchr 2.8.3  [Unlicense OR MIT]  LICENSES/rust/memchr-2.8.3/
   crate: miniz_oxide 0.7.4  [MIT OR Zlib OR Apache-2.0]  LICENSES/rust/miniz_oxide-0.7.4/
   crate: ndsfs 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
+  crate: nsbmdw 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: num 0.4.3  [MIT OR Apache-2.0]  LICENSES/rust/num-0.4.3/
   crate: num-complex 0.4.6  [MIT OR Apache-2.0]  LICENSES/rust/num-complex-0.4.6/
   crate: num-integer 0.1.47  [MIT OR Apache-2.0]  LICENSES/rust/num-integer-0.1.47/
@@ -256,8 +273,10 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: serde_core 1.0.230  [MIT OR Apache-2.0]  LICENSES/rust/serde_core-1.0.230/
   crate: serde_json 1.0.157  [MIT OR Apache-2.0]  LICENSES/rust/serde_json-1.0.157/
   crate: sha1_smol 1.0.1  [BSD-3-Clause]  LICENSES/rust/sha1_smol-1.0.1/
+  crate: sha2 0.11.3  [MIT OR Apache-2.0]  LICENSES/rust/sha2-0.11.3/
   crate: simd-adler32 0.3.10  [MIT]  LICENSES/rust/simd-adler32-0.3.10/
   crate: thiserror 2.0.21  [MIT OR Apache-2.0]  LICENSES/rust/thiserror-2.0.21/
+  crate: typenum 1.20.1  [MIT OR Apache-2.0]  LICENSES/rust/typenum-1.20.1/
   crate: unicase 2.10.0  [MIT OR Apache-2.0]  LICENSES/rust/unicase-2.10.0/
   crate: zerocopy 0.8.66  [BSD-2-Clause OR Apache-2.0 OR MIT]  LICENSES/rust/zerocopy-0.8.66/
   crate: zmij 1.0.23  [MIT]  LICENSES/rust/zmij-1.0.23/

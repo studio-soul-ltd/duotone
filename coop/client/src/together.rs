@@ -86,7 +86,10 @@ mod tests {
             engine_said: said,
             engine_panel: engine,
             engine_affixes: engine,
+            level_cap: 0,
+            level_cap_off: false,
             learning: None,
+            lesson: None,
         }
     }
 

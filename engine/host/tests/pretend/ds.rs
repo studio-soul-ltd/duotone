@@ -113,7 +113,7 @@ pub struct Ds<C: Clients> {
     pub frame_no: u32,
     /// The mailbox's address (a test may move it between battles).
     pub mailbox: u32,
-    /// The relay's version (5 = today's).
+    /// The relay's version (6 = today's).
     pub version: u32,
     /// The battle's set-up: its type (0 wild, 1 trainer), rule (0 single, 1 double, 2 triple) and
     /// the foe's trainer id.
@@ -276,7 +276,7 @@ impl<C: Clients> Ds<C> {
             (snap.affixes_off, LEVEL_CAP_NO_AFFIXES),
             (snap.pick_four_off, LEVEL_CAP_NO_PICK_FOUR),
             (snap.level_cap_off, LEVEL_CAP_NO_CAP),
-            (snap.phenomenon, LEVEL_CAP_PHENOMENON),
+            (snap.strong_wild, LEVEL_CAP_STRONG_WILD),
         ] {
             if on {
                 cap |= bit;
@@ -289,6 +289,11 @@ impl<C: Clients> Ds<C> {
             cap |= LEVEL_CAP_BADGES | u32::from(badges.min(8)) << LEVEL_CAP_BADGES_SHIFT;
         }
         self.set_box32(OFF_LEVEL_CAP, cap);
+        // version 6: the party tier (bit 7 = written)
+        if self.version >= 6 {
+            let tier = snap.party_tier.map_or(0, |t| PARTY_TIER_KNOWN as u8 | t as u8);
+            self.poke(self.mailbox + OFF_PARTY_TIER as u32, &[tier]);
+        }
         for (client, answer) in snap.answers.iter().enumerate() {
             let at = self.mailbox + (OFF_ANSWERS + client * engine_answer::SIZE) as u32;
             let mut raw = [0u8; engine_answer::RAW_COUNT];

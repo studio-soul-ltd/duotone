@@ -141,8 +141,8 @@ which we'll run later.
 ## Quality of life
 
 - **Fast text.** Dialogue and battle text print almost at once.
-- **New places feel new.** The first time you reach somewhere you get a postcard with its stamp.
-  After that, its name just appears.
+- **New places feel new.** Each place's name comes up in big letters, with how many of its
+  Pokémon you've seen and caught, and how many you haven't seen anywhere else.
 - **Straight into your game.** A save with a game skips the logos, the title and the menu.
 - **Skip the intro, or start as a Veteran.** On a new game you can skip the opening and start at
   home, or pick your starter and partner and start on Route 19, lesson done.

@@ -17,7 +17,7 @@
 //! - A **picture** is a map material's: map file `map` (`a/0/0/8`) drawn with `zone`'s texture
 //!   set, its material `material` (`islandview parts` lists them).
 //! - `buildings` are the fixed things: `house`, `well`, `tree` and one per station kind (`farm`,
-//!   `mine`, `bench`, `machine`); all are needed.
+//!   `bench`, `machine`); all are needed.
 //! - `decorations` are the kinds a player places freely (Q1 "Free placing"); the layout names
 //!   them by these keys, so a new kind is a new entry here, no code.
 //! - Where a part comes from (`from`):
@@ -28,7 +28,14 @@
 //!   - `tree`: one tree cut from a map file's model ([`crate::woods::cut_tree`]);
 //!   - **our own shapes with the game's pictures** (the game has nothing that fits as a
 //!     whole): `panel` (a fence panel along the tile), `bed` (a raised flower bed: `side` and
-//!     `top`), `mound` (a rocky mound with a dark mouth: the mine), `tile` (a flat tile: a path).
+//!     `top`), `mound` (a rocky mound with a dark mouth: the Mine), `tile` (a flat tile: a path),
+//!     `rock` (a rough dome, with coloured `streaks` through it: the ore rock), `pillar` (a tall
+//!     rock that shows over the forest: the ore stone), `spread` (flat cracks and streaks on the
+//!     ground round a node, `radius` tiles: its size shown).
+//! - **Hooks for models to come** (the ore piece: Playwright's Blockbench models, D4b): a
+//!   machine's part may have looks by what it is doing, `{kind}_{state}` (`mine_working`,
+//!   `mine_full`: [`Kit::machine_look`]), and a node's size its own ground part
+//!   (`ore_vein_spread_small` … `_large`); a key the kit lacks falls back to the plain one.
 //!   - `scale` (default 1) grows it; `turn` (degrees, default 0) turns it counter-clockwise
 //!     from above.
 //!
@@ -37,17 +44,26 @@
 //! its **footprint** is the whole tiles it covers. [`Kit::stand_ins`] is the same kit made of
 //! plain shapes (no ROM: tests, and the phone's timing).
 
-use crate::model::{Material, Mesh, Model, Texture, TILE_UNITS};
+use crate::model::{Mesh, Model, Texture, TILE_UNITS};
 use crate::scene::Parts;
 use crate::vec3::V3;
+use duo_pocket::Obstacle;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use super::models::Motion;
+
+use super::shapes::{
+    bed, block, bush, flat_tile, mound, panel, pillar, plain_box, rock_dome, spread, stump, with_fruit,
+    with_streaks,
+};
 
 /// The data file built in (`src/pocket/island_kit.json`).
 pub const KIT_JSON: &str = include_str!("../../../../../src/pocket/island_kit.json");
 
 /// The fixed things every kit has (besides one per station kind).
-pub const FIXED: [&str; 3] = ["house", "well", "tree"];
+pub const FIXED: [&str; 2] = ["house", "well"];
 
 /// A map material's picture.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -117,6 +133,10 @@ pub enum PartFile {
         /// Grows it.
         #[serde(default = "one")]
         scale: f32,
+        /// Fruit of this colour (red, green, blue) hanging in its crown (an Apricorn tree:
+        /// 4c-3b), if any.
+        #[serde(default)]
+        fruit: Option<[u8; 3]>,
     },
     /// A fence panel: one tile long, `high` tiles high, standing along x through the tile's
     /// middle, its picture across it.
@@ -142,11 +162,108 @@ pub enum PartFile {
         #[serde(default = "mound_size")]
         size: u16,
     },
+    /// A rock: a rough dome `size` tiles across, `high` times as tall as it is wide (the land's
+    /// rocks and boulders: the game has only flat pictures of rocks).
+    Rock {
+        /// The rock's picture.
+        rock: PictureRef,
+        /// Tiles across.
+        size: f32,
+        /// Height over width.
+        #[serde(default = "rock_high")]
+        high: f32,
+        /// Streaks of this colour (red, green, blue) across it (the ore rock), if any.
+        #[serde(default)]
+        streaks: Option<[u8; 3]>,
+    },
+    /// A tall rock, a tile across and `high` tiles tall (an ore stone: seen over the forest),
+    /// with streaks of `streaks`' colour.
+    Pillar {
+        /// The rock's picture.
+        rock: PictureRef,
+        /// Tiles high.
+        high: f32,
+        #[serde(default)]
+        streaks: Option<[u8; 3]>,
+    },
+    /// Flat cracks and streaks lying on the ground, `radius` tiles round the middle of a tile
+    /// (a node's size: the ore piece, F8). Plain colours, no picture.
+    Spread {
+        /// Tiles out from the tile's middle.
+        radius: f32,
+        /// The cracks' colour and the streaks'.
+        crack: [u8; 3],
+        streak: [u8; 3],
+    },
+    /// An old stump: a short cut trunk with its rings on top (the game has none), its bark in
+    /// `bark`'s picture, browned.
+    Stump {
+        /// The bark's picture.
+        bark: PictureRef,
+    },
     /// A flat tile lying on the ground.
     Tile {
         /// Its picture.
         picture: PictureRef,
     },
+    /// A leafy bush: a low dome `size` tiles across in `leaves`' picture, with berries of
+    /// `fruit`'s colour (a berry bush: 4c-3b).
+    Bush { leaves: PictureRef, size: f32, fruit: [u8; 3] },
+    /// A block `size` tiles across and deep, `high` tiles high, its sides and top in `picture`
+    /// tinted `tint`, with a band of `band`'s colour round its top if any (a crate, the Ball
+    /// Workshop, the Still: 4c-3b, until their Blockbench models).
+    Block {
+        picture: PictureRef,
+        size: [f32; 2],
+        high: f32,
+        #[serde(default = "white")]
+        tint: [u8; 3],
+        #[serde(default)]
+        band: Option<[u8; 3]>,
+    },
+    /// Our own model (`art/pocket/machines/`, built in: [`super::models`]), a Blockbench project
+    /// or glTF, with its animations `idle`, `working` and `full` played by the machine's state.
+    /// Its shape is ours; its pictures may be the game's (`pictures`), so it matches the island
+    /// round it: with a ROM each named picture is the game's, without one our own (the model's).
+    Model {
+        /// The file's name (`sawmill.bbmodel`).
+        file: String,
+        /// Grows it.
+        #[serde(default = "one")]
+        scale: f32,
+        /// Turns it, degrees.
+        #[serde(default)]
+        turn: f32,
+        /// Pictures of the model multiplied by a colour, by the picture's name (one model in
+        /// several colours: the Apricorn trees' `fruit`), whichever picture is drawn.
+        #[serde(default, deserialize_with = "unique_keys")]
+        tint: BTreeMap<String, [u8; 3]>,
+        /// The game's picture drawn for each of the model's pictures, by the model's picture's
+        /// name (`"wood"`: the model names its pictures by what they are). Read from the
+        /// player's ROM, never stored: a model keeps its own pictures for when there is none.
+        #[serde(default, deserialize_with = "unique_keys")]
+        pictures: BTreeMap<String, GamePicture>,
+    },
+}
+
+/// A game picture standing in for one of our model's own ([`PartFile::Model`]'s `pictures`):
+/// a map file's material, as [`PictureRef`], multiplied by `tint` (one game picture as dark and
+/// light wood).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GamePicture {
+    pub zone: u32,
+    pub map: u32,
+    pub material: String,
+    #[serde(default)]
+    pub tint: Option<[u8; 3]>,
+}
+
+impl GamePicture {
+    /// Where it is in the ROM.
+    pub fn picture(&self) -> PictureRef {
+        PictureRef { zone: self.zone, map: self.map, material: self.material.clone() }
+    }
 }
 
 impl PartFile {
@@ -154,7 +271,16 @@ impl PartFile {
     pub fn own_shape(&self) -> bool {
         matches!(
             self,
-            PartFile::Panel { .. } | PartFile::Bed { .. } | PartFile::Mound { .. } | PartFile::Tile { .. }
+            PartFile::Panel { .. }
+                | PartFile::Bed { .. }
+                | PartFile::Mound { .. }
+                | PartFile::Rock { .. }
+                | PartFile::Pillar { .. }
+                | PartFile::Spread { .. }
+                | PartFile::Stump { .. }
+                | PartFile::Tile { .. }
+                | PartFile::Bush { .. }
+                | PartFile::Block { .. }
         )
     }
 }
@@ -162,11 +288,17 @@ impl PartFile {
 fn one() -> f32 {
     1.0
 }
+fn white() -> [u8; 3] {
+    [255, 255, 255]
+}
 fn panel_high() -> f32 {
     0.9
 }
 fn mound_size() -> u16 {
     3
+}
+fn rock_high() -> f32 {
+    0.6
 }
 
 /// The data file.
@@ -179,12 +311,64 @@ pub struct KitFile {
     /// The ground's pictures.
     pub ground: GroundFile,
     /// The fixed things, by name ([`FIXED`] and the station kinds).
+    #[serde(deserialize_with = "unique_keys")]
     pub buildings: BTreeMap<String, PartFile>,
     /// The kinds of decoration, by name.
+    #[serde(deserialize_with = "unique_keys")]
     pub decorations: BTreeMap<String, PartFile>,
+    /// What covers the land, by obstacle name (`duo_pocket::Obstacle::key`: every kind).
+    #[serde(deserialize_with = "unique_keys")]
+    pub obstacles: BTreeMap<String, PartFile>,
+    /// The machines (piece 4c-2), the nodes and the buildings over them, by their kind's key
+    /// (`sawmill`, `ore_vein`, `mine`, …), and their looks ([`Kit::machine_look`]) and ground
+    /// spreads: one the kit lacks isn't drawn ([`KitFile::check_machines`] refuses that for a
+    /// kind).
+    #[serde(default, deserialize_with = "unique_keys")]
+    pub machines: BTreeMap<String, PartFile>,
+}
+
+/// Reads a JSON object into a map, refusing a name it has already read. JSON allows a name
+/// twice and serde keeps the last, so two branches that each add a `"kiln"` line would merge
+/// cleanly and one would silently win; the kit says so instead.
+fn unique_keys<'de, D, V>(d: D) -> Result<BTreeMap<String, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    // Rust note: serde reads a map through a "visitor": `deserialize_map` hands each name and
+    // value to `visit_map` in the file's order, so a name seen twice can be caught. The
+    // `PhantomData<V>` only tells the compiler which value type the visitor reads (it holds
+    // nothing).
+    struct Unique<V>(std::marker::PhantomData<V>);
+    impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for Unique<V> {
+        type Value = BTreeMap<String, V>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an object naming each thing once")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((name, value)) = map.next_entry::<String, V>()? {
+                if out.contains_key(&name) {
+                    return Err(serde::de::Error::custom(format!("{name:?} is named twice")));
+                }
+                out.insert(name, value);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_map(Unique(std::marker::PhantomData))
 }
 
 impl KitFile {
+    /// Every machine `keys` names (the rules' catalog, as the caller has it: review R4) has a
+    /// part: a missing one would draw nothing while its tiles stay taken (review S3).
+    pub fn check_machines<'k>(&self, keys: impl IntoIterator<Item = &'k str>) -> Result<(), String> {
+        match keys.into_iter().find(|k| !self.machines.contains_key(*k)) {
+            Some(k) => Err(format!("the island's kit has no machine {k:?}")),
+            None => Ok(()),
+        }
+    }
+
     /// Reads and checks a data file: every fixed thing named, sizes and scales in range.
     pub fn parse(json: &str) -> Result<KitFile, String> {
         let f: KitFile = serde_json::from_str(json).map_err(|e| format!("the island's kit: {e}"))?;
@@ -194,12 +378,21 @@ impl KitFile {
                 return Err(format!("the island's kit has no {name:?}"));
             }
         }
-        for (name, p) in f.buildings.iter().chain(&f.decorations) {
+        for o in Obstacle::ALL {
+            if !f.obstacles.contains_key(o.key()) {
+                return Err(format!("the island's kit has no obstacle {:?}", o.key()));
+            }
+        }
+        for (name, p) in f.buildings.iter().chain(&f.decorations).chain(&f.obstacles).chain(&f.machines) {
             let scale = match p {
                 PartFile::Building { scale, .. }
                 | PartFile::Piece { scale, .. }
-                | PartFile::Tree { scale, .. } => *scale,
+                | PartFile::Tree { scale, .. }
+                | PartFile::Model { scale, .. } => *scale,
                 PartFile::Mound { size, .. } => *size as f32,
+                PartFile::Rock { size, .. } => *size,
+                PartFile::Pillar { high, .. } => *high,
+                PartFile::Spread { radius, .. } => *radius,
                 PartFile::Panel { high, .. } => *high,
                 _ => 1.0,
             };
@@ -224,6 +417,10 @@ pub struct Part {
     /// panel, bed, mound or tile: only its pictures are the game's), or the whole kit is
     /// [`Kit::stand_ins`] (no ROM).
     pub stand_in: bool,
+    /// How our own model moves by its machine's state ([`PartFile::Model`] with animations):
+    /// `model` is then its whole look standing still (idle's first moment), for whatever draws
+    /// it still. Rust note: an `Arc` shares the one copy between the kit's clones.
+    pub motion: Option<Arc<Motion>>,
 }
 
 /// The ground's pictures and every part.
@@ -239,6 +436,10 @@ pub struct Kit {
     pub buildings: BTreeMap<String, Part>,
     /// The decoration kinds, by name.
     pub decorations: BTreeMap<String, Part>,
+    /// What covers the land, by obstacle name ([`Kit::obstacle`]).
+    pub obstacles: BTreeMap<String, Part>,
+    /// The machines, by name ([`Kit::machine`]).
+    pub machines: BTreeMap<String, Part>,
     /// What couldn't be read from the ROM (a wrong number in the kit file, a broken model), one
     /// line each: those parts and pictures are drawn as their stand-ins ([`Kit::stand_ins`]).
     pub problems: Vec<String>,
@@ -287,7 +488,9 @@ impl Kit {
             }));
         }
         let [grass, cliff, rim]: [Texture; 3] = ground.try_into().map_err(|_| "three ground pictures")?;
-        let read_part = |name: &str, p: &PartFile| -> Result<Part, String> {
+        // (`notes`: what went wrong without making the part a stand-in: a game picture not
+        // found for our model, drawn with its own)
+        let read_part = |name: &str, p: &PartFile, notes: &mut Vec<String>| -> Result<Part, String> {
             let model = match p {
                 PartFile::Building { zone, id, scale, turn } => {
                     let m = parts
@@ -302,15 +505,42 @@ impl Kit {
                     }
                     transformed(&cut, *scale, *turn)
                 }
-                PartFile::Tree { zone, map: m, scale } => {
+                PartFile::Tree { zone, map: m, scale, fruit } => {
                     let tree =
                         crate::woods::cut_tree(&map(*zone, *m)?).map_err(|e| format!("{name}: {e}"))?;
-                    transformed(&lone_tree(&tree), *scale, 0.0)
+                    with_fruit(transformed(&lone_tree(&tree), *scale, 0.0), *fruit)
                 }
                 PartFile::Panel { picture, high } => panel(pic(picture)?, *high),
                 PartFile::Bed { side, top } => bed(pic(side)?, pic(top)?),
                 PartFile::Mound { rock, size } => mound(pic(rock)?, *size),
+                PartFile::Rock { rock, size, high, streaks } => {
+                    with_streaks(rock_dome(pic(rock)?, *size, *high), *streaks)
+                }
+                PartFile::Pillar { rock, high, streaks } => with_streaks(pillar(pic(rock)?, *high), *streaks),
+                PartFile::Spread { radius, crack, streak } => spread(*radius, *crack, *streak),
+                PartFile::Stump { bark } => stump(pic(bark)?),
                 PartFile::Tile { picture } => flat_tile(pic(picture)?),
+                PartFile::Bush { leaves, size, fruit } => with_fruit(bush(pic(leaves)?, *size), Some(*fruit)),
+                PartFile::Block { picture, size, high, tint, band } => {
+                    block(pic(picture)?, *size, *high, *tint, *band)
+                }
+                // our own model stands as its file says (not moved by its box as the ROM's are)
+                PartFile::Model { file, scale, turn, tint, pictures } => {
+                    let mut own = BTreeMap::new();
+                    for (slot, g) in pictures {
+                        match pic(&g.picture()) {
+                            Ok(t) => {
+                                let t = match g.tint {
+                                    Some(c) => super::models::tinted(&t, c),
+                                    None => t,
+                                };
+                                own.insert(slot.clone(), t);
+                            }
+                            Err(e) => notes.push(format!("{name}'s {slot}: {e} (its own picture drawn)")),
+                        }
+                    }
+                    return model_part(name, file, *scale, *turn, tint, &own);
+                }
             };
             if model.meshes.is_empty() {
                 return Err(format!("{name}: no triangles"));
@@ -318,14 +548,28 @@ impl Kit {
             Ok(settle(model, p.own_shape()))
         };
         let mut part = |name: &String, p: &PartFile| {
-            read_part(name, p).unwrap_or_else(|e| {
+            let mut notes = Vec::new();
+            let read = read_part(name, p, &mut notes);
+            problems.append(&mut notes);
+            read.unwrap_or_else(|e| {
                 problems.push(e);
                 stand_in_part(name)
             })
         };
         let buildings = file.buildings.iter().map(|(name, p)| (name.clone(), part(name, p))).collect();
         let decorations = file.decorations.iter().map(|(name, p)| (name.clone(), part(name, p))).collect();
-        Ok(Kit { grass: with_grid(&grass), cliff, rim, buildings, decorations, problems })
+        let obstacles = file.obstacles.iter().map(|(name, p)| (name.clone(), part(name, p))).collect();
+        let machines = file.machines.iter().map(|(name, p)| (name.clone(), part(name, p))).collect();
+        Ok(Kit {
+            grass: with_grid(&grass),
+            cliff,
+            rim,
+            buildings,
+            decorations,
+            obstacles,
+            machines,
+            problems,
+        })
     }
 
     /// The built-in data file read from the ROM.
@@ -337,8 +581,19 @@ impl Kit {
     /// a box of about the game part's size.
     pub fn stand_ins() -> Kit {
         let file = KitFile::parse(KIT_JSON).expect("the built-in kit reads");
+        // Our own models need no ROM: they are drawn with their own pictures. They are built in,
+        // so one that doesn't read is a mistake in the repository (a misnamed file, a model that
+        // stopped reading): it stops here, loudly, rather than turning into a grey box that every
+        // test without a ROM would pass (review M1; `kit_tests` reads every model line).
         let parts = |names: &BTreeMap<String, PartFile>| -> BTreeMap<String, Part> {
-            names.keys().map(|name| (name.clone(), stand_in_part(name))).collect()
+            let part = |name: &String, p: &PartFile| match p {
+                PartFile::Model { file, scale, turn, tint, .. } => {
+                    model_part(name, file, *scale, *turn, tint, &BTreeMap::new())
+                        .unwrap_or_else(|e| panic!("the built-in kit's model {name}: {e}"))
+                }
+                _ => stand_in_part(name),
+            };
+            names.iter().map(|(name, p)| (name.clone(), part(name, p))).collect()
         };
         let (grass, cliff, rim) = stand_in_ground();
         Kit {
@@ -347,6 +602,8 @@ impl Kit {
             rim,
             buildings: parts(&file.buildings),
             decorations: parts(&file.decorations),
+            obstacles: parts(&file.obstacles),
+            machines: parts(&file.machines),
             problems: Vec::new(),
         }
     }
@@ -361,15 +618,35 @@ impl Kit {
         self.decorations.get(name)
     }
 
-    /// True when every part is a plain stand-in shape.
-    pub fn is_stand_in(&self) -> bool {
-        self.buildings.values().chain(self.decorations.values()).all(|p| p.stand_in)
+    /// The part drawn for `obstacle` (every kind has one: [`KitFile::parse`]).
+    pub fn obstacle(&self, obstacle: Obstacle) -> Option<&Part> {
+        self.obstacles.get(obstacle.key())
     }
 
-    /// The names of the parts drawn as stand-ins ([`Part::stand_in`]), buildings then
-    /// decorations.
+    /// The machine `name` (a kind's key; `None`: the kit has none: not drawn).
+    pub fn machine(&self, name: &str) -> Option<&Part> {
+        self.machines.get(name)
+    }
+
+    /// Machine `name`'s look while `state` (its `{name}_{state}` part: a hook for models to
+    /// come), else its plain part.
+    pub fn machine_look(&self, name: &str, state: super::layout::MachineState) -> Option<&Part> {
+        self.machines.get(&format!("{name}_{}", state.name())).or_else(|| self.machine(name))
+    }
+
+    /// True when every part is a plain stand-in shape.
+    pub fn is_stand_in(&self) -> bool {
+        self.buildings
+            .values()
+            .chain(self.decorations.values())
+            .chain(self.obstacles.values())
+            .all(|p| p.stand_in)
+    }
+
+    /// The names of the parts drawn as stand-ins ([`Part::stand_in`]), buildings, decorations,
+    /// obstacles, then machines (what waits for a model of its own).
     pub fn stand_in_parts(&self) -> Vec<&str> {
-        let all = self.buildings.iter().chain(&self.decorations);
+        let all = self.buildings.iter().chain(&self.decorations).chain(&self.obstacles).chain(&self.machines);
         all.filter(|(_, p)| p.stand_in).map(|(name, _)| name.as_str()).collect()
     }
 }
@@ -441,6 +718,25 @@ fn stand_in_part(name: &str) -> Part {
         "house" => (5.0, 5.0, 60.0, [196, 120, 96]),
         "well" => (3.0, 3.0, 22.0, [150, 160, 176]),
         "tree" => (1.6, 1.6, 52.0, [52, 120, 70]),
+        "rock" => (0.8, 0.8, 9.0, [128, 124, 118]),
+        "ore_rock" => (0.8, 0.8, 9.0, [150, 110, 80]),
+        "boulder" => (1.6, 1.6, 22.0, [112, 108, 104]),
+        "stump" => (0.7, 0.7, 8.0, [120, 86, 54]),
+        "sawmill" => (2.0, 2.0, 26.0, [150, 104, 66]),
+        "stonecutter" => (2.0, 2.0, 22.0, [128, 128, 136]),
+        "ore_vein" => (1.0, 1.0, 64.0, [96, 92, 104]),
+        "ore_vein_spread_small" => (3.0, 3.0, 0.3, [110, 110, 116]),
+        "ore_vein_spread_medium" => (5.0, 5.0, 0.3, [110, 110, 116]),
+        "ore_vein_spread_large" => (7.0, 7.0, 0.3, [110, 110, 116]),
+        "clay_pit" => (1.0, 1.0, 0.5, [176, 120, 84]),
+        "berry_bush" => (0.9, 0.9, 12.0, [60, 140, 70]),
+        "wooden_crate" => (0.8, 0.8, 10.0, [168, 120, 72]),
+        "brick_crate" => (0.8, 0.8, 10.0, [176, 84, 64]),
+        "iron_crate" => (0.8, 0.8, 10.0, [120, 124, 132]),
+        "ball_workshop" => (1.8, 1.8, 24.0, [200, 70, 64]),
+        "still" => (1.6, 1.6, 30.0, [184, 120, 70]),
+        // (an Apricorn tree a third taller than the forest's: its crown shows over it, as the kit's)
+        tree if tree.starts_with("apricorn_") => (1.6, 1.6, 70.0, [52, 120, 70]),
         "farm" => (4.0, 5.0, 4.0, [120, 84, 56]),
         "mine" => (3.0, 3.0, 30.0, [120, 104, 92]),
         "bench" => (2.0, 2.0, 16.0, [170, 130, 90]),
@@ -496,7 +792,7 @@ pub const LIFT: f32 = 0.6;
 /// y = [`LIFT`], its footprint the whole tiles it covers (at least one).
 fn settle(mut m: Model, stand_in: bool) -> Part {
     let Some((lo, hi)) = extent(&m) else {
-        return Part { model: m, footprint: (1, 1), high: 0.0, stand_in };
+        return Part { model: m, footprint: (1, 1), high: 0.0, stand_in, motion: None };
     };
     let mid = [(lo[0] + hi[0]) / 2.0, lo[1] - LIFT, (lo[2] + hi[2]) / 2.0];
     for mesh in &mut m.meshes {
@@ -506,7 +802,38 @@ fn settle(mut m: Model, stand_in: bool) -> Part {
     }
     // a hair under a whole tile still counts as that tile (a 2-tile tree is 2.0 + rounding)
     let tiles = |a: f32| (((a / TILE_UNITS) - 0.05).ceil().max(1.0)) as u16;
-    Part { footprint: (tiles(hi[0] - lo[0]), tiles(hi[2] - lo[2])), high: hi[1] - lo[1], model: m, stand_in }
+    Part {
+        footprint: (tiles(hi[0] - lo[0]), tiles(hi[2] - lo[2])),
+        high: hi[1] - lo[1],
+        model: m,
+        stand_in,
+        motion: None,
+    }
+}
+
+/// Our own model `file` ([`PartFile::Model`]'s fields) as part `name`: standing where its file
+/// puts it (its origin the footprint's middle, its feet on the grass), its footprint the whole
+/// tiles round the origin that hold it; `pictures`: the game's pictures drawn for its own, by
+/// name (empty without a ROM).
+pub(super) fn model_part(
+    name: &str,
+    file: &str,
+    scale: f32,
+    turn: f32,
+    tint: &BTreeMap<String, [u8; 3]>,
+    pictures: &BTreeMap<String, Texture>,
+) -> Result<Part, String> {
+    let bytes = super::models::file(file).ok_or(format!("{name}: no model {file:?} built in"))?;
+    let loaded = super::models::load(name, bytes, scale, turn, tint, pictures)?;
+    let (lo, hi) = extent(&loaded.model).ok_or(format!("{name}: no triangles"))?;
+    let tiles = |a: f32, b: f32| (((2.0 * a.abs().max(b.abs()) / TILE_UNITS) - 0.05).ceil().max(1.0)) as u16;
+    Ok(Part {
+        footprint: (tiles(lo[0], hi[0]), tiles(lo[2], hi[2])),
+        high: hi[1] - lo[1],
+        model: loaded.model,
+        stand_in: false,
+        motion: loaded.motion.map(Arc::new),
+    })
 }
 
 /// The triangles of `materials` (all when empty) of a block model whose middles lie in the tile
@@ -592,283 +919,6 @@ fn with_grid(t: &Texture) -> Texture {
     })
 }
 
-/// One quad: its corners, its normal and its corners' picture coordinates.
-type Quad = ([V3; 4], V3, [[f32; 2]; 4]);
-
-/// A model of quads, all with one picture.
-fn quads(name: &str, pic: Texture, faces: &[Quad], colour: [f32; 4]) -> Model {
-    let mut m = Mesh { material: 0, ..Default::default() };
-    for (corners, n, uvs) in faces {
-        let base = m.positions.len() as u32;
-        for (c, uv) in corners.iter().zip(uvs) {
-            m.positions.push(*c);
-            m.normals.push(*n);
-            m.uvs.push(*uv);
-            m.colors.push(colour);
-        }
-        m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-    }
-    let material = Material { name: name.into(), texture: Some(0), ..Default::default() };
-    Model { meshes: vec![m], materials: vec![material], textures: vec![pic] }
-}
-
-/// A box `w` × `d` (world units, centred) and `h` high: four sides and a top, the sides a
-/// little darker. Its picture repeats every tile.
-fn box_faces(w: f32, d: f32, h: f32) -> Vec<Quad> {
-    let (x0, x1, z0, z1) = (-w / 2.0, w / 2.0, -d / 2.0, d / 2.0);
-    let t = TILE_UNITS;
-    let uv = |a: f32, b: f32| [[0.0, b / t], [a / t, b / t], [a / t, 0.0], [0.0, 0.0]];
-    vec![
-        ([[x0, 0.0, z1], [x1, 0.0, z1], [x1, h, z1], [x0, h, z1]], [0.0, 0.0, 1.0], uv(w, h)),
-        ([[x1, 0.0, z0], [x0, 0.0, z0], [x0, h, z0], [x1, h, z0]], [0.0, 0.0, -1.0], uv(w, h)),
-        ([[x0, 0.0, z0], [x0, 0.0, z1], [x0, h, z1], [x0, h, z0]], [-1.0, 0.0, 0.0], uv(d, h)),
-        ([[x1, 0.0, z1], [x1, 0.0, z0], [x1, h, z0], [x1, h, z1]], [1.0, 0.0, 0.0], uv(d, h)),
-        ([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0.0, 1.0, 0.0], uv(w, d)),
-    ]
-}
-
-/// A plain coloured box (a stand-in).
-fn plain_box(name: &str, w: f32, d: f32, h: f32, colour: [u8; 3]) -> Model {
-    let pic = super::place::picture(name, 2, 2, |_, _| [colour[0], colour[1], colour[2], 255]);
-    quads(name, pic, &box_faces(w, d, h), [1.0; 4])
-}
-
-/// A fence panel: one tile along x, `high` tiles up, through the tile's middle (both sides
-/// drawn: a material's default).
-fn panel(pic: Texture, high: f32) -> Model {
-    let (h, w) = (high * TILE_UNITS, TILE_UNITS / 2.0);
-    let face = (
-        [[-w, 0.0, 0.0], [w, 0.0, 0.0], [w, h, 0.0], [-w, h, 0.0]],
-        [0.0, 0.0, 1.0],
-        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
-    );
-    quads("fence", pic, &[face], [1.0; 4])
-}
-
-/// A raised flower bed: 0.8 of a tile square, a quarter of a tile high, `side` round it and
-/// `top` (the flowers) over it.
-fn bed(side: Texture, top: Texture) -> Model {
-    let s = 0.8 * TILE_UNITS;
-    let h = 0.25 * TILE_UNITS;
-    let faces = box_faces(s, s, h);
-    let mut m = quads("bed side", side, &faces[..4], [0.9, 0.9, 0.9, 1.0]);
-    let (corners, n, _) = faces[4];
-    // the flowers: the whole picture over the top, a hair above the sides' top edge
-    let lifted = corners.map(|c| [c[0], c[1] + 0.3, c[2]]);
-    merge(
-        &mut m,
-        quads("bed top", top, &[(lifted, n, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]])], [1.0; 4]),
-    );
-    m
-}
-
-/// Adds `b`'s meshes, materials and pictures to `a` (their numbers moved past `a`'s).
-fn merge(a: &mut Model, b: Model) {
-    let (moff, toff) = (a.materials.len(), a.textures.len());
-    a.textures.extend(b.textures);
-    a.materials.extend(b.materials.into_iter().map(|mut m| {
-        m.texture = m.texture.map(|t| t + toff);
-        m
-    }));
-    a.meshes.extend(b.meshes.into_iter().map(|mut x| {
-        x.material += moff;
-        x
-    }));
-}
-
-/// A rocky mound `size` tiles square with a dark mouth on its south side (the mine: the game
-/// has no cave mouth that stands alone).
-fn mound(rock: Texture, size: u16) -> Model {
-    let r = size as f32 * TILE_UNITS / 2.0;
-    let h = r * 0.9;
-    const AROUND: usize = 16;
-    const RINGS: usize = 5;
-    let mut mesh = Mesh { material: 0, ..Default::default() };
-    for j in 0..=RINGS {
-        let a = j as f32 / RINGS as f32 * std::f32::consts::FRAC_PI_2;
-        let (ring, y) = (a.cos(), a.sin() * h);
-        for k in 0..=AROUND {
-            let b = k as f32 / AROUND as f32 * std::f32::consts::TAU;
-            let wob = 1.0 + 0.08 * (b * 3.0 + j as f32).sin();
-            let (x, z) = (b.cos() * r * ring * wob, b.sin() * r * ring * wob);
-            mesh.positions.push([x, y, z]);
-            mesh.normals.push(crate::vec3::norm([x / r, y / h, z / r]));
-            mesh.uvs.push([k as f32 / 4.0, j as f32 / 2.0]);
-            mesh.colors.push([1.0; 4]);
-        }
-    }
-    let w = (AROUND + 1) as u32;
-    for j in 0..RINGS as u32 {
-        for k in 0..AROUND as u32 {
-            let a = j * w + k;
-            mesh.indices.extend_from_slice(&[a, a + w, a + w + 1, a, a + w + 1, a + 1]);
-        }
-    }
-    let mut m = Model {
-        meshes: vec![mesh],
-        materials: vec![Material { name: "mound".into(), texture: Some(0), ..Default::default() }],
-        textures: vec![rock],
-    };
-    // the mouth: a dark arch standing just out of the mound's south side
-    let dark = super::place::picture("mouth", 2, 2, |_, _| [24, 20, 26, 255]);
-    let (mw, mh, z) = (r * 0.8, h * 0.5, r * 1.02);
-    let mouth = quads(
-        "mouth",
-        dark,
-        &[(
-            [[-mw / 2.0, 0.0, z], [mw / 2.0, 0.0, z], [mw / 2.0, mh, z], [-mw / 2.0, mh, z]],
-            [0.0, 0.0, 1.0],
-            [[0.0; 2]; 4],
-        )],
-        [1.0; 4],
-    );
-    merge(&mut m, mouth);
-    m
-}
-
-/// A flat tile (lifted off the grass by [`settle`]).
-fn flat_tile(pic: Texture) -> Model {
-    let w = TILE_UNITS / 2.0;
-    let y = 0.0;
-    let face = (
-        [[-w, y, w], [w, y, w], [w, y, -w], [-w, y, -w]],
-        [0.0, 1.0, 0.0],
-        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
-    );
-    quads("tile", pic, &[face], [1.0; 4])
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_built_in_file_reads_and_names_every_fixed_thing() {
-        let f = KitFile::parse(KIT_JSON).unwrap();
-        for k in ["house", "well", "tree", "farm", "mine", "bench", "machine"] {
-            assert!(f.buildings.contains_key(k), "{k}");
-        }
-        for k in ["fence", "lamp", "flowers", "path"] {
-            assert!(f.decorations.contains_key(k), "{k}");
-        }
-        // a missing fixed thing or an unknown field is refused
-        let without_house = KIT_JSON.replace("\"house\"", "\"hut\"");
-        assert!(KitFile::parse(&without_house).is_err());
-        let odd = KIT_JSON.replacen("\"ground\"", "\"colour\": 1, \"ground\"", 1);
-        assert!(KitFile::parse(&odd).is_err());
-    }
-
-    #[test]
-    fn stand_ins_settle_on_whole_tiles() {
-        let k = Kit::stand_ins();
-        assert!(k.is_stand_in());
-        assert_eq!(k.building("house").unwrap().footprint, (5, 5));
-        assert_eq!(k.decoration("lamp").unwrap().footprint, (1, 1));
-        for p in k.buildings.values().chain(k.decorations.values()) {
-            let (lo, hi) = extent(&p.model).unwrap();
-            assert!((lo[1] - LIFT).abs() < 1e-4, "stands just above the grass");
-            assert!(((lo[0] + hi[0]) / 2.0).abs() < 1e-3 && ((lo[2] + hi[2]) / 2.0).abs() < 1e-3, "centred");
-        }
-        // the grid's lines are drawn on the grass
-        let g = &k.grass;
-        assert!(g.rgba[1] < g.rgba[(33 * 4) + 1], "the edge is darker than the inside");
-    }
-
-    #[test]
-    fn a_lone_tree_drops_its_neighbours_pieces() {
-        let quad = |x0: f32, x1: f32, z0: f32, z1: f32| Mesh {
-            positions: vec![[x0, 20.0, z0], [x0, 20.0, z1], [x1, 20.0, z1], [x1, 20.0, z0]],
-            indices: vec![0, 1, 2, 0, 2, 3],
-            ..Default::default()
-        };
-        // its whole-cell crown (cut as the game's are), and a quarter of a neighbour's in the cell's corner
-        let m = Model {
-            meshes: vec![quad(-16.0, 16.0, -16.0, 16.0), quad(0.0, 16.0, -16.0, 0.0)],
-            ..Default::default()
-        };
-        let t = lone_tree(&m);
-        assert_eq!(t.meshes.len(), 1);
-        assert_eq!(t.meshes[0].indices.len(), 6);
-        // the trunk's plane through the middle stays; a plane along the cell's edge goes
-        let plane = |x: f32| Mesh {
-            positions: vec![[x, 3.0, -16.0], [x, 3.0, 16.0], [x, 56.0, 16.0], [x, 56.0, -16.0]],
-            indices: vec![0, 1, 2, 0, 2, 3],
-            ..Default::default()
-        };
-        let t = lone_tree(&Model { meshes: vec![plane(0.0), plane(-16.0)], ..Default::default() });
-        assert_eq!(t.meshes.len(), 1);
-        assert_eq!(t.meshes[0].positions[0][0], 0.0);
-    }
-
-    #[test]
-    fn a_piece_keeps_only_its_box_and_its_pictures() {
-        // two quads of two materials, one at tile (1, 1) and one at (10, 10)
-        let quad = |x: f32, mat: usize| Mesh {
-            positions: vec![[x, 0.0, x], [x + 8.0, 0.0, x], [x + 8.0, 0.0, x + 8.0], [x, 0.0, x + 8.0]],
-            uvs: vec![[0.0; 2]; 4],
-            indices: vec![0, 1, 2, 0, 2, 3],
-            material: mat,
-            ..Default::default()
-        };
-        let m = Model {
-            meshes: vec![quad(16.0, 0), quad(160.0, 1)],
-            materials: vec![
-                Material { name: "a".into(), texture: Some(1), ..Default::default() },
-                Material { name: "b".into(), texture: Some(0), ..Default::default() },
-            ],
-            textures: vec![
-                Texture { name: "tb".into(), ..Default::default() },
-                Texture { name: "ta".into(), ..Default::default() },
-            ],
-        };
-        let cut = cut_piece(&m, &[], [0.5, 0.5, 2.0, 2.0]);
-        assert_eq!(cut.meshes.len(), 1);
-        assert_eq!(cut.meshes[0].indices.len(), 6);
-        assert_eq!(cut.textures.len(), 1);
-        assert_eq!(cut.textures[0].name, "ta");
-        assert!(cut_piece(&m, &["b".to_string()], [0.5, 0.5, 2.0, 2.0]).meshes.is_empty());
-        // a broken model (a corner past the end, a picture number past the pictures) is cut
-        // without a panic: the broken triangle left out, the picture dropped
-        let mut broken = m.clone();
-        broken.meshes[0].indices.extend([0, 1, 99]);
-        broken.materials[0].texture = Some(7);
-        let cut = cut_piece(&broken, &[], [0.5, 0.5, 2.0, 2.0]);
-        assert_eq!(cut.meshes[0].indices.len(), 6);
-        assert!(cut.textures.is_empty() && cut.materials[0].texture.is_none());
-        assert!(lone_tree(&broken).meshes.iter().all(|x| x.indices.len() % 3 == 0));
-        let p = settle(cut, false);
-        assert_eq!(p.footprint, (1, 1));
-    }
-
-    /// The built-in kit from the user's ROM: every part found, the lamp and fence a tile.
-    /// Skipped without a ROM.
-    #[test]
-    fn the_kit_reads_from_the_rom() {
-        let Some(path) = ndsfs::default_rom_path() else {
-            eprintln!("no ROM: skipped");
-            return;
-        };
-        let bytes = std::fs::read(path).unwrap();
-        let rom = ndsfs::Rom::from_bytes(&bytes[..]).unwrap();
-        let k = Kit::read_default(&rom).unwrap();
-        assert!(!k.is_stand_in());
-        for (name, p) in k.buildings.iter().chain(&k.decorations) {
-            assert!(!p.model.meshes.is_empty(), "{name}");
-            assert!(p.footprint.0 <= 8 && p.footprint.1 <= 8, "{name}: {:?}", p.footprint);
-        }
-        assert_eq!(k.decoration("lamp").unwrap().footprint, (1, 1));
-        // the game has nothing for these: our shapes with the game's pictures
-        assert_eq!(k.stand_in_parts(), ["mine", "fence", "flowers", "path"]);
-        assert!(k.problems.is_empty(), "{:?}", k.problems);
-        // a wrong number in the kit file: that part is its stand-in, the reason kept
-        let mut file = KitFile::parse(KIT_JSON).unwrap();
-        file.buildings
-            .insert("machine".into(), PartFile::Building { zone: 427, id: 9999, scale: 1.0, turn: 0.0 });
-        file.ground.rim.material = "no such picture".into();
-        let k = Kit::read(&rom, &file).unwrap();
-        assert!(k.building("machine").unwrap().stand_in);
-        assert_eq!(k.problems.len(), 2, "{:?}", k.problems);
-        assert!(k.problems.iter().any(|p| p.contains("9999")), "{:?}", k.problems);
-        assert!(!k.building("house").unwrap().stand_in);
-    }
-}
+#[path = "kit_tests.rs"]
+mod tests;

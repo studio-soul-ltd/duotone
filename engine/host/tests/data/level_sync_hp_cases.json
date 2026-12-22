@@ -1,0 +1,133 @@
+{
+ "$comment": "Level sync's HP rule (engine/host/src/level_sync.rs synced_hp / real_hp; the relay's src/code/include/level_sync.h): an HP's share kept, 0 stays 0, alive stays alive, rounded up, never above the maximum; back on the real scale an unchanged HP is exactly the one it came with. Run by engine/host/tests/level_sync.rs and, off the DS, tests/test_level_sync_code.py.",
+ "share": [
+  {
+   "name": "fainted stays fainted",
+   "hp": 0,
+   "from_max": 90,
+   "to_max": 50,
+   "expect": 0
+  },
+  {
+   "name": "full stays full",
+   "hp": 90,
+   "from_max": 90,
+   "to_max": 50,
+   "expect": 50
+  },
+  {
+   "name": "1 HP stays alive",
+   "hp": 1,
+   "from_max": 90,
+   "to_max": 50,
+   "expect": 1
+  },
+  {
+   "name": "rounds up",
+   "hp": 89,
+   "from_max": 90,
+   "to_max": 50,
+   "expect": 50
+  },
+  {
+   "name": "half",
+   "hp": 45,
+   "from_max": 90,
+   "to_max": 50,
+   "expect": 25
+  },
+  {
+   "name": "a sliver of a big maximum stays alive",
+   "hp": 1,
+   "from_max": 300,
+   "to_max": 10,
+   "expect": 1
+  },
+  {
+   "name": "a maximum not known counts as 1",
+   "hp": 10,
+   "from_max": 0,
+   "to_max": 50,
+   "expect": 50
+  },
+  {
+   "name": "no maximum to go to",
+   "hp": 10,
+   "from_max": 90,
+   "to_max": 0,
+   "expect": 0
+  },
+  {
+   "name": "up: level 50 in VS",
+   "hp": 20,
+   "from_max": 40,
+   "to_max": 120,
+   "expect": 60
+  },
+  {
+   "name": "the same maximum",
+   "hp": 33,
+   "from_max": 60,
+   "to_max": 60,
+   "expect": 33
+  }
+ ],
+ "back": [
+  {
+   "name": "unchanged: exactly the HP it came with (not healed by the rounding)",
+   "hp": 50,
+   "synced_max": 50,
+   "real_max": 90,
+   "real_start": 89,
+   "expect": 89
+  },
+  {
+   "name": "fainted at the synced HP",
+   "hp": 0,
+   "synced_max": 50,
+   "real_max": 90,
+   "real_start": 89,
+   "expect": 0
+  },
+  {
+   "name": "1 HP left stays alive",
+   "hp": 1,
+   "synced_max": 50,
+   "real_max": 90,
+   "real_start": 89,
+   "expect": 2
+  },
+  {
+   "name": "half",
+   "hp": 25,
+   "synced_max": 50,
+   "real_max": 90,
+   "real_start": 90,
+   "expect": 45
+  },
+  {
+   "name": "healed to full in battle",
+   "hp": 50,
+   "synced_max": 50,
+   "real_max": 90,
+   "real_start": 54,
+   "expect": 90
+  },
+  {
+   "name": "hit to 1 from full",
+   "hp": 1,
+   "synced_max": 50,
+   "real_max": 90,
+   "real_start": 90,
+   "expect": 2
+  },
+  {
+   "name": "a small maximum",
+   "hp": 3,
+   "synced_max": 20,
+   "real_max": 151,
+   "real_start": 151,
+   "expect": 23
+  }
+ ]
+}
