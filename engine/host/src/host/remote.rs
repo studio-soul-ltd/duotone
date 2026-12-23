@@ -910,6 +910,17 @@ impl<'e> Host<'e> {
         }
     }
 
+    /// Together: the place on the field where our side's team slot `slot` battles, its player's own
+    /// (the host's 0, the guest's 1; [`Host::remote_turn`] and [`Host::remote_replaced`] read them
+    /// so). The engine holds it to that place: the games can't show a Pokémon in the partner's.
+    pub(super) fn remote_place(&self, slot: usize) -> Option<usize> {
+        let r = self.remote.as_ref().filter(|r| r.kind == RemoteKind::Together)?;
+        r.team.get(slot).map(|&(owner, _)| match owner {
+            Owner::Host => 0,
+            Owner::Guest => 1,
+        })
+    }
+
     /// The EXP a guest's Pokémon starts the engine's battle with (its own level cap and bank).
     pub(super) fn remote_engine_exp(&self, ident: u32) -> Option<u32> {
         let rewards = self.remote.as_ref()?.guest_engine_rewards.as_ref()?;

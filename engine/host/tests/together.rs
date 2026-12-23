@@ -5,8 +5,8 @@
 //! is ID 0 on the host's game and ID 6, the partner's client, on the guest's). The host's game is
 //! driven by a [`Host`] (with the engine), the guest's by a [`Guest`]; the pieces between them
 //! go through a pretend network (tests/pretend/shared.rs `Net`) that can drop out, or through the
-//! real co-op relay. Level sync's battles together are in tests/together_level_sync.rs. Needs
-//! `make engine-setup` (the battle data).
+//! real co-op relay. Level sync's battles together are in tests/together_level_sync.rs, each player's
+//! own place in tests/together_places.rs. Needs `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
 use duo_engine::affixes::Affixes;

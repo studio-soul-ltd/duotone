@@ -11,14 +11,15 @@
 # (`status_time`: sleep turns from the party; "Engine 1" → "Sleep turns"), and Gen 5's
 # experience (`ExperienceOptions::gen5`: Exp. Share split, trainer ×1.5; "Engine 3: rewards"),
 # and item targets for balls in wild doubles (a foe's location 1-based; an item at an empty
-# foe place goes to another foe; "Plan: balls in wild doubles").
+# foe place goes to another foe; "Plan: balls in wild doubles"), and Pokémon bound to one place on
+# the field (`MonData::field_position`: a battle together's two teams; "Engine 5").
 # An older checkout of upstream is moved over to the fork: its `origin` is pointed at the fork.
 set -e
 URL=https://github.com/studio-soul-ltd/battler.git
-# work/double-catch until it merges: then the fork's `duotone` is fast-forwarded to REV and
+# work/place-owners until it merges: then the fork's `duotone` is fast-forwarded to REV and
 # BRANCH goes back to duotone
-BRANCH=duotone
-REV=54d497ff88a86b870108b09b6612a42fc03238ba
+BRANCH=work/place-owners
+REV=9d8dafe2b23133480103501633fc0a35f490690e
 DIR="$(cd "$(dirname "$0")/.." && pwd)/third_party/battler"
 # Windows (Git Bash): battler's web app, js-clients/, holds a file named "???.png", which
 # Windows can't hold, and git then refuses the whole checkout. There we clone without checking

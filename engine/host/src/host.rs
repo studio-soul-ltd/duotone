@@ -1787,6 +1787,9 @@ impl<'e> Host<'e> {
                     self.sync_engine_mon(r, &mut pm); // VS at level 50 (a cap sync is in the read)
                     let mut member = pm.to_battler(names).with_context(|| format!("side {s} member {k}"))?;
                     member.name = name.clone();
+                    if s == 0 {
+                        member.field_position = self.remote_place(k);
+                    }
                     if !abilities {
                         member.ability = "No Ability".to_owned();
                     }
