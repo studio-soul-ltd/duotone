@@ -532,6 +532,34 @@ fn a_trainers_two_fainted_pokemon_are_replaced_by_its_own_ai() {
 }
 
 #[test]
+fn stealth_rock_after_both_foes_fainted_is_shown_and_the_battle_goes_on() {
+    // our Garchomp's Swift knocks out both of the trainer's front Pokémon, then its slower partner
+    // uses Stealth Rock at a side where nobody stands: the rocks are set as in the game (the
+    // engine once stopped the whole app here, docs/BATTLE_ENGINE.md "A side where nobody stands")
+    const SWIFT: u16 = 129;
+    const STEALTH_ROCK: u16 = 446;
+    const STD_STEALTH_ROCK: u32 = 156;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let plan = vec![vec![Act::Fight(0, 6), Act::Fight(0, 6)]; 6];
+    let foes = (12..16).map(|id| patrat(id, 5)).collect();
+    let ours = vec![mon(0, 445, 108, 100, 24, &[SWIFT]), mon(1, 524, 55, 20, 5, &[STEALTH_ROCK])];
+    let mut game = Game::new(ours, foes, 2, plan);
+    let (result, _) = game.run(&mut h);
+    let rocks = shown(&h).iter().filter(|c| **c == (MESSAGE_STANDARD, vec![STD_STEALTH_ROCK, 1])).count();
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_WON, "{log}");
+    assert_eq!(rocks, 1, "the rocks' message, once\n{log}");
+    // both came down before the rocks, and both replacements were hurt by them
+    let at = |what: &str| log.find(what).unwrap_or_else(|| panic!("no {what:?}\n{log}"));
+    assert_eq!(log[..at("sidestart|side:1|move:Stealth Rock")].matches("  faint|").count(), 2, "{log}");
+    for foe in ["foe,1", "foe,2"] {
+        assert!(log.contains(&format!(",{foe}|from:move:Stealth Rock|")), "{foe} not hurt\n{log}");
+    }
+}
+
+#[test]
 fn the_foe_ai_decides_before_our_choice_reaches_the_engine() {
     // a trainer battle: every turn the log has the Foe AI's choice before ours
     let engine = Engine::load_default().unwrap();
@@ -1419,6 +1447,64 @@ fn a_multi_battle_with_an_ally_whose_ai_chooses() {
     assert!(h.choices.iter().any(|c| c == "ally: move 0,1"), "the ally's AI pick: {:?}\n{log}", h.choices);
     assert!(result == RESULT_WON || result == RESULT_LOST, "{log}");
     assert_eq!(mons.len(), 1, "only our own Pokémon go back to our party");
+}
+
+/// A multi battle (us and an ally trainer against two trainers) played to its end: its result, our
+/// Pokémon after it, who chose what, and the log.
+fn multi_battle(
+    ours: Vec<GameMon>,
+    ally: Vec<GameMon>,
+    foe: Vec<GameMon>,
+    foe2: Vec<GameMon>,
+) -> (u32, Vec<EndMon>, Vec<String>, String) {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host_with(&engine, &data, SETUP_TRAINER, RULE_DOUBLE, CLIENTS_MULTI);
+    let mut game = Game::multi(ours, foe, ally, foe2, vec![]);
+    let (result, mons) = game.run(&mut h);
+    (result, mons, h.choices.clone(), h.take_log().join("\n"))
+}
+
+/// The place in `choices` of a player's last one.
+fn last_choice(choices: &[String], player: &str) -> usize {
+    choices.iter().rposition(|c| c.split(':').next() == Some(player)).expect("the player chose")
+}
+
+#[test]
+fn an_ally_who_fights_on_alone_wins_the_battle_for_us() {
+    // our only Pokémon faints on the first turn; the ally beats four foes, one a turn at most
+    let foes = |id: u8| vec![garchomp(id, 30), garchomp(id + 1, 30)];
+    let (result, mons, choices, log) =
+        multi_battle(vec![patrat(0, 2)], vec![garchomp(6, 100)], foes(12), foes(18));
+    assert_eq!(result, RESULT_WON, "{log}");
+    assert_eq!(mons.iter().map(|m| m.hp).collect::<Vec<_>>(), [0], "ours stays fainted: {log}");
+    assert!(last_choice(&choices, "ally") > last_choice(&choices, "me") + 3, "{choices:?}\n{log}");
+    assert!(!log.contains("refused"), "{log}");
+}
+
+#[test]
+fn an_ally_who_loses_after_us_loses_the_battle() {
+    let (result, mons, choices, log) = multi_battle(
+        vec![patrat(0, 2)],
+        (6..10).map(|id| patrat(id, 5)).collect(),
+        vec![garchomp(12, 80)],
+        vec![garchomp(18, 80)],
+    );
+    assert_eq!(result, RESULT_LOST, "{log}");
+    assert!(mons.iter().all(|m| m.hp == 0), "{log}");
+    assert!(last_choice(&choices, "ally") > last_choice(&choices, "me") + 2, "{choices:?}\n{log}");
+    assert!(!log.contains("refused"), "{log}");
+}
+
+#[test]
+fn we_fight_on_when_our_ally_has_nobody_left() {
+    let foes = |id: u8| vec![garchomp(id, 30), garchomp(id + 1, 30)];
+    let (result, mons, choices, log) =
+        multi_battle(vec![garchomp(0, 100)], vec![patrat(6, 2)], foes(12), foes(18));
+    assert_eq!(result, RESULT_WON, "{log}");
+    assert!(mons[0].hp > 0, "{log}");
+    assert!(last_choice(&choices, "me") > last_choice(&choices, "ally") + 3, "{choices:?}\n{log}");
+    assert!(!log.contains("refused"), "{log}");
 }
 
 #[test]

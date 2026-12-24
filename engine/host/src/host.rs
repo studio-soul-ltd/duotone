@@ -2027,27 +2027,35 @@ impl<'e> Host<'e> {
         if self.remote.is_some() {
             return self.remote_turn(snap);
         }
-        // the foes decide first: their AI never sees what we chose this turn
+        // Only a player the engine waits for chooses: in a multi battle one of a side's two can
+        // have nobody left while the other fights on, the player as well as the ally or a foe. The
+        // clients answer command 3 all the same.
         let waiting = self.battle.as_ref().map_or_default(Battle::waiting_for);
-        let foes: Vec<&'static str> = self.seats.iter().filter(|s| s.side == 1).map(|s| s.ident).collect();
+        // (nobody to ask and no winner: give the battle up, or the menu would come back for ever)
+        if waiting.is_empty() {
+            bail!("the engine waits for nobody, and nobody has won");
+        }
+        let asked = |player: &str| waiting.iter().any(|w| w == player);
+        // the foes decide first: their AI never sees what we chose this turn
+        let foes: Vec<&'static str> =
+            self.seats.iter().filter(|s| s.side == 1 && asked(s.ident)).map(|s| s.ident).collect();
         let mut foe_choices = Vec::new();
         for foe in foes {
-            if waiting.iter().any(|w| w == foe) {
-                let choice = self.foe_ai_choice(foe);
-                foe_choices.push((foe, choice));
-            }
+            let choice = self.foe_ai_choice(foe);
+            foe_choices.push((foe, choice));
         }
-        let mut acts = actions(&snap.answers[0].data);
-        self.refuse_run_items(&mut acts)?;
-        let request = self.request("me");
-        let ours = self.engine_choice("me", &acts, request.as_ref(), true)?;
+        if asked("me") {
+            let mut acts = actions(&snap.answers[0].data);
+            self.refuse_run_items(&mut acts)?;
+            let request = self.request("me");
+            let ours = self.engine_choice("me", &acts, request.as_ref(), true)?;
+            self.choose("me", &ours, true)?;
+        }
         self.mega = [false; 3];
-        self.choose("me", &ours, true)?;
         // a multi battle's ally: its own AI client answered command 3 like ours (the game's
         // trainer AI picks its move and target); a refused pick becomes a random one
-        let ally = self.seats.iter().find(|s| s.ident == "ally").map(|s| s.client as usize);
-        // (an ally with nobody left on the field isn't asked)
-        if let Some(ally) = ally.filter(|_| waiting.iter().any(|w| w == "ally")) {
+        let ally = self.seats.iter().find(|s| s.ident == "ally" && asked(s.ident)).map(|s| s.client as usize);
+        if let Some(ally) = ally {
             let request = self.request("ally");
             let mut acts = actions(&snap.answers[ally].data);
             self.refuse_run_items(&mut acts)?;

@@ -16,10 +16,10 @@
 # An older checkout of upstream is moved over to the fork: its `origin` is pointed at the fork.
 set -e
 URL=https://github.com/studio-soul-ltd/battler.git
-# work/place-owners until it merges: then the fork's `duotone` is fast-forwarded to REV and
+# work/empty-side-target until it merges: then the fork's `duotone` is fast-forwarded to REV and
 # BRANCH goes back to duotone
-BRANCH=work/place-owners
-REV=9d8dafe2b23133480103501633fc0a35f490690e
+BRANCH=work/empty-side-target
+REV=820378888a6cff4fa3b7bb43154bc569be17a011
 DIR="$(cd "$(dirname "$0")/.." && pwd)/third_party/battler"
 # Windows (Git Bash): battler's web app, js-clients/, holds a file named "???.png", which
 # Windows can't hold, and git then refuses the whole checkout. There we clone without checking
