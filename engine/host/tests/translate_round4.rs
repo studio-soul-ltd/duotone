@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use duo_engine_host::lookup::Lookup;
-use duo_engine_host::scq::{Command, id::*};
+use duo_engine_host::scq::{self, Command, id::*};
 use duo_engine_host::translate::*;
 
 const ME: u32 = 0;
@@ -1065,6 +1065,23 @@ fn castform_changes_form_under_its_banner() {
     );
     assert!(out.commands.contains(&c(CHANGE_FORM, &[ME, 2])));
     assert_clean(&out);
+    // knocked out: battler turns the form back after the faint. The sprite is gone, so nothing is shown
+    let hit = "move|mon:Audino,foe,1|name:Tackle|target:Castform,me,1";
+    let faint = [hit, "split|side:0", "damage|mon:Castform,me,1|health:0", "x", "faint|mon:Castform,me,1"];
+    let back = "formechange|mon:Castform,me,1|species:Castform|from:ability:Forecast";
+    let out = t.translate(&lines(&[&faint[..], &[back]].concat()), true);
+    assert_eq!(out.fainted, vec![ME]);
+    let gone = out.commands.iter().position(|c| c.0 == FAINT).expect("it faints");
+    for shown in [ABILITY_POPUP_IN, CHANGE_FORM, ABILITY_POPUP_OUT] {
+        assert!(!out.commands[gone..].iter().any(|c| c.0 == shown), "{}", scq::show(&out.commands));
+    }
+    assert!(!out.commands.contains(&c(SET_MESSAGE, &[222, ME])), "{}", scq::show(&out.commands));
+    assert_clean(&out);
+    // revived and out again: now the sprite changes, still without a banner or a message
+    let again = "switch|player:me|position:1|name:Castform|health:140/281";
+    let out = t.translate(&lines(&[again]), true);
+    assert!(out.commands.contains(&c(CHANGE_FORM, &[ME, 0])), "{}", scq::show(&out.commands));
+    assert!(!out.commands.iter().any(|c| c.0 == ABILITY_POPUP_IN), "{}", scq::show(&out.commands));
 }
 
 #[test]

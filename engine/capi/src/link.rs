@@ -111,8 +111,8 @@ pub struct DuoLinkState {
     pub attached: u8,
     /// A VS battle's winner from our side: 1 we won, 0 lost, -1 a draw, -2 not known.
     pub winner: i32,
-    /// The shared battle running, lingering or pending here: its number (0 none), role (1 host,
-    /// 2 guest), kind (0 together, 1 VS).
+    /// The shared battle running or pending here: its number (0 none), role (1 host, 2 guest),
+    /// kind (0 together, 1 VS).
     pub shared_battle: u32,
     pub shared_role: u32,
     pub shared_kind: u32,
@@ -447,15 +447,32 @@ pub unsafe extern "C" fn duo_link_set_shared(link: *mut DuoLink, shared: *const 
     });
 }
 
-/// One co-op message from the other game (handed to the battle on the next frame).
+/// One co-op message of battle `battle` from the other game (handed to it on the next frame; a
+/// partner who asks for a battle that isn't on here is answered: rooms of two only). 0 = that battle isn't known here
+/// (it may not have started yet): the caller keeps the message and offers it again.
 ///
 /// # Safety
 /// `link` is null or alive; `body` is null or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn duo_link_receive(link: *mut DuoLink, body: *const c_char) {
+pub unsafe extern "C" fn duo_link_receive(link: *mut DuoLink, battle: u32, body: *const c_char) -> c_int {
     // SAFETY: the caller's promises.
-    if let (Some(l), Some(text)) = (unsafe { link.as_mut() }, unsafe { arg(body, "body") }) {
-        l.link.receive(text);
+    match (unsafe { link.as_mut() }, unsafe { arg(body, "body") }) {
+        (Some(l), Some(text)) => c_int::from(l.link.receive(battle, text)),
+        _ => 0,
+    }
+}
+
+/// Shared battle `battle`, which our game was to host, won't start here (the co-op session gave its
+/// start up): the partner's battle ends as ran away, and ours can't start any more. 0 = nothing
+/// happens.
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_refuse_shared(link: *mut DuoLink, battle: u32) {
+    // SAFETY: the caller's promise.
+    if let Some(l) = unsafe { link.as_mut() } {
+        l.link.refuse_shared(battle);
     }
 }
 

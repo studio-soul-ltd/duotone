@@ -1,0 +1,308 @@
+{
+  "_doc": "DRAFT lists (2026-12-23, for Playwright to change; docs/RIFTS_PLAN.md). The daily Rifts (docs/RIFTS.md): what one can be made of. Read by engine/rift (compiled in), which draws a day's Rift from it and refuses a file that could give a broken one. APPEND-ONLY: a save will keep the ids of rooms, archetypes, spots, leaders, legendaries and stars. Add at the end with the next number; never renumber or remove. Take one out with \"retired\": true (never drawn again, still known).",
+  "_levels": "Added to the level cap. foe: a trainer's Pokemon, from-to; its last is always at the top. wild: from-to. boss: the boss, and a leader's best; leader_rest: a leader's other five. RIFTS.md rule 1.",
+  "levels": {"foe": [0, 1], "wild": [0, 1], "boss": 2, "leader_rest": 1},
+  "_size": "How big a Rift is, from-to. rooms: before the boss room, the rest room with them (it is beside the way, the others are on it). grass_rooms: how many of them have wild Pokemon. trainers: in the whole Rift. wild_species: how many kinds of wild Pokemon. leader_team: how many a leader brings (Pick four).",
+  "size": {"rooms": [5, 6], "grass_rooms": [1, 3], "trainers": [5, 7], "wild_species": 5, "leader_team": 6},
+  "_team_size": "Pokemon a trainer has, from a cap on.",
+  "team_size": [
+    {"from_cap": 0, "count": 3},
+    {"from_cap": 41, "count": 4}
+  ],
+  "_find_count": "How many finds a whole Rift has, from-to, from a cap on: RIFTS.md item 3, the amount grows with the cap.",
+  "find_count": [
+    {"from_cap": 0, "count": [3, 4]},
+    {"from_cap": 41, "count": [4, 5]},
+    {"from_cap": 58, "count": [5, 5]}
+  ],
+  "_looks": "DRAFT. What a Rift looks like: one for the whole day, the same for everyone, each as likely as the others. drawings: its rooms' drawings, its zone and its map (a file in src/). wild: its wild Pokemon; the list for a cap is the last whose from_cap it reaches; a Rift draws size.wild_species of it. No species below the level it evolves at.",
+  "looks": [
+    {
+      "id": 1, "key": "cave", "drawings": "rift_rooms.json",
+      "wild": [
+        {
+          "from_cap": 0,
+          "species": [
+            {"species": 527, "name": "Woobat", "weight": 10},
+            {"species": 302, "name": "Sableye", "weight": 8},
+            {"species": 303, "name": "Mawile", "weight": 8},
+            {"species": 605, "name": "Elgyem", "weight": 10},
+            {"species": 529, "name": "Drilbur", "weight": 10},
+            {"species": 622, "name": "Golett", "weight": 8},
+            {"species": 703, "name": "Carbink", "weight": 6},
+            {"species": 610, "name": "Axew", "weight": 4},
+            {"species": 443, "name": "Gible", "weight": 4},
+            {"species": 246, "name": "Larvitar", "weight": 4}
+          ]
+        },
+        {
+          "from_cap": 30,
+          "species": [
+            {"species": 525, "name": "Boldore", "weight": 10},
+            {"species": 302, "name": "Sableye", "weight": 8},
+            {"species": 337, "name": "Lunatone", "weight": 8},
+            {"species": 338, "name": "Solrock", "weight": 8},
+            {"species": 552, "name": "Krokorok", "weight": 10},
+            {"species": 375, "name": "Metang", "weight": 5},
+            {"species": 247, "name": "Pupitar", "weight": 5},
+            {"species": 444, "name": "Gabite", "weight": 5},
+            {"species": 707, "name": "Klefki", "weight": 6},
+            {"species": 436, "name": "Bronzor", "weight": 8}
+          ]
+        },
+        {
+          "from_cap": 41,
+          "species": [
+            {"species": 530, "name": "Excadrill", "weight": 8},
+            {"species": 437, "name": "Bronzong", "weight": 8},
+            {"species": 608, "name": "Lampent", "weight": 8},
+            {"species": 578, "name": "Duosion", "weight": 8},
+            {"species": 553, "name": "Krookodile", "weight": 6},
+            {"species": 611, "name": "Fraxure", "weight": 6},
+            {"species": 680, "name": "Doublade", "weight": 6},
+            {"species": 703, "name": "Carbink", "weight": 8},
+            {"species": 633, "name": "Deino", "weight": 4}
+          ]
+        },
+        {
+          "from_cap": 53,
+          "species": [
+            {"species": 623, "name": "Golurk", "weight": 8},
+            {"species": 579, "name": "Reuniclus", "weight": 8},
+            {"species": 606, "name": "Beheeyem", "weight": 8},
+            {"species": 634, "name": "Zweilous", "weight": 5},
+            {"species": 376, "name": "Metagross", "weight": 4},
+            {"species": 445, "name": "Garchomp", "weight": 4},
+            {"species": 612, "name": "Haxorus", "weight": 4},
+            {"species": 526, "name": "Gigalith", "weight": 8},
+            {"species": 442, "name": "Spiritomb", "weight": 6}
+          ]
+        },
+        {
+          "from_cap": 75,
+          "species": [
+            {"species": 623, "name": "Golurk", "weight": 8},
+            {"species": 442, "name": "Spiritomb", "weight": 8},
+            {"species": 706, "name": "Goodra", "weight": 5},
+            {"species": 149, "name": "Dragonite", "weight": 4},
+            {"species": 248, "name": "Tyranitar", "weight": 4},
+            {"species": 635, "name": "Hydreigon", "weight": 4},
+            {"species": 637, "name": "Volcarona", "weight": 4},
+            {"species": 376, "name": "Metagross", "weight": 5},
+            {"species": 579, "name": "Reuniclus", "weight": 8}
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2, "key": "forest", "drawings": "rift_rooms_forest.json",
+      "wild": [
+        {
+          "from_cap": 0,
+          "species": [
+            {"species": 540, "name": "Sewaddle", "weight": 10},
+            {"species": 543, "name": "Venipede", "weight": 10},
+            {"species": 546, "name": "Cottonee", "weight": 10},
+            {"species": 548, "name": "Petilil", "weight": 10},
+            {"species": 585, "name": "Deerling", "weight": 10},
+            {"species": 590, "name": "Foongus", "weight": 8},
+            {"species": 285, "name": "Shroomish", "weight": 8},
+            {"species": 708, "name": "Phantump", "weight": 6},
+            {"species": 415, "name": "Combee", "weight": 6},
+            {"species": 214, "name": "Heracross", "weight": 4}
+          ]
+        },
+        {
+          "from_cap": 30,
+          "species": [
+            {"species": 585, "name": "Deerling", "weight": 10},
+            {"species": 286, "name": "Breloom", "weight": 8},
+            {"species": 416, "name": "Vespiquen", "weight": 5},
+            {"species": 47, "name": "Parasect", "weight": 8},
+            {"species": 421, "name": "Cherrim", "weight": 8},
+            {"species": 710, "name": "Pumpkaboo", "weight": 8},
+            {"species": 288, "name": "Vigoroth", "weight": 8},
+            {"species": 217, "name": "Ursaring", "weight": 5},
+            {"species": 127, "name": "Pinsir", "weight": 5},
+            {"species": 214, "name": "Heracross", "weight": 5}
+          ]
+        },
+        {
+          "from_cap": 41,
+          "species": [
+            {"species": 586, "name": "Sawsbuck", "weight": 10},
+            {"species": 545, "name": "Scolipede", "weight": 8},
+            {"species": 591, "name": "Amoonguss", "weight": 8},
+            {"species": 673, "name": "Gogoat", "weight": 8},
+            {"species": 549, "name": "Lilligant", "weight": 6},
+            {"species": 547, "name": "Whimsicott", "weight": 6},
+            {"species": 709, "name": "Trevenant", "weight": 6},
+            {"species": 571, "name": "Zoroark", "weight": 4},
+            {"species": 542, "name": "Leavanny", "weight": 8}
+          ]
+        },
+        {
+          "from_cap": 53,
+          "species": [
+            {"species": 465, "name": "Tangrowth", "weight": 8},
+            {"species": 469, "name": "Yanmega", "weight": 6},
+            {"species": 45, "name": "Vileplume", "weight": 8},
+            {"species": 71, "name": "Victreebel", "weight": 8},
+            {"species": 589, "name": "Escavalier", "weight": 6},
+            {"species": 617, "name": "Accelgor", "weight": 6},
+            {"species": 289, "name": "Slaking", "weight": 4},
+            {"species": 709, "name": "Trevenant", "weight": 8},
+            {"species": 254, "name": "Sceptile", "weight": 4}
+          ]
+        },
+        {
+          "from_cap": 75,
+          "species": [
+            {"species": 465, "name": "Tangrowth", "weight": 8},
+            {"species": 275, "name": "Shiftry", "weight": 8},
+            {"species": 407, "name": "Roserade", "weight": 6},
+            {"species": 469, "name": "Yanmega", "weight": 6},
+            {"species": 470, "name": "Leafeon", "weight": 5},
+            {"species": 3, "name": "Venusaur", "weight": 4},
+            {"species": 254, "name": "Sceptile", "weight": 4},
+            {"species": 389, "name": "Torterra", "weight": 4},
+            {"species": 497, "name": "Serperior", "weight": 4}
+          ]
+        }
+      ]
+    }
+  ],
+  "_rooms": "DRAFT. look: the look they belong to; a Rift's rooms are all of its day's look. trainers, finds: how many places the room has for each. grass: wild Pokemon live there. rest: the look's rest room, a house with a bed (docs/RIFTS_PLAN.md \"The rest room\"): one a look, a side room off the middle room of the way in every Rift, with nobody to fight. The room itself is drawn in its look's file.",
+  "rooms": [
+    {"id": 1, "key": "crossroads", "look": "cave", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 2, "key": "pillars", "look": "cave", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 3, "key": "ledge_hall", "look": "cave", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 4, "key": "still_pool", "look": "cave", "trainers": 1, "finds": 2, "grass": false},
+    {"id": 5, "key": "rubble", "look": "cave", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 6, "key": "long_gallery", "look": "cave", "trainers": 2, "finds": 1, "grass": false},
+    {"id": 7, "key": "mossy_hollow", "look": "cave", "trainers": 2, "finds": 1, "grass": true},
+    {"id": 8, "key": "root_chamber", "look": "cave", "trainers": 2, "finds": 2, "grass": true},
+    {"id": 9, "key": "dust_hall", "look": "cave", "trainers": 2, "finds": 1, "grass": true},
+    {"id": 10, "key": "overgrown_ruin", "look": "cave", "trainers": 2, "finds": 2, "grass": true},
+    {"id": 11, "key": "fairy_ring", "look": "forest", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 12, "key": "lily_pond", "look": "forest", "trainers": 1, "finds": 2, "grass": false},
+    {"id": 13, "key": "tall_meadow", "look": "forest", "trainers": 2, "finds": 1, "grass": true},
+    {"id": 14, "key": "old_grove", "look": "forest", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 15, "key": "paved_court", "look": "forest", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 16, "key": "twin_ponds", "look": "forest", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 17, "key": "orchard", "look": "forest", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 18, "key": "hedge_maze", "look": "forest", "trainers": 2, "finds": 2, "grass": true},
+    {"id": 19, "key": "flower_rows", "look": "forest", "trainers": 2, "finds": 2, "grass": false},
+    {"id": 20, "key": "thicket", "look": "forest", "trainers": 2, "finds": 1, "grass": true},
+    {"id": 21, "key": "reed_bank", "look": "forest", "trainers": 2, "finds": 2, "grass": true},
+    {"id": 22, "key": "rest_cave", "look": "cave", "trainers": 0, "finds": 0, "grass": false, "rest": true},
+    {"id": 23, "key": "rest_forest", "look": "forest", "trainers": 0, "finds": 0, "grass": false, "rest": true}
+  ],
+  "_archetypes": "DRAFT. One is drawn for all of a Rift's trainers. key: src/vgc/teams.json archetypes.",
+  "archetypes": [
+    {"id": 1, "key": "balance"},
+    {"id": 2, "key": "setup"},
+    {"id": 3, "key": "hyper_offense"},
+    {"id": 4, "key": "stall"},
+    {"id": 5, "key": "good_stuff"},
+    {"id": 6, "key": "trick_room"},
+    {"id": 7, "key": "tailwind"},
+    {"id": 8, "key": "fake_out"},
+    {"id": 9, "key": "redirect"},
+    {"id": 10, "key": "rain"},
+    {"id": 11, "key": "sun"},
+    {"id": 12, "key": "sand"},
+    {"id": 13, "key": "hail"}
+  ],
+  "_spots": "DRAFT. Where a Rift may open. badges: open to players with this many. On purpose the badge of the Gym PAST the place, so whoever has it has walked there. flag (optional, a number): a story flag that must be set too.",
+  "spots": [
+    {"id": 1, "key": "route_19", "name": "Route 19", "badges": 1},
+    {"id": 2, "key": "route_20", "name": "Route 20", "badges": 1},
+    {"id": 3, "key": "floccesy_ranch", "name": "Floccesy Ranch", "badges": 1},
+    {"id": 4, "key": "virbank_complex", "name": "Virbank Complex", "badges": 2},
+    {"id": 5, "key": "route_4", "name": "Route 4", "badges": 4},
+    {"id": 6, "key": "desert_resort", "name": "Desert Resort", "badges": 4},
+    {"id": 7, "key": "route_5", "name": "Route 5", "badges": 5},
+    {"id": 8, "key": "route_6", "name": "Route 6", "badges": 6},
+    {"id": 9, "key": "chargestone_cave", "name": "Chargestone Cave", "badges": 6},
+    {"id": 10, "key": "route_7", "name": "Route 7", "badges": 7},
+    {"id": 11, "key": "route_13", "name": "Route 13", "badges": 7},
+    {"id": 12, "key": "route_9", "name": "Route 9", "badges": 8},
+    {"id": 13, "key": "route_21", "name": "Route 21", "badges": 8}
+  ],
+  "_finds": "DRAFT. What lies in a Rift, by weight, for caps from from_cap to to_cap (left out: no end). count: how many lie there; one more from each cap in more_from on. Currency items come in with the prizes. The candies (docs/ITEMS.md): small early, larger at higher caps.",
+  "finds": [
+    {"item": 26, "name": "Super Potion", "from_cap": 0, "to_cap": 35, "weight": 10, "count": 2},
+    {"item": 25, "name": "Hyper Potion", "from_cap": 30, "weight": 10, "count": 2, "more_from": [53]},
+    {"item": 27, "name": "Full Heal", "from_cap": 0, "weight": 8, "count": 2, "more_from": [46]},
+    {"item": 28, "name": "Revive", "from_cap": 0, "weight": 8, "count": 1, "more_from": [46]},
+    {"item": 29, "name": "Max Revive", "from_cap": 46, "weight": 5, "count": 1, "more_from": [75]},
+    {"item": 38, "name": "Ether", "from_cap": 0, "to_cap": 40, "weight": 6, "count": 1},
+    {"item": 39, "name": "Max Ether", "from_cap": 41, "weight": 5, "count": 1, "more_from": [58]},
+    {"item": 13, "name": "Dusk Ball", "from_cap": 0, "weight": 8, "count": 3, "more_from": [36, 53]},
+    {"item": 50, "name": "Rare Candy", "from_cap": 0, "weight": 3, "count": 1, "more_from": [53]},
+    {"item": 51, "name": "PP Up", "from_cap": 30, "weight": 3, "count": 1},
+    {"item": 91, "name": "Star Piece", "from_cap": 0, "weight": 4, "count": 1, "more_from": [46]},
+    {"item": 157, "name": "Lum Berry", "from_cap": 0, "weight": 6, "count": 2, "more_from": [46]},
+    {"item": 158, "name": "Sitrus Berry", "from_cap": 0, "weight": 6, "count": 2, "more_from": [36, 58]},
+    {"item": 699, "name": "Bitter Drop", "from_cap": 0, "to_cap": 35, "weight": 2, "count": 2, "more_from": [30]},
+    {"item": 702, "name": "Salty Drop", "from_cap": 0, "to_cap": 35, "weight": 2, "count": 2, "more_from": [30]},
+    {"item": 705, "name": "Sour Drop", "from_cap": 0, "to_cap": 35, "weight": 2, "count": 2, "more_from": [30]},
+    {"item": 708, "name": "Spicy Drop", "from_cap": 0, "to_cap": 35, "weight": 2, "count": 2, "more_from": [30]},
+    {"item": 711, "name": "Sweet Drop", "from_cap": 0, "to_cap": 35, "weight": 2, "count": 2, "more_from": [30]},
+    {"item": 714, "name": "Minty Drop", "from_cap": 0, "to_cap": 35, "weight": 2, "count": 2, "more_from": [30]},
+    {"item": 700, "name": "Bitter Candy", "from_cap": 30, "to_cap": 52, "weight": 2, "count": 2, "more_from": [41]},
+    {"item": 703, "name": "Salty Candy", "from_cap": 30, "to_cap": 52, "weight": 2, "count": 2, "more_from": [41]},
+    {"item": 706, "name": "Sour Candy", "from_cap": 30, "to_cap": 52, "weight": 2, "count": 2, "more_from": [41]},
+    {"item": 709, "name": "Spicy Candy", "from_cap": 30, "to_cap": 52, "weight": 2, "count": 2, "more_from": [41]},
+    {"item": 712, "name": "Sweet Candy", "from_cap": 30, "to_cap": 52, "weight": 2, "count": 2, "more_from": [41]},
+    {"item": 715, "name": "Minty Candy", "from_cap": 30, "to_cap": 52, "weight": 2, "count": 2, "more_from": [41]},
+    {"item": 701, "name": "Bitter Bar", "from_cap": 46, "weight": 1, "count": 1, "more_from": [75]},
+    {"item": 704, "name": "Salty Bar", "from_cap": 46, "weight": 1, "count": 1, "more_from": [75]},
+    {"item": 707, "name": "Sour Bar", "from_cap": 46, "weight": 1, "count": 1, "more_from": [75]},
+    {"item": 710, "name": "Spicy Bar", "from_cap": 46, "weight": 1, "count": 1, "more_from": [75]},
+    {"item": 713, "name": "Sweet Bar", "from_cap": 46, "weight": 1, "count": 1, "more_from": [75]},
+    {"item": 716, "name": "Minty Bar", "from_cap": 46, "weight": 1, "count": 1, "more_from": [75]}
+  ],
+  "_boss": "RIFTS.md item 14. weights: how likely each pool is; an empty pool gives its share to the others. leaders: in badge order, only those the player has beaten. legendaries: no species a Handmade dungeon has or is planned to have (Dialga, Palkia, Kyogre, Groudon, Lugia, Ho-Oh); at most 64 ids. stars: DRAFT sets, shiny, Legendary rarity (6 to 8 affixes, at most 4 a kind: src/affixes.json keys); at most 64 ids. from_cap: not before this cap. The rest of a set (moves, item) comes with work/rift-bosses.",
+  "boss": {
+    "weights": {"leader": 1, "legendary": 1, "star": 1},
+    "leaders": [
+      {"id": 1, "key": "cheren", "name": "Cheren"},
+      {"id": 2, "key": "roxie", "name": "Roxie"},
+      {"id": 3, "key": "burgh", "name": "Burgh"},
+      {"id": 4, "key": "elesa", "name": "Elesa"},
+      {"id": 5, "key": "clay", "name": "Clay"},
+      {"id": 6, "key": "skyla", "name": "Skyla"},
+      {"id": 7, "key": "drayden", "name": "Drayden"},
+      {"id": 8, "key": "marlon", "name": "Marlon"}
+    ],
+    "legendaries": [
+      {"id": 1, "key": "articuno", "species": 144, "name": "Articuno", "from_cap": 0},
+      {"id": 2, "key": "zapdos", "species": 145, "name": "Zapdos", "from_cap": 0},
+      {"id": 3, "key": "moltres", "species": 146, "name": "Moltres", "from_cap": 0},
+      {"id": 4, "key": "raikou", "species": 243, "name": "Raikou", "from_cap": 0},
+      {"id": 5, "key": "entei", "species": 244, "name": "Entei", "from_cap": 0},
+      {"id": 6, "key": "suicune", "species": 245, "name": "Suicune", "from_cap": 0},
+      {"id": 7, "key": "cobalion", "species": 638, "name": "Cobalion", "from_cap": 0},
+      {"id": 8, "key": "terrakion", "species": 639, "name": "Terrakion", "from_cap": 0},
+      {"id": 9, "key": "virizion", "species": 640, "name": "Virizion", "from_cap": 0},
+      {"id": 10, "key": "cresselia", "species": 488, "name": "Cresselia", "from_cap": 30},
+      {"id": 11, "key": "heatran", "species": 485, "name": "Heatran", "from_cap": 30},
+      {"id": 12, "key": "mewtwo", "species": 150, "name": "Mewtwo", "from_cap": 53},
+      {"id": 13, "key": "rayquaza", "species": 384, "name": "Rayquaza", "from_cap": 53},
+      {"id": 14, "key": "xerneas", "species": 716, "name": "Xerneas", "from_cap": 58},
+      {"id": 15, "key": "yveltal", "species": 717, "name": "Yveltal", "from_cap": 58}
+    ],
+    "stars": [
+      {"id": 1, "key": "garchomp", "species": 445, "name": "Garchomp", "from_cap": 46, "affixes": ["reshiram", "thundurus", "landorus", "brawler", "unshaken", "finisher"]},
+      {"id": 2, "key": "scizor", "species": 212, "name": "Scizor", "from_cap": 24, "affixes": ["cobalion", "virizion", "jirachi", "brawler", "opener", "stout"]},
+      {"id": 3, "key": "breloom", "species": 286, "name": "Breloom", "from_cap": 24, "affixes": ["thundurus", "victini", "tornadus", "brawler", "swift", "avenger"]},
+      {"id": 4, "key": "gengar", "species": 94, "name": "Gengar", "from_cap": 24, "affixes": ["kyurem", "jirachi", "darkrai", "marksman", "swift", "trickster"]},
+      {"id": 5, "key": "excadrill", "species": 530, "name": "Excadrill", "from_cap": 30, "affixes": ["landorus", "terrakion", "cobalion", "weathered", "swift", "finisher"]},
+      {"id": 6, "key": "talonflame", "species": 663, "name": "Talonflame", "from_cap": 36, "affixes": ["reshiram", "jirachi", "tornadus", "brawler", "opener", "bodyguard"]},
+      {"id": 7, "key": "dragonite", "species": 149, "name": "Dragonite", "from_cap": 53, "affixes": ["zekrom", "cobalion", "cresselia", "brawler", "unshaken", "survivor"]},
+      {"id": 8, "key": "volcarona", "species": 637, "name": "Volcarona", "from_cap": 58, "affixes": ["cresselia", "victini", "cobalion", "marksman", "sentinel", "stout"]}
+    ]
+  }
+}

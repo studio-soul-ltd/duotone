@@ -244,11 +244,9 @@ impl PartyMon {
             .with_context(|| format!("species {} form {}", self.species, self.form))?;
         let ability =
             names.abilities.name(self.ability).with_context(|| format!("ability {}", self.ability))?;
+        let item = names.held_item(self.item)?;
         // Rust note: `then` on a `bool` gives `Some(..)` when it's true and `None` when not;
         // `transpose` turns `Option<Result<..>>` into `Result<Option<..>>` so `?` can be used.
-        let item = (self.item != 0)
-            .then(|| names.items.name(self.item).with_context(|| format!("item {}", self.item)))
-            .transpose()?;
         let ball = (self.ball != 0)
             .then(|| names.items.name(self.ball).with_context(|| format!("ball {}", self.ball)))
             .transpose()?;

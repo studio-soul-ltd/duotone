@@ -162,6 +162,10 @@ pub struct AiConfig {
     /// same seed gives the same battle on any computer, however busy. `None` (the game) = stop
     /// when the budget is used.
     pub max_choices: Option<usize>,
+    /// The Pokémon it always brings and leads with at Team preview, as its place in the party
+    /// (0 = first), whatever the other side shows: a trainer whose plan hangs on it. `None` =
+    /// choose freely. Only in a double battle ([`FoeAi::team_pick`]).
+    pub leads_with: Option<usize>,
 }
 
 impl AiConfig {
@@ -170,7 +174,7 @@ impl AiConfig {
             Level::Leader => Duration::from_millis(300),
             _ => Duration::from_millis(200),
         };
-        AiConfig { level, archetype, budget, seed, max_choices: None }
+        AiConfig { level, archetype, budget, seed, max_choices: None, leads_with: None }
     }
 }
 
@@ -530,6 +534,9 @@ impl FoeAi {
     /// two (one in singles) with the best score plus a lead bonus for what works on turn one
     /// (Fake Out, Intimidate, Tailwind / Trick Room, Follow Me / Rage Powder, weather abilities).
     /// A little noise (≤ 0.04) keeps it from always bringing the same four.
+    ///
+    /// [`AiConfig::leads_with`] comes first of all, in a double battle; the rules above choose the
+    /// others. In a single battle it stands for nothing: there's no partner to lead beside.
     fn team_pick(&mut self, base: &mut Battle, state: &State, max: Option<usize>) -> String {
         let mine: Vec<&MonView> = state.side(0).collect();
         let theirs: Vec<&MonView> = state.side(1).collect();
@@ -546,13 +553,16 @@ impl FoeAi {
             let score = sum / theirs.len().max(1) as f32 + 0.04 * (self.rng.below(1000) as f32 / 1000.0);
             scored.push((score, score + lead_bonus(m), m.team_position));
         }
-        // the ones it brings: the best `max` by score
-        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let always = self.config.leads_with.filter(|_| state.places > 1);
+        // the ones it brings: the one it always leads with, then the best by score
+        // Rust note: tuples compare left to right and `false` sorts before `true`, so
+        // "isn't the one" puts the one first.
+        scored.sort_by(|a, b| (Some(a.2) != always).cmp(&(Some(b.2) != always)).then(b.0.total_cmp(&a.0)));
         scored.truncate(max);
         // the leads first (best lead score), then the rest by score
         let leads = state.places.min(scored.len());
         let mut by_lead = scored.clone();
-        by_lead.sort_by(|a, b| b.1.total_cmp(&a.1));
+        by_lead.sort_by(|a, b| (Some(a.2) != always).cmp(&(Some(b.2) != always)).then(b.1.total_cmp(&a.1)));
         let mut order: Vec<usize> = by_lead.iter().take(leads).map(|s| s.2).collect();
         for s in &scored {
             if !order.contains(&s.2) {

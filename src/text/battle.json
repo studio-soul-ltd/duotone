@@ -781,6 +781,24 @@
     "The foe's {code 0102 0} rallies\nfor its fallen partner!"
    ],
    "_why": "a run's Rally (B8): its partner fainted, its Attack and Sp. Atk rise (activate|mon:X|condition:Run rally, then the boosts); translate/runs.rs"
+  },
+  "currency_drop": {
+   "line": 1450,
+   "text": [
+    "{code 0102 0}\nwas carrying one {code 0109 1}!",
+    "The wild {code 0102 0}\nwas carrying one {code 0109 1}!",
+    "The foe's {code 0102 0}\nwas carrying one {code 0109 1}!"
+   ],
+   "_why": "the affix items' drops (docs/CURRENCY_ITEMS.md 'Drops'): a wild Pokemon knocked out drops one (argument 1); engine/host/src/loot.rs. DRAFT for Playwright"
+  },
+  "drop_no_room": {
+   "line": 1453,
+   "text": [
+    "No room in the Bag for\n{code 0102 0}'s {code 0109 1}!",
+    "No room in the Bag for the\nwild {code 0102 0}'s {code 0109 1}!",
+    "No room in the Bag for the\nfoe {code 0102 0}'s {code 0109 1}!"
+   ],
+   "_why": "said instead of loot_drop / currency_drop when the Bag is full: the item isn't given; engine/host/src/translate.rs say_no_room. DRAFT for Playwright"
   }
  },
  "std": {

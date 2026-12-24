@@ -119,3 +119,83 @@ fn with_four_or_fewer_you_bring_them_all() {
     assert!(log.contains("teamsize|player:me|size:3"), "{log}");
     assert!(log.contains("teamsize|player:foe|size:4"), "{log}");
 }
+
+/// Elesa's six (src/vgc/teams.json): Pachirisu, the first, pulls the attacks onto itself.
+fn elesa() -> battler::TeamData {
+    team(&[
+        ("Pachirisu", "Volt Absorb", None, &["Follow Me", "Thunderbolt", "Nuzzle", "Protect"]),
+        ("Ampharos", "Static", None, &["Electro Ball", "Cotton Spore", "Confuse Ray", "Protect"]),
+        ("Zebstrika", "Lightning Rod", None, &["Shock Wave", "Flame Charge", "Stomp", "Protect"]),
+        ("Emolga", "Static", None, &["Helping Hand", "Aerial Ace", "Nuzzle", "Protect"]),
+        ("Milotic", "Cute Charm", None, &["Water Pulse", "Disarming Voice", "Attract", "Protect"]),
+        ("Roserade", "Poison Point", None, &["Mega Drain", "Leech Seed", "Stun Spore", "Protect"]),
+    ])
+}
+
+/// Players' teams that ask for different fours, one of them all Ground (nothing Electric does well
+/// there, so Pachirisu would stay home).
+fn players_teams() -> Vec<battler::TeamData> {
+    vec![
+        player(&["Tackle", "Ember"], None),
+        cheren(),
+        team(&[
+            ("Sandile", "Moxie", None, &["Bulldoze", "Bite"]),
+            ("Drilbur", "Sand Rush", None, &["Dig", "Metal Claw"]),
+            ("Palpitoad", "Swift Swim", None, &["Mud Shot", "Bubble Beam"]),
+            ("Rhyhorn", "Rock Head", None, &["Bulldoze", "Stomp"]),
+            ("Cubone", "Rock Head", None, &["Bulldoze", "Headbutt"]),
+            ("Gligar", "Sand Veil", None, &["Quick Attack", "Knock Off"]),
+        ]),
+    ]
+}
+
+/// What the foe picks from `foe` against `me`, always leading with `leads_with`.
+fn picks(
+    format: Format,
+    me: battler::TeamData,
+    foe: battler::TeamData,
+    leads_with: Option<usize>,
+    seed: u64,
+) -> Vec<usize> {
+    let engine = Engine::load_default().unwrap();
+    let mut battle = engine.start_picking(&Setup { format, ..setup(me, foe) }, 4).unwrap();
+    let mut config = AiConfig::new(Level::Leader, Archetype::Redirect, seed);
+    config.leads_with = leads_with;
+    let mut ai = FoeAi::new(config);
+    ai.observe(&battle.new_log());
+    let choice = ai.choose(&battle, "foe", "me").unwrap().unwrap();
+    battle.choose("foe", &choice).unwrap(); // the battle takes it
+    choice.trim_start_matches("team ").split(' ').map(|n| n.parse().unwrap()).collect()
+}
+
+#[test]
+fn a_trainer_told_so_always_brings_and_leads_with_that_pokemon() {
+    let mut free_left_it_out = false;
+    for me in players_teams() {
+        for seed in 1..=5 {
+            let told = picks(Format::Doubles, me.clone(), elesa(), Some(0), seed);
+            assert_eq!(told[0], 0, "Pachirisu leads: {told:?}");
+            // the rule only makes room: the other three are the best three of a free pick
+            let free = picks(Format::Doubles, me.clone(), elesa(), None, seed);
+            let mut others: Vec<usize> = free.iter().copied().filter(|&k| k != 0).collect();
+            if others.len() == 4 {
+                free_left_it_out = true;
+                assert!(told[1..].iter().all(|k| others.contains(k)), "{told:?} from {free:?}");
+            } else {
+                let mut kept = told[1..].to_vec();
+                kept.sort_unstable();
+                others.sort_unstable();
+                assert_eq!(kept, others, "the same four either way");
+            }
+        }
+    }
+    assert!(free_left_it_out, "no team here makes her leave Pachirisu home: the test proves nothing");
+}
+
+#[test]
+fn a_single_battle_has_no_partner_to_lead_beside_so_the_choice_stays_free() {
+    for me in players_teams() {
+        let told = picks(Format::Singles, me.clone(), elesa(), Some(0), 3);
+        assert_eq!(told, picks(Format::Singles, me, elesa(), None, 3));
+    }
+}

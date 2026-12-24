@@ -216,6 +216,12 @@ impl Battle<'_> {
         })
     }
 
+    /// The seed the battle was started with, the one its record keeps (`None` as for
+    /// [`Battle::record`]).
+    pub fn seed(&self) -> Option<u64> {
+        self.rec.as_ref()?.setup.seed
+    }
+
     /// The choices sent so far (cheap: no log copy).
     pub fn recorded_choices(&self) -> usize {
         self.rec.as_ref().map_or(0, |r| r.choices.len())

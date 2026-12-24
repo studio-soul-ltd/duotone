@@ -12,14 +12,13 @@
 # experience (`ExperienceOptions::gen5`: Exp. Share split, trainer ×1.5; "Engine 3: rewards"),
 # and item targets for balls in wild doubles (a foe's location 1-based; an item at an empty
 # foe place goes to another foe; "Plan: balls in wild doubles"), and Pokémon bound to one place on
-# the field (`MonData::field_position`: a battle together's two teams; "Engine 5").
+# the field (`MonData::field_position`: a battle together's two teams; "Engine 5"), and a player with
+# more than one place in a multi battle (`PlayerOptions::active_positions`; "One rule for the places").
 # An older checkout of upstream is moved over to the fork: its `origin` is pointed at the fork.
 set -e
 URL=https://github.com/studio-soul-ltd/battler.git
-# work/empty-side-target until it merges: then the fork's `duotone` is fast-forwarded to REV and
-# BRANCH goes back to duotone
-BRANCH=work/empty-side-target
-REV=820378888a6cff4fa3b7bb43154bc569be17a011
+BRANCH=duotone
+REV=633fe86d6ca143d9d48a78c8455ad02004648c4f
 DIR="$(cd "$(dirname "$0")/.." && pwd)/third_party/battler"
 # Windows (Git Bash): battler's web app, js-clients/, holds a file named "???.png", which
 # Windows can't hold, and git then refuses the whole checkout. There we clone without checking
@@ -55,6 +54,10 @@ if [ "$(git -C "$DIR" remote get-url origin)" != "$URL" ]; then
     echo "battler: pointing $DIR at our fork ($URL)"
     git -C "$DIR" remote set-url origin "$URL"
 fi
+# Every commit made in this clone goes to a public repo: Studio Soul's identity, never a person's
+# (this clone's own config; tools/release/scan_battler.py checks it before a push).
+git -C "$DIR" config user.name "Studio Soul"
+git -C "$DIR" config user.email "364579092+studio-soul-ltd@users.noreply.github.com"
 # Already there (no network needed)? Otherwise from the reference clone, else the branch on GitHub.
 has_rev() { [ "$(git -C "$DIR" rev-parse -q --verify "$REV^{commit}" 2>/dev/null)" = "$REV" ]; }
 if ! has_rev && [ -n "$REF" ]; then

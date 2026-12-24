@@ -32,15 +32,19 @@ fn tier(records: &[Vec<u8>], partner: i32, off: i32) -> i32 {
 
 #[test]
 fn the_party_tier_of_records_in_ram() {
-    let gifted = |pid| record(pid, 2, false);
-    assert_eq!(tier(&[gifted(1), gifted(2)], 0, 0), 0, "two Gifted: none");
-    assert_eq!(tier(&[gifted(1), gifted(2), gifted(3)], 0, 0), 2, "three Gifted");
-    assert_eq!(tier(&[gifted(1), gifted(2), record(3, 2, true)], 0, 0), 0, "an Egg is plain");
-    assert_eq!(tier(&[gifted(1), gifted(2), record(3, 4, false)], 0, 0), 2);
-    assert_eq!(tier(&[gifted(1), gifted(2), vec![0; PARTY_SIZE]], 0, 0), 0, "an empty slot is plain");
-    assert_eq!(tier(&[gifted(1)], 3, 0), 3, "the partner's higher tier");
-    assert_eq!(tier(&[gifted(1), gifted(2), gifted(3)], 9, 0), 2, "a partner above 4 is none");
-    assert_eq!(tier(&[gifted(1), gifted(2), gifted(3)], 4, 1), 0, "affixes off");
+    // a party of six: five Gifted and this one
+    let five_and = |last: Vec<u8>| -> Vec<Vec<u8>> {
+        (1..6).map(|pid| record(pid, 2, false)).chain(std::iter::once(last)).collect()
+    };
+    let six = five_and(record(6, 2, false));
+    assert_eq!(tier(&six[..5], 0, 0), 0, "five Gifted: none");
+    assert_eq!(tier(&six, 0, 0), 2, "six Gifted");
+    assert_eq!(tier(&five_and(record(6, 2, true)), 0, 0), 0, "an Egg is plain");
+    assert_eq!(tier(&five_and(record(6, 4, false)), 0, 0), 2);
+    assert_eq!(tier(&five_and(vec![0; PARTY_SIZE]), 0, 0), 0, "an empty slot is plain");
+    assert_eq!(tier(&six[..1], 3, 0), 3, "the partner's higher tier");
+    assert_eq!(tier(&six, 9, 0), 2, "a partner above 4 is none");
+    assert_eq!(tier(&six, 4, 1), 0, "affixes off");
     assert_eq!(tier(&[], 0, 0), 0);
     // SAFETY: null with no records is allowed; the others are refused before reading.
     unsafe {
@@ -68,15 +72,18 @@ fn the_count_to_the_next_tier_of_records_in_ram() {
         // SAFETY: `bytes` holds `records.len()` records of 220 bytes.
         json(unsafe { duo_party_tier_json(bytes.as_ptr(), records.len() as i32, partner, off) })
     };
-    let v = progress(&[record(1, 2, false), record(2, 2, false), record(3, 1, false)], 0, 0);
+    let five_and = |rarity, last: Vec<u8>| -> Vec<Vec<u8>> {
+        (1..6).map(|pid| record(pid, rarity, false)).chain(std::iter::once(last)).collect()
+    };
+    let v = progress(&five_and(2, record(6, 1, false)), 0, 0);
     assert_eq!(
-        (v["tier"].as_str(), v["next_word"].as_str(), v["reach"].as_u64()),
-        (Some("trained"), Some("Gifted"), Some(2))
+        (v["tier"].as_str(), v["next_word"].as_str(), v["reach"].as_u64(), v["min_count"].as_u64()),
+        (Some("trained"), Some("Gifted"), Some(5), Some(6))
     );
-    let v = progress(&[record(1, 3, false), record(2, 3, false), record(3, 3, true)], 0, 0);
+    let v = progress(&five_and(3, record(6, 3, true)), 0, 0);
     assert_eq!(
         (v["tier"].as_str(), v["next"].as_str(), v["reach"].as_u64()),
-        (Some("none"), Some("trained"), Some(2)),
+        (Some("none"), Some("trained"), Some(5)),
         "an Egg doesn't count"
     );
     let v = progress(&[record(1, 4, false)], 3, 0);

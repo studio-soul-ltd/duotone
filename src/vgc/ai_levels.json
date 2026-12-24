@@ -1,6 +1,7 @@
 {
-  "_doc": "Written by tools/gen_ai_levels.py (make ai-levels) from src/vgc/teams.json and src/data/trainers: each Gym / Leader trainer's Foe AI level and archetype, and the affixes set by hand on trainers' Pokemon (Engine 9; per party slot). A trainer not listed plays at the 'route' level; wild Pokemon at 'wild'. Read by engine/host/src/ai_levels.rs (compiled in). Don't edit: set 'ai_level' on the trainer in teams.json instead. 'badges': every trainer's badges when met (the EV ceiling its Pokemon get, engine/host/src/ev_ceiling.rs; set 'ev_badges' on the trainer in teams.json to change one).",
+  "_doc": "Written by tools/gen_ai_levels.py (make ai-levels) from src/vgc/teams.json and src/data/trainers: each Gym / Leader trainer's Foe AI level and archetype, and the affixes set by hand on trainers' Pokemon (Engine 9; per party slot). A trainer not listed plays at the 'route' level, a facility's (Battle Subway, World Tournament) at the 'facility' level; wild Pokemon at 'wild'. Read by engine/host/src/ai_levels.rs (compiled in). Don't edit: set 'ai_level' on the trainer in teams.json instead. 'badges': every trainer's badges when met (the EV ceiling its Pokemon get, engine/host/src/ev_ceiling.rs; set 'ev_badges' on the trainer in teams.json to change one).",
   "default": "route",
+  "facility": "gym",
   "trainers": {
     "4": {
       "level": "gym",
@@ -80,12 +81,58 @@
     "153": {
       "level": "leader",
       "archetype": "redirect",
-      "who": "Leader Elesa"
+      "who": "Leader Elesa",
+      "leads_with": 0
     },
     "154": {
       "level": "leader",
       "archetype": "hyper_offense",
-      "who": "Leader Burgh"
+      "who": "Leader Burgh",
+      "affixes": [
+        {
+          "species": 313,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 595,
+          "rarity": "trained",
+          "list": [
+            "kyurem"
+          ]
+        },
+        {
+          "species": 402,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        },
+        {
+          "species": 557,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 541,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 542,
+          "rarity": "gifted",
+          "list": [
+            "terrakion",
+            "brawler"
+          ]
+        }
+      ]
     },
     "155": {
       "level": "leader",
@@ -669,10 +716,210 @@
       "archetype": "tailwind",
       "who": "Champion Iris"
     },
+    "343": {
+      "level": "route",
+      "archetype": "sand",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 450,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 28,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "344": {
+      "level": "gym",
+      "archetype": "trick_room",
+      "who": "Team Plasma Colress",
+      "affixes": [
+        {
+          "species": 606,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 376,
+          "rarity": "trained",
+          "list": [
+            "brawler"
+          ]
+        },
+        {
+          "species": 462,
+          "rarity": "trained",
+          "list": [
+            "marksman"
+          ]
+        },
+        {
+          "species": 604,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 437,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 601,
+          "rarity": "champion",
+          "list": [
+            "landorus",
+            "swift",
+            "brawler",
+            "finisher"
+          ]
+        }
+      ]
+    },
+    "345": {
+      "level": "leader",
+      "archetype": "good_stuff",
+      "who": "Team Plasma Ghetsis",
+      "affixes": [
+        null,
+        {
+          "species": 563,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        null,
+        null,
+        null,
+        {
+          "species": 635,
+          "rarity": "legendary",
+          "list": [
+            "giratina",
+            "jirachi",
+            "stout",
+            "survivor",
+            "medic",
+            "unshaken"
+          ]
+        }
+      ]
+    },
     "346": {
       "level": "gym",
       "archetype": "balance",
       "who": "⒆⒇ Trainer Rood"
+    },
+    "347": {
+      "level": "gym",
+      "archetype": "hail",
+      "who": "Team Plasma Zinzolin",
+      "affixes": [
+        {
+          "species": 460,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "medic"
+          ]
+        },
+        {
+          "species": 615,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 461,
+          "rarity": "champion",
+          "list": [
+            "kyurem",
+            "swift",
+            "opener",
+            "weathered"
+          ]
+        },
+        {
+          "species": 365,
+          "rarity": "trained",
+          "list": [
+            "cresselia"
+          ]
+        },
+        {
+          "species": 471,
+          "rarity": "trained",
+          "list": [
+            "weathered"
+          ]
+        },
+        {
+          "species": 473,
+          "rarity": "gifted",
+          "list": [
+            "landorus",
+            "brawler"
+          ]
+        }
+      ]
+    },
+    "348": {
+      "level": "gym",
+      "archetype": "fake_out",
+      "who": "Team Plasma Shadow",
+      "affixes": [
+        {
+          "species": 560,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "bodyguard"
+          ]
+        },
+        {
+          "species": 359,
+          "rarity": "champion",
+          "list": [
+            "victini",
+            "swift",
+            "marksman",
+            "finisher"
+          ]
+        },
+        {
+          "species": 625,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "scrapper"
+          ]
+        },
+        {
+          "species": 553,
+          "rarity": "gifted",
+          "list": [
+            "swift",
+            "brawler"
+          ]
+        }
+      ]
     },
     "350": {
       "level": "gym",
@@ -814,10 +1061,711 @@
         }
       ]
     },
+    "426": {
+      "level": "route",
+      "archetype": "sand",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 450,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 530,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "427": {
+      "level": "route",
+      "archetype": "sand",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 248,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 508,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "428": {
+      "level": "route",
+      "archetype": "stall",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 197,
+          "rarity": "trained",
+          "list": [
+            "cresselia"
+          ]
+        },
+        {
+          "species": 227,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "survivor"
+          ]
+        },
+        null
+      ]
+    },
+    "429": {
+      "level": "route",
+      "archetype": "stall",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 630,
+          "rarity": "trained",
+          "list": [
+            "cresselia"
+          ]
+        },
+        {
+          "species": 598,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "survivor"
+          ]
+        },
+        null
+      ]
+    },
+    "430": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 186,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 230,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "431": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 571,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 553,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "432": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 510,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 272,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "434": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 186,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 141,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "435": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 55,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 537,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "436": {
+      "level": "route",
+      "archetype": "sand",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 248,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 530,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "437": {
+      "level": "route",
+      "archetype": "stall",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 442,
+          "rarity": "trained",
+          "list": [
+            "cresselia"
+          ]
+        },
+        {
+          "species": 73,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "survivor"
+          ]
+        },
+        null
+      ]
+    },
+    "438": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 195,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 419,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "439": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 73,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 139,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "441": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 186,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 230,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "442": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 510,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 272,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "443": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 186,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 141,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "444": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 55,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 537,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "445": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 169,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 229,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "446": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 461,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 319,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "447": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 617,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 359,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "448": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 430,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 571,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "449": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 545,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 53,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "450": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 195,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 419,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "451": {
+      "level": "route",
+      "archetype": "rain",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 55,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 139,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "weathered"
+          ]
+        },
+        null
+      ]
+    },
+    "452": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 620,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 632,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "453": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 571,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 461,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "454": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 573,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 429,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
     "456": {
       "level": "gym",
       "archetype": "redirect",
       "who": "⒆⒇ Trainer Cynthia"
+    },
+    "461": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Janitor Felix",
+      "affixes": [
+        {
+          "species": 585,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        null,
+        null
+      ]
+    },
+    "463": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Scientist Clarke",
+      "affixes": [
+        {
+          "species": 198,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        null,
+        null
+      ]
+    },
+    "464": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Scientist Caroline",
+      "affixes": [
+        {
+          "species": 447,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        },
+        null,
+        null
+      ]
+    },
+    "465": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Worker Zack",
+      "affixes": [
+        null,
+        null,
+        {
+          "species": 525,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        }
+      ]
+    },
+    "466": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Worker Scott",
+      "affixes": [
+        null,
+        {
+          "species": 507,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        null
+      ]
     },
     "494": {
       "level": "gym",
@@ -834,10 +1782,266 @@
       "archetype": "sun",
       "who": "⒆⒇ Trainer Cilan"
     },
+    "497": {
+      "level": "gym",
+      "archetype": "hail",
+      "who": "Team Plasma Zinzolin",
+      "affixes": [
+        null,
+        {
+          "species": 461,
+          "rarity": "champion",
+          "list": [
+            "kyurem",
+            "swift",
+            "opener",
+            "weathered"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "498": {
+      "level": "gym",
+      "archetype": "tailwind",
+      "who": "Team Plasma Shadow",
+      "affixes": [
+        {
+          "species": 169,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 617,
+          "rarity": "champion",
+          "list": [
+            "kyurem",
+            "marksman",
+            "opener",
+            "finisher"
+          ]
+        },
+        {
+          "species": 625,
+          "rarity": "trained",
+          "list": [
+            "brawler"
+          ]
+        },
+        {
+          "species": 461,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        }
+      ]
+    },
+    "499": {
+      "level": "gym",
+      "archetype": "trick_room",
+      "who": "Team Plasma Shadow",
+      "affixes": [
+        {
+          "species": 354,
+          "rarity": "champion",
+          "list": [
+            "hooh",
+            "jirachi",
+            "trickster",
+            "survivor"
+          ]
+        },
+        {
+          "species": 442,
+          "rarity": "gifted",
+          "list": [
+            "cresselia",
+            "stout"
+          ]
+        },
+        {
+          "species": 625,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "scrapper"
+          ]
+        },
+        {
+          "species": 621,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "unshaken"
+          ]
+        }
+      ]
+    },
+    "500": {
+      "level": "route",
+      "archetype": "poison",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 569,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 110,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "opener"
+          ]
+        },
+        null
+      ]
+    },
+    "501": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Clerk ♂ Clemens",
+      "affixes": [
+        {
+          "species": 176,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 510,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        },
+        null
+      ]
+    },
+    "502": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Clerk ♂ Warren",
+      "affixes": [
+        {
+          "species": 587,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        null,
+        {
+          "species": 529,
+          "rarity": "trained",
+          "list": [
+            "brawler"
+          ]
+        }
+      ]
+    },
+    "503": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "School Kid Neil",
+      "affixes": [
+        {
+          "species": 313,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 81,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        null
+      ]
+    },
     "536": {
       "level": "leader",
       "archetype": "tailwind",
       "who": "Champion Iris"
+    },
+    "563": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Backpacker Kendall",
+      "affixes": [
+        {
+          "species": 453,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        },
+        null,
+        {
+          "species": 168,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        }
+      ]
+    },
+    "567": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Scientist Terrance",
+      "affixes": [
+        {
+          "species": 496,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        null,
+        {
+          "species": 582,
+          "rarity": "trained",
+          "list": [
+            "kyurem"
+          ]
+        }
+      ]
+    },
+    "568": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Scientist Lumina",
+      "affixes": [
+        {
+          "species": 529,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        null,
+        {
+          "species": 557,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        }
+      ]
     },
     "582": {
       "level": "gym",
@@ -866,18 +2070,62 @@
     },
     "684": {
       "level": "gym",
-      "archetype": "balance",
+      "archetype": "redirect",
       "who": "⒆⒇ Trainer Rival"
     },
     "685": {
       "level": "gym",
-      "archetype": "balance",
+      "archetype": "redirect",
       "who": "⒆⒇ Trainer Rival"
     },
     "686": {
       "level": "gym",
-      "archetype": "balance",
+      "archetype": "redirect",
       "who": "⒆⒇ Trainer Rival"
+    },
+    "691": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Clerk ♀ Britney",
+      "affixes": [
+        null,
+        {
+          "species": 104,
+          "rarity": "trained",
+          "list": [
+            "brawler"
+          ]
+        },
+        {
+          "species": 510,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        }
+      ]
+    },
+    "692": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Clerk ♂ Gilligan",
+      "affixes": [
+        {
+          "species": 619,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        },
+        null,
+        {
+          "species": 66,
+          "rarity": "trained",
+          "list": [
+            "brawler"
+          ]
+        }
+      ]
     },
     "693": {
       "level": "gym",
@@ -954,6 +2202,29 @@
       "archetype": "fake_out",
       "who": "⒆⒇ Trainer Cheren"
     },
+    "724": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 169,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 461,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
     "732": {
       "level": "gym",
       "archetype": "trick_room",
@@ -967,22 +2238,88 @@
     "734": {
       "level": "gym",
       "archetype": "hyper_offense",
-      "who": "Harlequin Clarence"
+      "who": "Harlequin Clarence",
+      "affixes": [
+        null,
+        {
+          "species": 166,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "medic"
+          ]
+        },
+        {
+          "species": 415,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        }
+      ]
     },
     "735": {
       "level": "gym",
       "archetype": "hyper_offense",
-      "who": "Harlequin Jack"
+      "who": "Harlequin Jack",
+      "affixes": [
+        {
+          "species": 616,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "medic"
+          ]
+        },
+        null,
+        {
+          "species": 402,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        }
+      ]
     },
     "736": {
       "level": "gym",
       "archetype": "hyper_offense",
-      "who": "Harlequin Gary"
+      "who": "Harlequin Gary",
+      "affixes": [
+        null,
+        {
+          "species": 541,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "medic"
+          ]
+        },
+        {
+          "species": 313,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        }
+      ]
     },
     "737": {
       "level": "gym",
       "archetype": "hyper_offense",
-      "who": "Harlequin Anders"
+      "who": "Harlequin Anders",
+      "affixes": [
+        null,
+        null,
+        {
+          "species": 557,
+          "rarity": "gifted",
+          "list": [
+            "stout",
+            "survivor"
+          ]
+        }
+      ]
     },
     "738": {
       "level": "route",
@@ -1121,12 +2458,58 @@
     "766": {
       "level": "leader",
       "archetype": "hyper_offense",
-      "who": "Leader Burgh"
+      "who": "Leader Burgh",
+      "affixes": [
+        {
+          "species": 313,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 595,
+          "rarity": "trained",
+          "list": [
+            "kyurem"
+          ]
+        },
+        {
+          "species": 402,
+          "rarity": "trained",
+          "list": [
+            "opener"
+          ]
+        },
+        {
+          "species": 557,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 541,
+          "rarity": "trained",
+          "list": [
+            "medic"
+          ]
+        },
+        {
+          "species": 542,
+          "rarity": "gifted",
+          "list": [
+            "terrakion",
+            "brawler"
+          ]
+        }
+      ]
     },
     "767": {
       "level": "leader",
       "archetype": "redirect",
-      "who": "Leader Elesa"
+      "who": "Leader Elesa",
+      "leads_with": 0
     },
     "768": {
       "level": "leader",
@@ -1220,56 +2603,309 @@
     },
     "794": {
       "level": "gym",
-      "archetype": "balance",
+      "archetype": "redirect",
       "who": "⒆⒇ Trainer Rival"
     },
     "795": {
       "level": "gym",
-      "archetype": "balance",
+      "archetype": "redirect",
       "who": "⒆⒇ Trainer Rival"
     },
     "796": {
       "level": "gym",
-      "archetype": "balance",
+      "archetype": "redirect",
       "who": "⒆⒇ Trainer Rival"
+    },
+    "800": {
+      "level": "route",
+      "archetype": "trick_room",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 437,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 589,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "unshaken"
+          ]
+        },
+        null
+      ]
+    },
+    "801": {
+      "level": "route",
+      "archetype": "trick_room",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 563,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 342,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "unshaken"
+          ]
+        },
+        null
+      ]
+    },
+    "802": {
+      "level": "route",
+      "archetype": "trick_room",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 606,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 623,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "unshaken"
+          ]
+        },
+        null
+      ]
+    },
+    "807": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 20,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 229,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "808": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 430,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 553,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "809": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 620,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 617,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "810": {
+      "level": "route",
+      "archetype": "hyper_offense",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 53,
+          "rarity": "trained",
+          "list": [
+            "swift"
+          ]
+        },
+        {
+          "species": 20,
+          "rarity": "gifted",
+          "list": [
+            "finisher",
+            "swift"
+          ]
+        },
+        null
+      ]
+    },
+    "812": {
+      "level": "route",
+      "archetype": "trick_room",
+      "who": "Team Plasma Grunt",
+      "affixes": [
+        {
+          "species": 477,
+          "rarity": "trained",
+          "list": [
+            "survivor"
+          ]
+        },
+        {
+          "species": 534,
+          "rarity": "gifted",
+          "list": [
+            "brawler",
+            "unshaken"
+          ]
+        },
+        null
+      ]
     },
     "813": {
       "level": "gym",
       "archetype": "trick_room",
       "who": "⒆⒇ Trainer Colress"
+    },
+    "814": {
+      "level": "route",
+      "archetype": "poison",
+      "who": "Team Plasma #814",
+      "affixes": [
+        {
+          "species": 545,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 435,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "opener"
+          ]
+        },
+        null
+      ]
+    },
+    "815": {
+      "level": "route",
+      "archetype": "poison",
+      "who": "Team Plasma #815",
+      "affixes": [
+        {
+          "species": 452,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 169,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "opener"
+          ]
+        },
+        null
+      ]
+    },
+    "816": {
+      "level": "route",
+      "archetype": "poison",
+      "who": "Team Plasma #816",
+      "affixes": [
+        {
+          "species": 569,
+          "rarity": "trained",
+          "list": [
+            "stout"
+          ]
+        },
+        {
+          "species": 336,
+          "rarity": "gifted",
+          "list": [
+            "marksman",
+            "opener"
+          ]
+        },
+        null
+      ]
     }
   },
   "badges": {
     "1": 3,
     "2": 3,
-    "3": 6,
-    "4": 6,
+    "3": 7,
+    "4": 4,
     "5": 8,
     "6": 8,
     "7": 8,
     "8": 3,
-    "9": 6,
-    "10": 1,
-    "11": 6,
-    "12": 6,
+    "9": 7,
+    "10": 3,
+    "11": 7,
+    "12": 7,
     "13": 3,
-    "14": 6,
+    "14": 7,
     "15": 8,
     "16": 0,
     "17": 8,
     "18": 8,
     "19": 8,
     "20": 8,
-    "21": 4,
-    "22": 4,
-    "23": 4,
-    "24": 4,
-    "25": 4,
-    "26": 6,
+    "21": 5,
+    "22": 5,
+    "23": 5,
+    "24": 5,
+    "25": 5,
+    "26": 7,
     "27": 8,
     "28": 8,
-    "29": 1,
-    "30": 6,
+    "29": 3,
+    "30": 7,
     "31": 8,
     "32": 8,
     "33": 8,
@@ -1282,47 +2918,47 @@
     "40": 8,
     "41": 8,
     "42": 8,
-    "43": 6,
-    "44": 6,
+    "43": 8,
+    "44": 8,
     "45": 3,
-    "46": 1,
-    "47": 1,
+    "46": 3,
+    "47": 3,
     "48": 8,
     "49": 5,
-    "50": 6,
+    "50": 7,
     "51": 8,
     "52": 8,
     "53": 8,
-    "54": 4,
-    "55": 6,
+    "54": 5,
+    "55": 7,
     "56": 8,
     "57": 8,
     "58": 8,
     "59": 5,
-    "60": 6,
+    "60": 7,
     "61": 8,
     "62": 8,
     "63": 8,
-    "64": 4,
-    "65": 6,
+    "64": 5,
+    "65": 7,
     "66": 8,
     "67": 8,
     "68": 8,
     "69": 5,
-    "70": 6,
+    "70": 7,
     "71": 8,
     "72": 8,
-    "73": 6,
+    "73": 7,
     "74": 8,
-    "75": 6,
+    "75": 7,
     "76": 8,
-    "77": 6,
+    "77": 7,
     "78": 8,
     "79": 8,
     "80": 8,
-    "81": 6,
+    "81": 7,
     "82": 8,
-    "83": 6,
+    "83": 7,
     "84": 8,
     "85": 8,
     "86": 8,
@@ -1374,14 +3010,14 @@
     "132": 8,
     "133": 6,
     "134": 6,
-    "135": 5,
-    "136": 1,
-    "137": 1,
-    "138": 1,
-    "139": 1,
+    "135": 8,
+    "136": 3,
+    "137": 3,
+    "138": 3,
+    "139": 3,
     "140": 8,
     "141": 8,
-    "142": 7,
+    "142": 8,
     "143": 8,
     "144": 8,
     "145": 8,
@@ -1449,8 +3085,8 @@
     "207": 3,
     "208": 3,
     "209": 3,
-    "210": 0,
-    "211": 0,
+    "210": 3,
+    "211": 3,
     "212": 3,
     "213": 3,
     "214": 3,
@@ -1468,35 +3104,35 @@
     "226": 3,
     "227": 3,
     "228": 3,
-    "229": 4,
+    "229": 5,
     "230": 5,
-    "231": 6,
+    "231": 7,
     "232": 3,
     "233": 3,
-    "234": 4,
+    "234": 5,
     "235": 5,
-    "236": 6,
+    "236": 7,
     "237": 3,
     "238": 3,
     "239": 5,
     "240": 5,
-    "241": 6,
+    "241": 7,
     "242": 3,
     "243": 3,
-    "244": 4,
-    "245": 4,
-    "246": 6,
+    "244": 5,
+    "245": 5,
+    "246": 7,
     "247": 3,
     "248": 3,
-    "249": 4,
+    "249": 5,
     "250": 5,
-    "251": 6,
+    "251": 7,
     "252": 4,
     "253": 4,
     "254": 4,
     "255": 4,
     "256": 4,
-    "257": 1,
+    "257": 3,
     "258": 3,
     "259": 3,
     "260": 3,
@@ -1516,17 +3152,17 @@
     "274": 6,
     "275": 6,
     "276": 6,
-    "277": 5,
-    "278": 5,
-    "279": 5,
-    "280": 5,
+    "277": 6,
+    "278": 6,
+    "279": 6,
+    "280": 6,
     "281": 8,
     "282": 6,
-    "283": 5,
+    "283": 6,
     "284": 3,
-    "285": 5,
+    "285": 6,
     "286": 6,
-    "287": 5,
+    "287": 6,
     "288": 6,
     "289": 6,
     "290": 6,
@@ -1538,26 +3174,26 @@
     "296": 3,
     "297": 3,
     "298": 3,
-    "299": 1,
+    "299": 3,
     "300": 6,
     "301": 6,
     "302": 6,
     "303": 6,
-    "304": 6,
+    "304": 8,
     "305": 6,
-    "306": 6,
-    "307": 6,
+    "306": 8,
+    "307": 8,
     "308": 7,
     "309": 7,
     "310": 7,
     "311": 7,
-    "312": 6,
+    "312": 7,
     "313": 6,
-    "314": 5,
-    "315": 5,
-    "316": 5,
-    "317": 5,
-    "318": 5,
+    "314": 6,
+    "315": 6,
+    "316": 6,
+    "317": 6,
+    "318": 6,
     "319": 4,
     "320": 4,
     "321": 4,
@@ -1566,14 +3202,14 @@
     "324": 4,
     "325": 4,
     "326": 7,
-    "327": 6,
+    "327": 7,
     "328": 7,
     "329": 7,
     "330": 7,
     "331": 7,
     "332": 5,
-    "333": 6,
-    "334": 6,
+    "333": 8,
+    "334": 8,
     "335": 6,
     "336": 6,
     "337": 8,
@@ -1581,13 +3217,13 @@
     "339": 4,
     "340": 4,
     "341": 8,
-    "342": 0,
-    "343": 6,
+    "342": 2,
+    "343": 8,
     "344": 8,
     "345": 8,
-    "346": 3,
-    "347": 7,
-    "348": 7,
+    "346": 4,
+    "347": 8,
+    "348": 8,
     "349": 6,
     "350": 7,
     "351": 7,
@@ -1595,10 +3231,10 @@
     "353": 7,
     "354": 7,
     "355": 7,
-    "356": 0,
-    "357": 0,
-    "358": 1,
-    "359": 3,
+    "356": 2,
+    "357": 2,
+    "358": 3,
+    "359": 4,
     "360": 3,
     "361": 3,
     "362": 3,
@@ -1607,16 +3243,16 @@
     "365": 3,
     "366": 4,
     "367": 4,
-    "368": 4,
-    "369": 4,
-    "370": 4,
-    "371": 4,
-    "372": 3,
-    "373": 3,
-    "374": 3,
-    "375": 3,
-    "376": 3,
-    "377": 3,
+    "368": 5,
+    "369": 5,
+    "370": 5,
+    "371": 5,
+    "372": 5,
+    "373": 5,
+    "374": 5,
+    "375": 5,
+    "376": 5,
+    "377": 5,
     "378": 6,
     "379": 6,
     "380": 6,
@@ -1625,12 +3261,12 @@
     "383": 6,
     "384": 6,
     "385": 6,
-    "386": 4,
-    "387": 4,
-    "388": 4,
-    "389": 4,
-    "390": 5,
-    "391": 5,
+    "386": 5,
+    "387": 5,
+    "388": 5,
+    "389": 5,
+    "390": 6,
+    "391": 6,
     "392": 0,
     "393": 8,
     "394": 8,
@@ -1665,43 +3301,43 @@
     "423": 8,
     "424": 8,
     "425": 8,
-    "426": 6,
-    "427": 6,
-    "428": 6,
-    "429": 6,
-    "430": 6,
-    "431": 6,
-    "432": 6,
+    "426": 8,
+    "427": 8,
+    "428": 8,
+    "429": 8,
+    "430": 8,
+    "431": 8,
+    "432": 8,
     "433": 0,
-    "434": 6,
-    "435": 6,
-    "436": 6,
-    "437": 6,
-    "438": 6,
-    "439": 6,
+    "434": 8,
+    "435": 8,
+    "436": 8,
+    "437": 8,
+    "438": 8,
+    "439": 8,
     "440": 0,
-    "441": 6,
-    "442": 6,
-    "443": 6,
-    "444": 6,
-    "445": 6,
-    "446": 6,
-    "447": 6,
-    "448": 6,
-    "449": 6,
-    "450": 6,
-    "451": 6,
-    "452": 6,
-    "453": 6,
-    "454": 6,
-    "455": 5,
+    "441": 8,
+    "442": 8,
+    "443": 8,
+    "444": 8,
+    "445": 8,
+    "446": 8,
+    "447": 8,
+    "448": 8,
+    "449": 8,
+    "450": 8,
+    "451": 8,
+    "452": 8,
+    "453": 8,
+    "454": 8,
+    "455": 6,
     "456": 8,
     "457": 8,
     "458": 8,
     "459": 8,
     "460": 8,
     "461": 2,
-    "462": 4,
+    "462": 5,
     "463": 2,
     "464": 2,
     "465": 2,
@@ -1714,7 +3350,7 @@
     "472": 7,
     "473": 7,
     "474": 7,
-    "475": 7,
+    "475": 8,
     "476": 8,
     "477": 8,
     "478": 8,
@@ -1736,10 +3372,10 @@
     "494": 8,
     "495": 8,
     "496": 8,
-    "497": 7,
-    "498": 7,
-    "499": 7,
-    "500": 6,
+    "497": 8,
+    "498": 8,
+    "499": 8,
+    "500": 8,
     "501": 2,
     "502": 2,
     "503": 2,
@@ -1749,9 +3385,9 @@
     "507": 8,
     "508": 8,
     "509": 8,
-    "510": 1,
-    "511": 1,
-    "512": 1,
+    "510": 3,
+    "511": 3,
+    "512": 3,
     "513": 6,
     "514": 6,
     "515": 6,
@@ -1796,20 +3432,20 @@
     "554": 6,
     "555": 6,
     "556": 6,
-    "557": 5,
-    "558": 5,
-    "559": 5,
-    "560": 5,
-    "561": 4,
-    "562": 4,
+    "557": 6,
+    "558": 6,
+    "559": 6,
+    "560": 6,
+    "561": 5,
+    "562": 5,
     "563": 2,
-    "564": 4,
-    "565": 4,
-    "566": 4,
+    "564": 5,
+    "565": 5,
+    "566": 5,
     "567": 2,
     "568": 2,
-    "569": 4,
-    "570": 4,
+    "569": 5,
+    "570": 5,
     "571": 8,
     "572": 8,
     "573": 8,
@@ -1822,16 +3458,16 @@
     "580": 7,
     "581": 0,
     "582": 8,
-    "583": 6,
-    "584": 6,
-    "585": 6,
-    "586": 6,
-    "587": 6,
-    "588": 1,
-    "589": 1,
-    "590": 1,
+    "583": 7,
+    "584": 7,
+    "585": 7,
+    "586": 7,
+    "587": 7,
+    "588": 2,
+    "589": 2,
+    "590": 2,
     "591": 8,
-    "592": 0,
+    "592": 2,
     "593": 8,
     "594": 8,
     "595": 8,
@@ -1865,12 +3501,12 @@
     "623": 0,
     "624": 0,
     "625": 0,
-    "626": 0,
-    "627": 0,
-    "628": 0,
-    "629": 0,
-    "630": 0,
-    "631": 0,
+    "626": 2,
+    "627": 2,
+    "628": 2,
+    "629": 2,
+    "630": 2,
+    "631": 2,
     "632": 8,
     "633": 8,
     "634": 8,
@@ -1901,28 +3537,28 @@
     "659": 8,
     "660": 0,
     "661": 0,
-    "662": 1,
-    "663": 1,
-    "664": 1,
-    "665": 1,
-    "666": 1,
-    "667": 1,
-    "668": 1,
-    "669": 1,
-    "670": 1,
-    "671": 4,
-    "672": 5,
-    "673": 5,
+    "662": 3,
+    "663": 3,
+    "664": 3,
+    "665": 3,
+    "666": 3,
+    "667": 3,
+    "668": 3,
+    "669": 3,
+    "670": 3,
+    "671": 5,
+    "672": 6,
+    "673": 6,
     "674": 8,
     "675": 8,
     "676": 8,
     "677": 8,
     "678": 8,
-    "679": 0,
-    "680": 4,
-    "681": 4,
-    "682": 4,
-    "683": 4,
+    "679": 2,
+    "680": 5,
+    "681": 5,
+    "682": 5,
+    "683": 5,
     "684": 8,
     "685": 8,
     "686": 8,
@@ -1944,7 +3580,7 @@
     "702": 6,
     "703": 6,
     "704": 6,
-    "705": 5,
+    "705": 6,
     "706": 8,
     "707": 8,
     "708": 8,
@@ -1957,13 +3593,13 @@
     "715": 0,
     "716": 0,
     "717": 0,
-    "718": 6,
-    "719": 6,
-    "720": 6,
-    "721": 6,
-    "722": 6,
-    "723": 6,
-    "724": 6,
+    "718": 4,
+    "719": 4,
+    "720": 4,
+    "721": 4,
+    "722": 4,
+    "723": 4,
+    "724": 8,
     "725": 8,
     "726": 6,
     "727": 6,
@@ -1990,12 +3626,12 @@
     "748": 0,
     "749": 0,
     "750": 0,
-    "751": 3,
+    "751": 4,
     "752": 5,
     "753": 8,
-    "754": 4,
-    "755": 4,
-    "756": 4,
+    "754": 5,
+    "755": 5,
+    "756": 5,
     "757": 8,
     "758": 8,
     "759": 8,
@@ -2005,7 +3641,7 @@
     "763": 0,
     "764": 0,
     "765": 1,
-    "766": 1,
+    "766": 2,
     "767": 3,
     "768": 4,
     "769": 5,
@@ -2033,25 +3669,56 @@
     "791": 8,
     "792": 8,
     "793": 8,
-    "794": 7,
-    "795": 7,
-    "796": 7,
+    "794": 8,
+    "795": 8,
+    "796": 8,
     "797": 0,
     "798": 0,
     "799": 0,
-    "800": 6,
-    "801": 6,
-    "802": 6,
-    "803": 1,
-    "804": 1,
-    "805": 1,
-    "806": 1,
-    "807": 6,
-    "808": 6,
-    "809": 6,
-    "810": 6,
-    "811": 7,
-    "812": 6,
-    "813": 8
+    "800": 8,
+    "801": 8,
+    "802": 8,
+    "803": 3,
+    "804": 3,
+    "805": 3,
+    "806": 3,
+    "807": 8,
+    "808": 8,
+    "809": 8,
+    "810": 8,
+    "811": 8,
+    "812": 8,
+    "813": 8,
+    "814": 8,
+    "815": 8,
+    "816": 8,
+    "817": 2,
+    "818": 2,
+    "819": 2,
+    "820": 2,
+    "821": 8
+  },
+  "at_the_cap": {
+    "caps": [
+      17,
+      24,
+      30,
+      36,
+      41,
+      46,
+      53,
+      58,
+      75
+    ],
+    "trainers": [
+      433,
+      440,
+      798,
+      797,
+      799,
+      623,
+      624,
+      625
+    ]
   }
 }

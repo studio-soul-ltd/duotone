@@ -35,6 +35,14 @@ pub struct FormData {
     pub fully_evolved: bool,
 }
 
+impl FormData {
+    /// Its types, each once (one or two): what the Veteran affix picks from
+    /// (`duo_engine::affixes`).
+    pub fn own_types(&self) -> Vec<u8> {
+        if self.types[0] == self.types[1] { vec![self.types[0]] } else { self.types.to_vec() }
+    }
+}
+
 /// Names (by battler's id rule: "Will-O-Wisp" = "willowisp") → game numbers.
 #[derive(Debug, Clone, Default)]
 pub struct Lookup {

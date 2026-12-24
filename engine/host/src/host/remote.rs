@@ -16,9 +16,8 @@
 //! ```
 //!
 //! **Together:** battler's Doubles, our side ONE engine player `me` holding both teams (the host's
-//! first three, then the guest's first three: battler's Multi gives every player one place, so a
-//! lone trainer with two Pokémon out has no Multi shape). The translators see two players on our
-//! side, `me` (the host's Pokémon) and `ally` (the guest's), because each log line's references to
+//! first three, then the guest's first three; docs/BATTLE_ENGINE.md "Engine 5"). The
+//! translators see two players on our side, `me` (the host's Pokémon) and `ally` (the guest's), because each log line's references to
 //! `…,me` are rewritten by the Pokémon's name first ([`Host::remote_lines`]).
 //! **VS:** battler's Doubles with Pick four, `me` = the host, `foe` = the guest (both trainers: no
 //! EXP, no Bag); the guest's view flips the sides.
@@ -26,21 +25,22 @@
 //! Rust note: like pick.rs this is a child module of `host`, so it uses the host's private
 //! fields and functions; `impl Host` blocks can be split across files.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+use super::stream::{GuestRest, GuestStream};
 use super::{
     ACMD_CHANGE, ACMD_CHOOSE, ACMD_REPLACE, ACMD_SERVER_COMMANDS, ACMD_SETUP, ACTION_SWITCH, ARRANGE_CMD,
-    CLIENTS_TWO, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM, END_MON_PP,
-    END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup, MONS_CMD, MONS_CMD_SINCE,
-    PICK_FOUR, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK, REWARD_EVS,
-    RULE_DOUBLE, Read, Request, SETUP_TRAINER, SETUP_WILD, SWITCH_NOBODY, Seat, Snapshot, actions,
+    BattleKind, CLIENTS_ALLY, CLIENTS_TWO, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP,
+    END_MON_ITEM, END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup,
+    MONS_CMD, MONS_CMD_SINCE, PICK_FOUR, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON,
+    REWARD_BANK, REWARD_EVS, RULE_DOUBLE, Read, Request, SWITCH_NOBODY, Snapshot, actions, seats,
 };
 use crate::level_sync::{LevelSync, PlayerCap, Rule};
 use crate::rewards::Rewards;
 use crate::scq::{self, Command};
 use crate::translate::{Caught, Line, Mon, Player, Translator};
-use crate::wire::{Body, GuestAnswer, GuestRequest};
+use crate::wire::{Body, GuestAnswer};
 use anyhow::{Context, Result, bail};
 use duo_engine::Engine;
 use duo_engine::party::{MonAfter, PartyMon};
@@ -80,9 +80,6 @@ pub struct RemoteSetup {
     pub guest_cap: PlayerCap,
 }
 
-/// The clients of a battle together on each game: us 0, the foe 1 (two places), our partner 2
-/// (an ally trainer whose AI client's choices are ignored: the partner's own game chooses).
-pub const CLIENTS_TOGETHER: u32 = 0b111;
 /// Each player brings at most this many to a battle together (battler's teams hold six).
 pub const TOGETHER_TEAM: usize = 3;
 /// A VS battle's level when `level50` is on.
@@ -99,16 +96,12 @@ enum Owner {
 pub(super) struct Remote {
     pub(super) kind: RemoteKind,
     pub(super) level50: bool,
-    /// Every request made for the guest's relay (`seq` = index + 1).
-    stream: Vec<GuestRequest>,
-    /// How many of them were handed out to be sent.
-    handed: usize,
+    /// The requests for the guest's relay, and its answers.
+    stream: GuestStream,
     /// Other pieces waiting to be sent (the team preview, who won).
     extra: Vec<Body>,
-    /// The guest's answers by request number.
-    answers: BTreeMap<u32, GuestAnswer>,
-    /// Every request up to this number is answered (or no longer waited for).
-    acked: u32,
+    /// Who won, as the guest is told before its end.
+    result: Option<Body>,
     /// The guest's connection dropped (it may come back) / it is gone for good.
     away: bool,
     gone: bool,
@@ -135,8 +128,6 @@ pub(super) struct Remote {
     replace_seq: Option<u32>,
     /// The guest's chunk with a level-up's move screens.
     learn_seq: Option<u32>,
-    /// Requests the host decided without the guest (it was away): sent again only to be skipped.
-    decided_without: HashSet<u32>,
     /// The guest's view's lines for the chunk being translated.
     guest_lines: Vec<String>,
     /// The guest's Pokémon as they came in (together; for its end request).
@@ -181,11 +172,9 @@ impl Remote {
         Remote {
             kind: setup.kind,
             level50: setup.level50 && setup.kind == RemoteKind::Versus,
-            stream: Vec::new(),
-            handed: 0,
+            stream: GuestStream::default(),
             extra: Vec::new(),
-            answers: BTreeMap::new(),
-            acked: 0,
+            result: None,
             away: false,
             gone: false,
             abandoned: false,
@@ -198,7 +187,6 @@ impl Remote {
             choose_seq: None,
             replace_seq: None,
             learn_seq: None,
-            decided_without: HashSet::new(),
             guest_lines: Vec::new(),
             guest_ours: Vec::new(),
             guest_cap: 0,
@@ -223,15 +211,15 @@ impl Remote {
         self.away || self.gone
     }
 
-    /// Adds a request for the guest's relay; returns its number.
-    fn push(&mut self, request: Request, mons: bool) -> u32 {
-        let seq = self.stream.len() as u32 + 1;
-        self.stream.push(GuestRequest { seq, request, mons, skip: false });
-        seq
+    /// The guest's end, with who won before it (`None` = nobody did).
+    fn push_end(&mut self, result: Option<Body>, end: Request) {
+        self.extra.extend(result.clone());
+        self.result = result;
+        self.stream.push(end, false);
     }
 
     fn answer(&self, seq: Option<u32>) -> Option<&GuestAnswer> {
-        seq.and_then(|s| self.answers.get(&s))
+        seq.and_then(|s| self.stream.answer(s))
     }
 
     /// One player's team slots in `me`, by their own numbers (`map[local]` = the slot).
@@ -241,13 +229,15 @@ impl Remote {
 
     /// The guest's command 1 (its answer carries its Pokémon's IDs and its level cap).
     fn setup_seq(&self) -> Option<u32> {
-        self.stream.iter().find(|q| matches!(q.request, Request::Send { cmd: ACMD_SETUP, .. })).map(|q| q.seq)
+        let requests = self.stream.requests();
+        requests.iter().find(|q| matches!(q.request, Request::Send { cmd: ACMD_SETUP, .. })).map(|q| q.seq)
     }
 }
 
 impl<'e> Host<'e> {
     /// A host for a battle shared with the guest's game: a **Battle together** (clients
-    /// [`CLIENTS_TOGETHER`], a double: wild or trainer) or a **VS battle** (a trainer double, two
+    /// [`CLIENTS_ALLY`], a double, wild or trainer; the ally's AI client's choices are ignored: the
+    /// partner's own game chooses) or a **VS battle** (a trainer double, two
     /// clients). Its requests for the guest's relay come out of [`Host::take_outgoing`]; the
     /// guest's answers go into [`Host::receive`].
     pub fn new_remote(
@@ -259,32 +249,33 @@ impl<'e> Host<'e> {
         if setup.rule != RULE_DOUBLE {
             bail!("a shared battle is a double (rule {} isn't)", setup.rule);
         }
-        let seat = |ident, client, side, positions, base| Seat { ident, client, side, positions, base };
-        let seats = match remote.kind {
+        let Some(kind) = BattleKind::from_setup(setup.battle_type) else {
+            bail!("battle type {} isn't hosted", setup.battle_type);
+        };
+        match remote.kind {
             RemoteKind::Together => {
-                if setup.battle_type != SETUP_WILD && setup.battle_type != SETUP_TRAINER {
+                if kind == BattleKind::Facility {
                     bail!("battle type {} isn't a battle together (wild 0, trainer 1)", setup.battle_type);
                 }
-                if setup.client_mask != CLIENTS_TOGETHER {
+                if setup.client_mask != CLIENTS_ALLY {
                     bail!(
                         "a battle together has clients 0b111 (us, the foe, our partner), not {:#b}",
                         setup.client_mask
                     );
                 }
-                // our side is ONE engine player: the host's place (position 0) and the guest's
-                // (position 2, the partner's client on the host's game)
-                vec![seat("me", 0, 0, vec![0, 2], 0), seat("foe", 1, 1, vec![1, 3], 0)]
             }
             RemoteKind::Versus => {
-                if setup.battle_type != SETUP_TRAINER || setup.client_mask != CLIENTS_TWO {
+                if kind != BattleKind::Trainer || setup.client_mask != CLIENTS_TWO {
                     bail!("a VS battle is a trainer double with two clients");
                 }
                 setup.pick_four = Some(true);
                 setup.foe_trainer = None;
-                vec![seat("me", 0, 0, vec![0, 2], 0), seat("foe", 1, 1, vec![1, 3], 0)]
             }
-        };
-        let mut host = Host::build(engine, data, setup, seats);
+        }
+        // two engine players with a double's two places each. (Together, ours is the host's
+        // place, position 0, and the guest's, position 2: the partner's client on the host's game)
+        let places = seats(CLIENTS_TWO, RULE_DOUBLE).context("a double has places for two")?;
+        let mut host = Host::build(engine, data, setup, kind, places);
         if remote.kind == RemoteKind::Together {
             // the parties are read at the first wait too (round 1): the set-up's come as round 2
             host.setup_round = 2;
@@ -299,33 +290,13 @@ impl<'e> Host<'e> {
         let body = Body::from_text(text)?;
         let Some(r) = self.remote.as_mut() else { bail!("not a shared battle") };
         match body {
-            Body::Answer(a) => {
-                if r.decided_without.contains(&a.seq) {
-                    // too late: the host chose for the guest's idle Pokémon meanwhile
-                } else {
-                    r.answers.insert(a.seq, a);
-                }
-                while r.answers.contains_key(&(r.acked + 1)) || r.decided_without.contains(&(r.acked + 1)) {
-                    r.acked += 1;
-                }
-            }
+            Body::Answer(a) => r.stream.receive_answer(a),
             Body::Picks { picks } => r.guest_picks = Some(picks),
             Body::Mega { mask } => r.guest_mega_live = mask, // (its panel is worked out again)
             Body::Resume { next, answered } => {
-                // the guest is back: everything from `next` again; what it answered while its
-                // connection was down was decided without it
                 r.away = false;
                 r.gone = false;
-                r.acked = r.acked.max(answered);
-                for s in r.acked + 1..next {
-                    if !r.answers.contains_key(&s) && s < next.saturating_sub(1) {
-                        r.decided_without.insert(s);
-                    }
-                }
-                while r.answers.contains_key(&(r.acked + 1)) || r.decided_without.contains(&(r.acked + 1)) {
-                    r.acked += 1;
-                }
-                r.handed = (next.max(1) - 1) as usize;
+                r.stream.resume(next, answered);
                 r.affixes_sent = None; // (its affix view again too)
                 self.log.push(format!("the guest is back: requests from {next} again"));
             }
@@ -342,12 +313,7 @@ impl<'e> Host<'e> {
         let mut out: Vec<String> = r.extra.drain(..).map(|b| b.to_text()).collect();
         // (before the requests: command 1's send-out messages already name the tiers)
         out.extend(affixes);
-        while r.handed < r.stream.len() {
-            let mut q = r.stream[r.handed].clone();
-            q.skip = r.decided_without.contains(&q.seq);
-            out.push(Body::Request(q).to_text());
-            r.handed += 1;
-        }
+        out.extend(r.stream.take_unsent());
         // (after the requests: the guest keeps a panel only for the choice it was asked last)
         out.extend(panel);
         out
@@ -373,8 +339,22 @@ impl<'e> Host<'e> {
     /// affixes once the guest's view saw them revealed) and every wild roll with a PID, as an
     /// `affixes` piece; `None` when not wanted, nothing to say, or the same as last sent.
     fn guest_affix_piece(&mut self) -> Option<String> {
+        if self.remote.as_ref()?.absent() {
+            return None;
+        }
+        let text = self.guest_affix_text()?;
+        let r = self.remote.as_mut()?;
+        if r.affixes_sent.as_deref() == Some(text.as_str()) {
+            return None;
+        }
+        r.affixes_sent = Some(text.clone());
+        Some(text)
+    }
+
+    /// That piece as it is now, sent before or not (also for a guest that is away).
+    fn guest_affix_text(&mut self) -> Option<String> {
         let r = self.remote.as_ref()?;
-        if !r.affixes_wanted || r.absent() {
+        if !r.affixes_wanted {
             return None;
         }
         let view = match &r.tr {
@@ -395,15 +375,9 @@ impl<'e> Host<'e> {
             return None;
         }
         let text = Body::Affixes { view, writes, synced }.to_text();
-        if r.affixes_sent.as_deref() == Some(text.as_str()) {
-            return None;
-        }
         if text.len() > crate::wire::MAX_BODY {
             self.log.push(format!("the guest's affix view is too big to send ({} bytes)", text.len()));
             return None;
-        }
-        if let Some(r) = self.remote.as_mut() {
-            r.affixes_sent = Some(text.clone());
         }
         Some(text)
     }
@@ -501,21 +475,16 @@ impl<'e> Host<'e> {
         self.remote.as_ref().and_then(|r| r.winner)
     }
 
-    /// A shared battle whose guest hasn't caught up yet: it is away, or it hasn't answered every
-    /// request before its end (2026-12-02: the host's own connection dropped, its battle went on
-    /// to the end without the guest, and the guest's resume came after the host had freed its
-    /// engine: the guest waited for ever). The glue keeps a finished host while this is true, so
-    /// a late resume still gets everything up to the guest's end.
-    pub fn guest_behind(&self) -> bool {
-        self.remote.as_ref().is_some_and(|r| {
-            // (the guest never answers its end / a detach: everything before it is enough)
-            let before_end = r
-                .stream
-                .iter()
-                .take_while(|q| !matches!(q.request, Request::End { .. } | Request::Detach { .. }))
-                .count();
-            !r.gone && (r.away || (r.acked as usize) < before_end || r.handed < r.stream.len())
-        })
+    /// What a guest that hasn't ended this battle still needs of it, once our own game's end has gone
+    /// out. `None` = it didn't come to an end (given up), or the guest is gone for good.
+    pub fn into_guest_rest(mut self) -> Option<GuestRest> {
+        let affixes = self.guest_affix_text();
+        let r = self.remote.take()?;
+        if r.gone || !r.stream.ended() {
+            return None;
+        }
+        let first = r.result.iter().map(Body::to_text).chain(affixes).collect();
+        Some(GuestRest::new(r.stream, first))
     }
 
     /// A shared battle (together or VS).
@@ -557,13 +526,16 @@ impl<'e> Host<'e> {
         // battle at once. (An away guest and `abandoned` still do: both are handled above.) The
         // guest's answer to its command 1 is waited for at our next wait, after our intro. Card
         // qh15p4et.
-        if opening || r.absent() || r.acked as usize >= r.stream.len() {
+        if opening || r.absent() {
             r.blocked_frames = 0;
             return (None, false);
         }
         // the oldest request not answered: a player's answer may take as long as it likes; a
         // command the guest's game only plays must come back within the time limit
-        let pending = &r.stream[r.acked as usize];
+        let Some(pending) = r.stream.unanswered() else {
+            r.blocked_frames = 0;
+            return (None, false);
+        };
         // the guest's end (or a detach) is never answered: its relay's battle is over. Waiting for
         // it held the host's own end back until the time limit (2 min; seen in game 2026-11-30)
         if matches!(pending.request, Request::End { .. } | Request::Detach { .. }) {
@@ -608,7 +580,7 @@ impl<'e> Host<'e> {
     /// A refused / failed battle ends on the guest's game too.
     pub(super) fn remote_detach(&mut self, reason: &str) {
         if let Some(r) = self.remote.as_mut() {
-            r.push(Request::Detach { reason: reason.to_owned() }, false);
+            r.stream.push(Request::Detach { reason: reason.to_owned() }, false);
         }
     }
 
@@ -621,7 +593,7 @@ impl<'e> Host<'e> {
         match cmd {
             ACMD_SETUP => {
                 // the guest's clients load the battle: answer with every client's Pokémon IDs
-                r.push(Request::Send { cmd: ACMD_SETUP, data: Vec::new(), mask: 0 }, true);
+                r.stream.push(Request::Send { cmd: ACMD_SETUP, data: Vec::new(), mask: 0 }, true);
             }
             ACMD_CHOOSE => {
                 r.guest_mega_live = 0; // (a new choice: its Mega buttons start off)
@@ -629,7 +601,7 @@ impl<'e> Host<'e> {
                     None // the guest's Pokémon idle this turn
                 } else {
                     // only the guest's own client is asked (its AI clients would only be ignored)
-                    Some(r.push(Request::Send { cmd: ACMD_CHOOSE, data: Vec::new(), mask: 1 }, false))
+                    Some(r.stream.push(Request::Send { cmd: ACMD_CHOOSE, data: Vec::new(), mask: 1 }, false))
                 };
             }
             _ => {}
@@ -644,7 +616,7 @@ impl<'e> Host<'e> {
         for cmd in commands {
             let bytes = scq::encode(std::slice::from_ref(cmd))?;
             if !chunk.is_empty() && chunk.len() + bytes.len() > max {
-                r.push(
+                r.stream.push(
                     Request::Send { cmd: ACMD_SERVER_COMMANDS, data: std::mem::take(&mut chunk), mask: 0 },
                     false,
                 );
@@ -652,7 +624,7 @@ impl<'e> Host<'e> {
             chunk.extend(bytes);
         }
         if !chunk.is_empty() {
-            r.push(Request::Send { cmd: ACMD_SERVER_COMMANDS, data: chunk, mask: 0 }, false);
+            r.stream.push(Request::Send { cmd: ACMD_SERVER_COMMANDS, data: chunk, mask: 0 }, false);
         }
         Ok(())
     }
@@ -665,7 +637,7 @@ impl<'e> Host<'e> {
         let Some(r) = self.remote.as_mut() else { return };
         for run in items.chunk_by(|a, b| a == b) {
             if run[0] != 0 {
-                r.push(Request::TakeItem { item: run[0], count: run.len() as u32 }, false);
+                r.stream.push(Request::TakeItem { item: run[0], count: run.len() as u32 }, false);
             }
         }
     }
@@ -845,7 +817,7 @@ impl<'e> Host<'e> {
             self.outbox
                 .push_back((Request::Send { cmd: ARRANGE_CMD, data: host, mask: 0 }, Purpose::Arrange));
             if let Some(r) = self.remote.as_mut() {
-                r.push(Request::Send { cmd: ARRANGE_CMD, data: guest, mask: 0 }, false);
+                r.stream.push(Request::Send { cmd: ARRANGE_CMD, data: guest, mask: 0 }, false);
             }
             self.log.push(format!(
                 "battle together: the first {TOGETHER_TEAM} each ({} and {} in the parties)",
@@ -1097,7 +1069,7 @@ impl<'e> Host<'e> {
     /// The guest's relay's `MonsCmd` (before its command 1, as ours).
     pub(super) fn remote_push_mons(&mut self, data: Vec<u8>) {
         if let Some(r) = self.remote.as_mut() {
-            r.push(Request::Send { cmd: MONS_CMD, data, mask: 0 }, false);
+            r.stream.push(Request::Send { cmd: MONS_CMD, data, mask: 0 }, false);
         }
     }
 
@@ -1181,7 +1153,7 @@ impl<'e> Host<'e> {
             }
         }
         if let Some(r) = self.remote.as_mut() {
-            r.push(Request::Send { cmd: ARRANGE_CMD, data, mask: 0 }, false);
+            r.stream.push(Request::Send { cmd: ARRANGE_CMD, data, mask: 0 }, false);
         }
     }
 
@@ -1202,7 +1174,7 @@ impl<'e> Host<'e> {
         let guest_absent = guest.is_none();
         if guest_absent && let Some(seq) = r.choose_seq {
             // (the gate let us through: the guest went away meanwhile)
-            self.remote.as_mut().expect("shared").decided_without.insert(seq);
+            self.remote.as_mut().expect("shared").stream.decide_without(seq);
         }
         let mut guest_acts = guest.as_ref().map_or_default(|a| actions(&a.data));
         // (the guest's Pokémon are on the player's side: the run's refusal is theirs too; a VS
@@ -1298,7 +1270,7 @@ impl<'e> Host<'e> {
         if r.absent() {
             return; // decided for the guest (its first able one)
         }
-        let seq = r.push(
+        let seq = r.stream.push(
             Request::Send { cmd: if mid_turn { ACMD_CHANGE } else { ACMD_REPLACE }, data: places, mask: 0 },
             false,
         );
@@ -1470,10 +1442,7 @@ impl<'e> Host<'e> {
                 rewards: Vec::new(),
             };
             if let Some(r) = self.remote.as_mut() {
-                if let Some(w) = won(1) {
-                    r.extra.push(Body::Result { won: w });
-                }
-                r.push(nothing.clone(), false);
+                r.push_end(won(1).map(|won| Body::Result { won }), nothing.clone());
             }
             self.outbox.push_back((nothing, Purpose::End));
             return Ok(());
@@ -1612,8 +1581,7 @@ impl<'e> Host<'e> {
             rewards: host_rewards,
         };
         if let Some(r) = self.remote.as_mut() {
-            r.extra.push(Body::Result { won: winner.map(|w| w == 0) });
-            r.push(guest_end, false);
+            r.push_end(Some(Body::Result { won: winner.map(|w| w == 0) }), guest_end);
         }
         self.outbox.push_back((host_end, Purpose::End));
         Ok(())

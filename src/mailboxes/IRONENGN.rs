@@ -65,7 +65,8 @@ pub const OFF_REQUEST: usize = 0x10C;
 /// item
 pub const OFF_CMD: usize = 0x110;
 /// +0x114 u32, app writes: send: bytes of data at dataAddr; take item: how many (bit 31
-/// TakeItemGive: add them instead)
+/// TakeItemGive: add them instead; with it bit 30 TakeItemCheck: answer ErrNoRoom when the bag is
+/// full)
 pub const OFF_SIZE: usize = 0x114;
 /// +0x118 u32, app writes: send: to which clients (0 = all)
 pub const OFF_SEND_MASK: usize = 0x118;
@@ -301,6 +302,8 @@ pub const ERR_MONS: u32 = 5;
 pub const ERR_ARRANGE: u32 = 6;
 /// MonsCmd's data refused
 pub const ERR_MONS_CMD: u32 = 7;
+/// TakeItemGive with TakeItemCheck: the bag has no room, nothing was added
+pub const ERR_NO_ROOM: u32 = 8;
 
 /// a send the relay carries out itself, no client sees it: data = ArrangeEntry[4]; before the first
 /// adapter command only
@@ -371,3 +374,6 @@ pub const CAUGHT_MORE_LATER: u32 = 0x4000;
 pub const CAUGHT_MORE_LATER_SINCE: u32 = 8;
 /// request 3's size bit 31: add the items instead of taking them (relays with LevelCapZone)
 pub const TAKE_ITEM_GIVE: u32 = 0x8000_0000;
+/// request 3's size bit 30, with TakeItemGive: say so (ErrNoRoom) when the bag has no room. An app
+/// that doesn't know the answer doesn't set it; an older relay doesn't look at it
+pub const TAKE_ITEM_CHECK: u32 = 0x4000_0000;

@@ -18,6 +18,7 @@
 #   pocket-data/  the Pocket's data files read into the rules' types (the island's land)
 #   pocket-keep/  the store's file on disk beside its save: written crash-safe with a backup,
 #           tied to the save by our save block's record 3, chosen at load (capi's duo_pocket_*)
+#   rift/   the daily Rifts' draw: what a day's Rift is (docs/RIFTS_PLAN.md)
 #   vendor/apicula/  apicula (0BSD), trimmed to a library: Nitro models to glTF (for ondevice)
 #
 # `battler` itself isn't in our repository: `make engine-setup` fetches it, at the exact commit
@@ -26,7 +27,7 @@
 # Build and test:  cargo test         (from this folder; needs `make engine-setup` first)
 
 [workspace]
-members = ["core", "reader", "host", "capi", "ondevice", "pocket", "pocket-data", "pocket-keep", "vendor/apicula"]
+members = ["core", "reader", "host", "capi", "ondevice", "pocket", "pocket-data", "pocket-keep", "rift", "vendor/apicula"]
 resolver = "2"
 
 [workspace.package]

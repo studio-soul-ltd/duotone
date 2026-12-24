@@ -1,0 +1,4 @@
+{
+  "_doc": "The Mega Stones wild Pokemon drop (Playwright, 2026-12-24): every wild Pokemon knocked out, of any rarity, anywhere, rolls once at this chance in percent for one of our Mega Stones (src/items.json entries with `mega`), each as likely. A roll of its own: nothing raises it (party tier, strong wild Pokemon, a run's Treasure Sense), and it goes on in a save without affixes. Never when caught or fled, never in a battle with another player. Read by engine/host/src/loot.rs, compiled into the app; docs/ITEMS.md \"Mega Stones from wild Pokemon\".",
+  "chance": 2
+}

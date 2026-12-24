@@ -394,11 +394,19 @@ fn a_shared_battles_co_op_messages_through_the_c_interface() {
         assert_eq!((s.outbox, s.sent), (0, 1));
 
         // a message in: counted, and handed to the battle on the next frame
-        duo_link_receive(link, c"not a piece the guest knows".as_ptr());
-        duo_link_receive(link, std::ptr::null());
+        assert_eq!(duo_link_receive(link, 8, c"another battle's".as_ptr()), 0);
+        assert_eq!(duo_link_receive(link, 9, c"not a piece the guest knows".as_ptr()), 1);
+        assert_eq!(duo_link_receive(link, 9, std::ptr::null()), 0);
         assert_eq!(state(&mut ds, link).received, 1);
         frame(&mut ds, link, std::ptr::null(), 2);
         assert_eq!(state(&mut ds, link).inbox, 0);
+
+        // a battle our game was to host and won't: its Guest is told, under that battle's number
+        duo_link_refuse_shared(link, 7);
+        let mut end = vec![0 as c_char; 512];
+        assert!(duo_link_next_outgoing(link, &raw mut battle, end.as_mut_ptr(), end.len()) > 0);
+        assert_eq!(battle, 7);
+        assert!(text(&end).contains("\"detach\""), "{}", text(&end));
 
         // the Host left (DUO_HOST_GONE = 6): the battle ends as ran away here; unknown events do nothing
         duo_link_partner_event(link, 99);
@@ -432,7 +440,8 @@ fn null_pointers_are_refused_not_followed() {
         duo_link_state(none, std::ptr::null(), std::ptr::null_mut());
         assert!(duo_link_take_log(none).is_null());
         duo_link_set_shared(link, std::ptr::null());
-        duo_link_receive(none, c"x".as_ptr());
+        assert_eq!(duo_link_receive(none, 1, c"x".as_ptr()), 0);
+        duo_link_refuse_shared(none, 1);
         assert_eq!(duo_link_next_outgoing(none, std::ptr::null_mut(), std::ptr::null_mut(), 0), 0);
         assert_eq!(duo_link_next_outgoing(link, std::ptr::null_mut(), std::ptr::null_mut(), 0), 0);
         duo_link_partner_event(none, 1);

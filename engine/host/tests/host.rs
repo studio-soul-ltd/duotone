@@ -266,6 +266,48 @@ fn mega_evolution_when_the_panel_asks() {
     assert_eq!((m.form, m.item), (0, 641), "the stone stays and the form goes back");
 }
 
+/// Elesa's Ampharos: a trainer's Pokémon Mega Evolves by itself with its first move, though the
+/// player has no Key Stone. The Mega's typing, stats and ability count from that turn: Mold Breaker's
+/// lightning hits our Lanturn through its Volt Absorb.
+#[test]
+fn a_trainers_ampharos_mega_evolves_on_its_first_turn() {
+    const AMPHAROSITE: u16 = 655;
+    const DISCHARGE: u16 = 435;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    h.set_foe(Some(153), false); // Leader Elesa
+    let mut ampharos = mon(12, 181, 90, 36, 9, &[DISCHARGE]); // Static
+    ampharos.item = AMPHAROSITE;
+    let foes = vec![ampharos, mon(13, 417, 60, 34, 10, &[PROTECT])]; // Pachirisu, Volt Absorb
+    let lanturns = (0..2).map(|id| mon(id, 171, 125, 36, 10, &[GROWL])).collect(); // Volt Absorb
+    let mut game = Game::new(lanturns, foes, 2, vec![vec![Act::Fight(0, 6), Act::Fight(0, 6)]; 2]);
+    game.no_key_stone = true;
+    for _ in 0..4 {
+        let snap = game.snapshot();
+        let Some(Request::Send { cmd, data, .. }) = h.step(&snap) else { panic!() };
+        game.play(cmd, &data);
+    }
+    let sent = shown(&h);
+    let log = h.take_log().join("\n");
+    let first = h.choices.iter().find(|c| c.starts_with("foe: move")).expect("the foe's first choice");
+    assert!(first.contains(",mega"), "{first}\n{log}");
+    let turn_1 = &log[..log.find("turn|turn:2").unwrap_or(log.len())];
+    assert!(turn_1.contains("mega|mon:Ampharos,foe,1|species:Ampharos-Mega|from:item:Ampharosite"), "{log}");
+    // the game is told the new form and that the stone reacts
+    assert!(sent.contains(&(CHANGE_FORM, vec![12, 1])), "{}", scq::show(&sent));
+    assert!(sent.iter().any(|c| c.0 == SET_MESSAGE && c.1[0] == 1228), "{}", scq::show(&sent));
+    // Mold Breaker: both Lanturn are hurt, nobody's Volt Absorb drinks it
+    for ours in ["Lanturn 1,me,1", "Lanturn 2,me,2"] {
+        assert!(turn_1.contains(&format!("damage|mon:{ours}")), "{log}");
+    }
+    assert!(sent.contains(&(CHANGE_TYPE, vec![12, 12 | 15 << 8])), "Electric / Dragon: {}", scq::show(&sent));
+    let sp_atk =
+        sent.iter().find(|c| c.0 == SET_REAL_STAT && c.1[..2] == [12, 10]).expect("its new Sp. Atk").1[2];
+    // level 36, IVs 31: 134 from the Mega's 165 before EVs (98 from Ampharos's own 115)
+    assert!(sp_atk >= 134, "Sp. Atk {sp_atk}");
+}
+
 #[test]
 fn no_mega_evolution_without_a_key_stone() {
     let engine = Engine::load_default().unwrap();
@@ -291,35 +333,63 @@ fn no_mega_evolution_without_a_key_stone() {
     assert!(h.take_log().iter().any(|l| l.contains("no Key Stone")));
 }
 
+/// A currency item (690–698) is nothing in a battle, on our side or a foe's, and ours still holds
+/// it after. An item number nobody knows still gives up.
+#[test]
+fn a_currency_item_held_is_nothing_in_the_battle_and_still_held_after() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let patrat = || mon(12, 504, 45, 3, 50, &[TACKLE]);
+    for (ours, foes) in [(690, 0), (0, 694), (698, 698)] {
+        let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
+        let lead = GameMon { item: ours, ..tepig(0, 30) };
+        let foe = GameMon { item: foes, ..patrat() };
+        let mut game = Game::new(vec![lead], vec![foe], 1, vec![vec![Act::Fight(0, 1)]; 10]);
+        let (result, mons) = game.run(&mut h);
+        assert_eq!(result, RESULT_WON, "ours {ours}, the foe's {foes}\n{}", h.take_log().join("\n"));
+        assert_eq!(mons[0].item, ours, "still held (the foe held {foes})");
+    }
+
+    let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
+    let unknown = GameMon { item: 1000, ..tepig(0, 30) };
+    let game = Game::new(vec![unknown], vec![patrat()], 1, vec![]);
+    assert!(h.step(&game.snapshot()).is_some());
+    let answered = Snapshot { wait_seq: 2, ..game.snapshot() };
+    assert!(matches!(h.step(&answered), Some(Request::Detach { .. })), "{}", h.take_log().join("\n"));
+}
+
 #[test]
 fn what_it_wont_host_and_giving_up() {
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     assert!(Host::new(&engine, &data, HostSetup::new(SETUP_TRAINER, 3, 0b11)).is_err(), "rotations: not yet");
     assert!(
-        Host::new(&engine, &data, HostSetup::new(2, RULE_SINGLE, 0b11)).is_err(),
+        Host::new(&engine, &data, HostSetup::new(3, RULE_SINGLE, 0b11)).is_err(),
         "link battles: not yet"
     );
-    assert!(
-        Host::new(&engine, &data, HostSetup::new(SETUP_TRAINER, RULE_DOUBLE, 0b111)).is_err(),
-        "an ally against one trainer: not yet"
-    );
-    assert!(
-        Host::new(&engine, &data, HostSetup::new(SETUP_WILD, RULE_DOUBLE, 0b1111)).is_err(),
-        "a wild battle with an ally: not yet"
-    );
-    assert!(
-        Host::new(&engine, &data, HostSetup::new(SETUP_TRAINER, RULE_TRIPLE, 0b1111)).is_err(),
-        "a multi triple isn't a thing"
-    );
-    assert!(
-        Host::new(&engine, &data, HostSetup::new(SETUP_TRAINER, RULE_TRIPLE, 0b11)).is_ok(),
-        "triples are hosted"
-    );
-    assert!(
-        Host::new(&engine, &data, HostSetup::new(SETUP_TRAINER, RULE_DOUBLE, 0b1111)).is_ok(),
-        "multi battles are hosted"
-    );
+    let hosted =
+        |battle_type, rule, mask| Host::new(&engine, &data, HostSetup::new(battle_type, rule, mask)).is_ok();
+    for battle_type in [SETUP_WILD, SETUP_TRAINER, SETUP_FACILITY] {
+        for rule in [RULE_SINGLE, RULE_DOUBLE, RULE_TRIPLE] {
+            assert!(hosted(battle_type, rule, 0b11), "us and one foe: type {battle_type}, rule {rule}");
+            for mask in [0b111, 0b1011, 0b1111] {
+                // two clients share a double's places: no single or triple has them. A wild battle
+                // has one foe client (a caught Pokémon is named by its place in that one's party)
+                let may = rule == RULE_DOUBLE && (battle_type != SETUP_WILD || mask == CLIENTS_ALLY);
+                assert_eq!(
+                    hosted(battle_type, rule, mask),
+                    may,
+                    "type {battle_type}, rule {rule}, {mask:#b}"
+                );
+            }
+        }
+        for mask in [0b1, 0b10, 0b101, 0b1_0011] {
+            assert!(
+                !hosted(battle_type, RULE_DOUBLE, mask),
+                "nobody to battle, or a fifth client: {mask:#b}"
+            );
+        }
+    }
 
     // the relay refused a request: give up
     let mut h = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
@@ -629,7 +699,9 @@ fn ai_levels_come_from_the_table_and_challenge_mode_raises_them() {
     assert_eq!(h.ai_config().level, Level::Gym);
     h.set_ai_level(Some(Level::Route));
     assert_eq!(h.ai_config().level, Level::Route);
-    let wild = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
+    let mut wild = host(&engine, &data, SETUP_WILD, RULE_SINGLE);
+    assert_eq!(wild.ai_config().level, Level::Wild);
+    wild.set_ai_level(Some(Level::Leader)); // wild Pokémon stay wild, override or not
     assert_eq!(wild.ai_config().level, Level::Wild);
 }
 
@@ -663,18 +735,6 @@ const ETHER: u16 = 38;
 const X_ATTACK: u16 = 57;
 const MASTER_BALL: u16 = 1;
 const POKE_BALL: u16 = 4;
-
-/// Every command 8 the host sent, decoded, in order.
-fn shown(h: &Host<'_>) -> Vec<Command> {
-    h.sent
-        .iter()
-        .filter_map(|r| match r {
-            Request::Send { cmd: 8, data, .. } => Some(scq::decode(data).unwrap()),
-            _ => None,
-        })
-        .flatten()
-        .collect()
-}
 
 /// The commands from the first "PLAYER used the ITEM." to the end of the item's turn (0x19).
 fn item_turn(h: &Host<'_>) -> Vec<Command> {
@@ -1365,12 +1425,6 @@ fn snivy(id: u8, level: u8) -> GameMon {
     mon(id, 495, 45, level, 65, &[TACKLE, 43, 22, 74]) // Tackle, Leer, Vine Whip, Growth
 }
 
-/// The setup's opening (command 8 after command 1): the SwitchIn commands' (client, place, member).
-fn opening_switch_ins(h: &Host<'_>) -> Vec<Vec<u32>> {
-    let Request::Send { cmd: 8, data, .. } = &h.sent[1] else { panic!("the opening: {:?}", h.sent[1]) };
-    scq::decode(data).unwrap().into_iter().filter(|c| c.0 == SWITCH_IN).map(|c| c.1[..3].to_vec()).collect()
-}
-
 #[test]
 fn a_triple_battle_with_a_shift_and_aimed_moves() {
     // the Floccesy Woods boss's battle: three a side, positions side + 2 × place (ours 0 / 2 / 4,
@@ -1646,6 +1700,51 @@ fn the_team_preview_screen_picks_the_four_and_the_leads() {
     assert!(h.team_preview().is_none(), "the preview is over");
 }
 
+/// Playwright, 2026-12-24: "make her always lead with Pachirisu". Against six Ground types nothing
+/// Electric does well, and she'd leave Pachirisu home (engine/core/tests/pick_four.rs).
+#[test]
+fn elesa_leads_with_pachirisu_against_an_all_ground_team() {
+    const ELESA: u32 = 153;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    // Sandile, Drilbur, Palpitoad, Rhyhorn, Cubone, Gligar: (species, HP, ability, moves)
+    let ground: [(u16, u32, u16, [u16; 2]); 6] = [
+        (551, 50, 153, [523, 44]),
+        (529, 60, 146, [91, 232]),
+        (536, 75, 33, [341, 61]),
+        (111, 80, 69, [523, 23]),
+        (104, 50, 69, [523, 29]),
+        (207, 65, 8, [98, 282]),
+    ];
+    // Her six as the game has them (src/vgc/teams.json), Pachirisu first
+    let hers: [(u16, u32, u8, u16, [u16; 4]); 6] = [
+        (417, 60, 34, 10, [266, 85, 609, PROTECT]),
+        (181, 90, 36, 9, [486, 178, 109, PROTECT]),
+        (523, 75, 34, 31, [351, 488, 23, PROTECT]),
+        (587, 55, 34, 9, [270, 332, 609, PROTECT]),
+        (350, 95, 34, 56, [352, 574, 213, PROTECT]),
+        (407, 60, 34, 38, [72, 73, 78, PROTECT]),
+    ];
+    for seed in 1..=5 {
+        let mut setup = HostSetup::new(SETUP_TRAINER, RULE_DOUBLE, CLIENTS_TWO);
+        setup.seed = Some(seed);
+        let mut h = Host::new(&engine, &data, setup).unwrap();
+        h.set_take_items(true);
+        h.set_foe(Some(ELESA), false);
+        assert!(h.pick_four(), "Elesa picks four");
+        let ours = ground.iter().zip(0..).map(|(&(n, hp, ab, m), id)| mon(id, n, hp, 36, ab, &m)).collect();
+        let foes =
+            hers.iter().zip(12..).map(|(&(n, hp, lv, ab, m), id)| mon(id, n, hp, lv, ab, &m)).collect();
+        let mut game = Game::new(ours, foes, 2, vec![]);
+        // to the first turn: her pick is made before anything is on the field
+        while !h.choices.iter().any(|c| c.starts_with("foe: team")) {
+            assert!(game.step_once(&mut h).is_none(), "the battle ended without a pick");
+        }
+        let pick = h.choices.iter().find(|c| c.starts_with("foe: team")).unwrap();
+        assert!(pick.starts_with("foe: team 0 "), "Pachirisu leads: {pick}");
+    }
+}
+
 #[test]
 fn with_four_or_fewer_you_bring_them_all() {
     // we have three: no screen for us (we bring all three); the foe still picks four of six
@@ -1769,6 +1868,35 @@ fn the_level_cap_off_gives_trainers_full_evs() {
         [Some(0), Some(252), Some(6), Some(0), Some(0), Some(252)],
         "{foe}"
     );
+}
+
+/// A dungeon trainer stands at the player's level cap, the last Pokémon one over it: the lowest
+/// level says how many badges the player has. Hiker Bram (433) at 41 and 42 = the cap of four
+/// badges, so the EVs of four; the 42 alone would be five.
+#[test]
+fn a_dungeon_trainers_evs_are_those_of_the_cap_it_stands_at() {
+    use duo_engine_host::ev_ceiling::for_trainer;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut setup = HostSetup::new(SETUP_TRAINER, RULE_DOUBLE, CLIENTS_TWO);
+    setup.seed = Some(0xE12);
+    let mut h = Host::new(&engine, &data, setup).unwrap();
+    h.set_foe(Some(433), false);
+    let plan = vec![vec![Act::Fight(0, 1), Act::Fight(0, 1)]; 8];
+    let conkeldurr = mon(12, 534, 149, 41, 62, &[359, 183, 157, PROTECT]);
+    let hariyama = mon(13, 297, 185, 42, 47, &[252, 370, 157, PROTECT]);
+    let mut game = Game::new(vec![tepig(0, 60), cottonee(1, 60)], vec![conkeldurr, hariyama], 2, plan);
+    game.level_cap = 41;
+    game.badges = Some(4);
+    game.run(&mut h);
+    let value = h.record().expect("a record");
+    let record: duo_engine::record::Record = serde_json::from_value(value).unwrap();
+    let foe = serde_json::to_value(&record.setup.sides[1][0].team).unwrap();
+    let four = u64::from(for_trainer(4, false));
+    assert!(four < u64::from(for_trainer(5, false)));
+    for member in 0..2 {
+        assert_eq!(foe["members"][member]["evs"]["atk"].as_u64(), Some(four), "{foe}");
+    }
 }
 
 /// Engine 11: a battle through the host is recorded (setup, seed, every choice incl. the Foe
@@ -1933,6 +2061,13 @@ fn loot_line() -> u32 {
     v["set"]["loot_drop"]["line"].as_u64().unwrap() as u32
 }
 
+/// The items of these (item, count) lines, one entry each, without the affix items: they are a table
+/// of their own with its own message (tests/currency_drops.rs).
+fn place_loot(lines: &[(u16, u32)]) -> Vec<u16> {
+    let all = lines.iter().flat_map(|&(i, n)| std::iter::repeat_n(i, n as usize));
+    all.filter(|&i| duo_engine::currency::job_of(i).is_none()).collect()
+}
+
 /// A wild double against two weak Patrat, at `zone`: (the game, the drop messages shown).
 fn dungeon_battle(zone: Option<u16>) -> (Game, Vec<Command>, Vec<String>) {
     let (game, drops, log, _) = dungeon_battle_in(zone, None);
@@ -1981,8 +2116,7 @@ fn a_dungeons_wild_pokemon_drop_loot_into_the_bag() {
     let mut said: Vec<u16> = drops.iter().map(|c| c.1[2] as u16).collect();
     assert!(drops.iter().all(|c| c.1[1] == 12 || c.1[1] == 13), "{drops:?}");
     assert!(said.iter().all(|i| table.contains(i)), "{said:?}");
-    let mut given: Vec<u16> =
-        game.given.iter().flat_map(|&(i, n)| std::iter::repeat_n(i, n as usize)).collect();
+    let mut given = place_loot(&game.given);
     said.sort_unstable();
     given.sort_unstable();
     assert_eq!(said, given, "{}", log.join("\n"));
@@ -1999,14 +2133,14 @@ fn a_runs_drops_are_held_for_the_run_not_put_in_the_bag() {
     assert_eq!(drops, plain, "the same drops, said the same way");
     assert!(game.given.is_empty(), "nothing into the Bag: {:?}", game.given);
     let mut said: Vec<u16> = drops.iter().map(|c| c.1[2] as u16).collect();
-    let mut kept: Vec<u16> = held.iter().flat_map(|&(i, n)| std::iter::repeat_n(i, n as usize)).collect();
+    let mut kept = place_loot(&held);
     said.sort_unstable();
     kept.sort_unstable();
     assert_eq!(said, kept, "{}", log.join("\n"));
     assert!(log.iter().any(|l| l.contains("held for the run")), "{}", log.join("\n"));
     // another dungeon's run (the Rift Grotto's) doesn't hold the woods' drops
     let (game, _, _, held) = dungeon_battle_in(Some(220), Some(2));
-    assert!(held.is_empty() && !game.given.is_empty(), "not the run's battle: to the Bag");
+    assert!(held.is_empty() && !place_loot(&game.given).is_empty(), "not the run's battle: to the Bag");
 }
 
 #[test]

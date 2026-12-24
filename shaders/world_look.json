@@ -1,0 +1,139 @@
+{
+  "_note": "The world effects' numbers, by kind of place, part of the day, weather and area (docs/WORLD_EFFECTS.md). [subtle, strong]. What nothing names keeps the DS's own picture. melonDS reads the file again while it runs: save, and the picture changes.",
+  "kinds": {
+    "outdoors": {
+      "all": {
+        "sun": {"soft": 0.08, "away": 0.35, "long": 1.1, "south": 0.5, "shade": [0.9, 0.96, 1.1]},
+        "clouds": {"wind": [[0.8, 0.3], [1.4, 0.55]], "shade": [0.9, 0.96, 1.07]},
+        "haze": {"from": 3, "to": 15},
+        "water": {"net": [0.1, 0.24], "swell": [0.06, 0.13], "glints": [0.35, 0.8], "many": [0.12, 0.22], "light": "#e6fbff", "size": 1.3, "shadow": 0.45}
+      },
+      "morning": {
+        "sun": {"dark": [0.22, 0.38]},
+        "grade": {"exposure": [1.0, 1.0], "light": [[1.03, 1.0, 0.96], [1.06, 1.0, 0.92]], "shade": [[0.97, 1.0, 1.05], [0.93, 0.98, 1.1]], "contrast": [1.02, 1.05], "saturation": [1.03, 1.08], "vignette": [0.05, 0.1]},
+        "clouds": {"dark": [0.12, 0.22], "sunny": [0.02, 0.05]},
+        "haze": {"colour": "#dfe8ee", "amount": [0.14, 0.28], "patchy": [0.3, 0.5]},
+        "glow": {"amount": [0.12, 0.28], "from": 0.88},
+        "water": {"light": "#fff4dc"}
+      },
+      "day": {
+        "sun": {"dark": [0.24, 0.42]},
+        "grade": {"exposure": [1.0, 1.0], "light": [[1.02, 1.01, 0.98], [1.04, 1.02, 0.95]], "shade": [[0.96, 0.99, 1.04], [0.91, 0.97, 1.08]], "contrast": [1.05, 1.1], "saturation": [1.06, 1.13], "vignette": [0.05, 0.12]},
+        "clouds": {"dark": [0.16, 0.24], "sunny": [0.03, 0.07]},
+        "haze": {"colour": "#cfe2f2", "amount": [0.1, 0.2]},
+        "glow": {"amount": [0.12, 0.28], "from": 0.9}
+      },
+      "evening": {
+        "sun": {"dark": [0.22, 0.38]},
+        "grade": {"exposure": [1.0, 0.99], "light": [[1.05, 0.99, 0.91], [1.1, 0.98, 0.83]], "shade": [[0.98, 0.95, 1.06], [0.95, 0.89, 1.12]], "contrast": [1.04, 1.09], "saturation": [1.05, 1.1], "vignette": [0.1, 0.2]},
+        "clouds": {"dark": [0.12, 0.22], "sunny": [0.03, 0.07]},
+        "haze": {"colour": "#f2b98a", "amount": [0.12, 0.24]},
+        "glow": {"amount": [0.4, 0.9], "from": 0.78, "wide": 0.4, "colour": "#ffd9a8", "warm": 0.4},
+        "water": {"net": [0.1, 0.22], "light": "#ffd3a0"}
+      },
+      "night": {
+        "sun": {"dark": [0.12, 0.22]},
+        "grade": {"exposure": [1.0, 0.98], "light": [[1.0, 1.0, 1.0], [1.03, 1.0, 0.96]], "shade": [[0.95, 0.98, 1.02], [0.86, 0.93, 1.04]], "contrast": [1.04, 1.1], "saturation": [0.92, 0.82], "vignette": [0.15, 0.3]},
+        "haze": {"colour": "#27365e", "amount": [0.14, 0.28], "patchy": [0.3, 0.5]},
+        "glow": {"amount": [1.2, 2.2], "from": 0.68, "warm": 0.8, "wide": 0.6, "colour": "#ffe2b0"},
+        "water": {"net": [0.06, 0.13], "glints": [0.25, 0.55], "many": [0.08, 0.14], "light": "#b8ccff"}
+      },
+      "late_night": {
+        "sun": {"dark": [0.12, 0.22]},
+        "grade": {"exposure": [0.97, 0.92], "light": [[1.0, 1.0, 1.0], [1.03, 1.0, 0.96]], "shade": [[0.95, 0.98, 1.02], [0.86, 0.93, 1.04]], "contrast": [1.04, 1.1], "saturation": [0.92, 0.82], "vignette": [0.15, 0.3]},
+        "haze": {"colour": "#22305a", "amount": [0.16, 0.32], "patchy": [0.3, 0.5]},
+        "glow": {"amount": [1.2, 2.2], "from": 0.68, "warm": 0.8, "wide": 0.6, "colour": "#ffe2b0"},
+        "water": {"net": [0.05, 0.11], "glints": [0.25, 0.55], "many": [0.08, 0.14], "light": "#b8ccff"}
+      },
+      "rain": {
+        "sun": {"dark": 0},
+        "water": {"net": [0.05, 0.12], "glints": 0},
+        "grade": {"exposure": [0.97, 0.93], "saturation": [0.92, 0.82], "shade": [[0.94, 0.98, 1.03], [0.88, 0.95, 1.06]], "light": [[0.98, 1.0, 1.02], [0.95, 1.0, 1.04]]},
+        "clouds": {"dark": 0, "sunny": 0},
+        "haze": {"colour": "#8d9bab", "amount": [0.2, 0.36], "patchy": [0.4, 0.6], "from": 0, "to": 12}
+      },
+      "snow": {
+        "sun": {"dark": 0},
+        "water": {"net": [0.05, 0.12], "glints": 0},
+        "grade": {"saturation": [0.96, 0.9], "light": [[0.99, 1.0, 1.02], [0.98, 1.0, 1.04]]},
+        "clouds": {"dark": 0, "sunny": 0},
+        "haze": {"colour": "#e6ecf4", "amount": [0.2, 0.36], "patchy": [0.4, 0.6], "from": 0, "to": 12}
+      },
+      "sand": {
+        "sun": {"dark": 0},
+        "water": {"net": [0.05, 0.12], "glints": 0},
+        "clouds": {"dark": 0, "sunny": 0},
+        "haze": {"colour": "#d9b98a", "amount": [0.2, 0.36], "patchy": [0.5, 0.7], "from": -2, "to": 10}
+      },
+      "mist": {
+        "sun": {"dark": 0},
+        "water": {"net": [0.05, 0.12], "glints": 0},
+        "clouds": {"dark": 0, "sunny": 0},
+        "haze": {"colour": "#dde3ea", "amount": [0.25, 0.45], "patchy": [0.5, 0.7], "from": -4, "to": 10}
+      }
+    },
+    "cave": {
+      "all": {
+        "grade": {"light": [[1.03, 1.0, 0.96], [1.07, 1.0, 0.91]], "shade": [[0.93, 0.95, 1.05], [0.85, 0.89, 1.1]], "contrast": [1.05, 1.12], "vignette": [0.18, 0.35]},
+        "haze": {"colour": "#1c2036", "amount": [0.18, 0.32], "patchy": [0.3, 0.5], "from": 3, "to": 12},
+        "glow": {"amount": [0.5, 1.0], "from": 0.5, "wide": 0.7},
+        "motes": {"amount": [0.3, 0.55], "many": [0.25, 0.4], "size": 0.07, "speed": 0.3, "colour": "#cfd6ff"},
+        "water": {"net": [0.08, 0.18], "swell": [0.05, 0.1], "glints": [0.15, 0.35], "many": [0.06, 0.1], "speed": 0.6, "light": "#a8d8f0"}
+      }
+    },
+    "indoors": {
+      "all": {
+        "grade": {"light": [[1.02, 1.0, 0.97], [1.04, 1.0, 0.94]], "contrast": [1.02, 1.05], "vignette": [0.05, 0.1]},
+        "glow": {"amount": [0.15, 0.35], "from": 0.82},
+        "water": {"net": [0.08, 0.18], "swell": [0.04, 0.09], "speed": 0.7}
+      }
+    }
+  },
+  "skies": {
+    "_note": "DRAFT (Playwright, 2026-12-23: sizes that vary day to day, how much by the season). The biggest, 12, is a default, not a pick: easy to change. One sky a day from the date: clear = the share of days without a cloud; else [least, most] tiles across, of the ground shaded, edge, and times the wind above.",
+    "spring": {"clear": 0.17, "size": [6, 12], "cover": [0.35, 0.5], "soft": [0.08, 0.12], "wind": [1.0, 1.5]},
+    "summer": {"clear": 0.5, "size": [4, 7], "cover": [0.25, 0.35], "soft": [0.06, 0.1], "wind": [0.5, 0.8]},
+    "autumn": {"clear": 0.1, "size": [4, 12], "cover": [0.3, 0.6], "soft": [0.07, 0.16], "wind": [1.3, 2.0]},
+    "winter": {"clear": 0.125, "size": [10, 12], "cover": [0.5, 0.65], "soft": [0.14, 0.2], "wind": [0.6, 1.0]}
+  },
+  "areas": [
+    {
+      "name": "Floccesy Woods",
+      "zones": [220],
+      "_clouds": "the DS draws its own mist here: no sun to shade, and a shadow would lie on top of the mist",
+      "all": {
+        "sun": {"dark": 0},
+        "clouds": {"dark": 0, "sunny": 0}
+      },
+      "day": {
+        "grade": {"light": [[1.02, 1.03, 0.96], [1.05, 1.05, 0.91]], "shade": [[0.92, 0.99, 1.01], [0.85, 0.97, 1.02]]},
+        "haze": {"colour": "#cfe6c8", "amount": [0.12, 0.24], "patchy": [0.3, 0.5]},
+        "motes": {"amount": [0.4, 0.65], "many": [0.12, 0.22], "size": 0.08, "speed": 0.5, "colour": "#fff6c8"}
+      },
+      "morning": {
+        "motes": {"amount": [0.4, 0.65], "many": [0.12, 0.22], "size": 0.08, "speed": 0.5, "colour": "#fff6c8"}
+      },
+      "evening": {
+        "motes": {"amount": [0.5, 0.85], "many": [0.2, 0.35], "size": 0.1, "blink": 0.7, "speed": 0.8, "colour": "#ffe28a"}
+      },
+      "night": {
+        "motes": {"amount": [0.6, 1.0], "many": [0.2, 0.35], "size": 0.12, "blink": 1, "speed": 0.8, "colour": "#d8ff7a"}
+      },
+      "late_night": {
+        "motes": {"amount": [0.6, 1.0], "many": [0.2, 0.35], "size": 0.12, "blink": 1, "speed": 0.8, "colour": "#d8ff7a"}
+      },
+      "rain": {
+        "motes": {"amount": 0}
+      },
+      "snow": {
+        "motes": {"amount": 0}
+      },
+      "sand": {
+        "motes": {"amount": 0}
+      },
+      "mist": {
+        "motes": {"amount": 0}
+      }
+    }
+  ]
+}

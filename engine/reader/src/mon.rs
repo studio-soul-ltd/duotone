@@ -270,6 +270,13 @@ impl PartyBytes {
         *b = (*b & !ABILITY_HIGH_MASK) | (((ability >> 8) as u8) << ABILITY_HIGH_SHIFT);
     }
 
+    /// Clears what changes as its owner walks: the friendship (an Egg's steps) and the Pokérus
+    /// byte (its days).
+    pub(crate) fn forget_walking(&mut self) {
+        self.blocks[A][0xC] = 0;
+        self.blocks[D][POKERUS] = 0;
+    }
+
     pub fn species(&self) -> u16 {
         u16_at(&self.blocks[A], 0)
     }

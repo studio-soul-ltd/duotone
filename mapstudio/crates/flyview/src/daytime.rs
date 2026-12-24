@@ -4,7 +4,7 @@
 //! the game is in (the app passes the DS clock's month and hour), so the flight to Mom matches
 //! the field it hands over to.
 //!
-//! The table is the game's (IREO ARM9 0x0208BF98, 4 × 24 bytes: one row per season, one byte per
+//! The table is the game's (IREO ARM9 0x0208FF98, 4 × 24 bytes: one row per season, one byte per
 //! hour, 0 morning … 4 late night), copied as numbers: in winter, for instance, late night until
 //! 7, morning until 11, day until 17, evening until 19, then night.
 

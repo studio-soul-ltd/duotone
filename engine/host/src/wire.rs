@@ -145,6 +145,26 @@ impl Body {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// The host's word that a battle is over there, or never began: a detach as request `next`, the
+    /// one the guest's relay takes next. It ends the battle as ran away, before its set-up too.
+    pub fn battle_over(next: u32) -> Body {
+        let request = Request::Detach { reason: "the battle is over on the host's game".to_owned() };
+        Body::Request(GuestRequest { seq: next, request, mons: false, skip: false })
+    }
+
+    /// A piece the guest sends (the others are the host's).
+    pub fn from_guest(&self) -> bool {
+        matches!(self, Body::Answer(_) | Body::Picks { .. } | Body::Resume { .. } | Body::Mega { .. })
+    }
+
+    /// The request a guest's `resume` asks for; `None` = `piece` is no `resume`.
+    pub fn resume_next(piece: &str) -> Option<u32> {
+        match Body::from_text(piece) {
+            Ok(Body::Resume { next, .. }) => Some(next),
+            _ => None,
+        }
+    }
+
     /// From that text.
     pub fn from_text(text: &str) -> Result<Body> {
         serde_json::from_str(text).with_context(|| format!("not an engine piece: {:.80}", text))

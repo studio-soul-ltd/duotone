@@ -6,9 +6,10 @@ use std::ffi::{c_int, c_void};
 use duo_engine::affixes::Affixes;
 use duo_engine::party::{MoveSlot, PartyMon, Stats};
 use duo_engine_c::*;
+use duo_reader::bytes::put32;
 use duo_reader::memory::MAIN_RAM;
 use duo_reader::mon::{BOX_SIZE, PartyBytes};
-use duo_reader::save::SaveInRam;
+use duo_reader::save::{GameData, SaveInRam};
 
 /// The app's read function: `user` is the RAM (a Vec<u8>, main RAM from 0x0200_0000).
 unsafe extern "C" fn read_ram(user: *mut c_void, addr: u32, out: *mut u8, len: u32) -> c_int {
@@ -97,6 +98,19 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
         assert_eq!((m.moves[0], m.pp[0], m.pp_ups[0], m.moves[1]), (33, 35, 1, 52));
         assert_eq!(name(&m.nickname), "Bacon");
         assert_eq!(duo_reader_party(&mem, party_addr + 4, mons.as_mut_ptr()), -1, "not a party");
+
+        // the party as co-op sends it, found from the player state, and the same print for its bytes
+        let state = MAIN_RAM + 0x1000 + GameData::PLAYER_STATE;
+        put32(&mut ram, 0x1000 + GameData::PARTY_POINTER as usize, party_addr);
+        let (mut records, mut print) = (vec![0u8; PARTY_RECORDS_BYTES], 0);
+        assert_eq!(duo_party_read(&mem, state, records.as_mut_ptr(), &mut print), 2);
+        let first = PartyBytes::from_party_mon(0x1234_5678, &tepig(), 24).encode();
+        assert_eq!(records[..first.len()], first);
+        assert_ne!(print, 0);
+        assert_eq!(duo_party_print(records.as_ptr(), 2), print);
+        assert_ne!(duo_party_print(records.as_ptr(), 1), print);
+        assert_eq!(duo_party_print(records.as_ptr(), 7), 0);
+        assert_eq!(duo_party_read(&mem, 0, records.as_mut_ptr(), &mut print), -1, "not on a map");
 
         // a record's bytes changed (the EV training, the tests' party boost): EVs, then a level
         let mut rec = PartyBytes::from_party_mon(0x1234_5678, &tepig(), 24).encode();

@@ -14,9 +14,11 @@
 
 pub mod affixes;
 pub mod ai;
+pub mod currency;
 pub mod data;
 pub mod dungeons;
 pub mod names;
+pub mod own_items;
 pub mod party;
 pub mod party_tier;
 pub mod record;
@@ -174,7 +176,8 @@ pub struct Setup {
     /// Mega Evolution allowed (a Pokémon holding its Mega Stone, once per battle and player).
     #[serde(default)]
     pub mega: bool,
-    /// The two sides; two players on one side = a multi battle (battles together).
+    /// The two sides; two players on a side = a multi battle (a [`Format::Doubles`]): they have a
+    /// place each, and a player alone on the other side has both of its places.
     pub sides: [Vec<Player>; 2],
     /// The run's effects in this battle (docs/DUNGEON_REVAMP.md, [`run_effects`]): buffs and
     /// debuffs on side 0 (the player's), neutral ones on the field, from the battle's start.
@@ -186,7 +189,8 @@ pub struct Setup {
 impl Setup {
     /// battler's options for this battle, and each player's team.
     fn to_battler(&self) -> Result<(CoreBattleOptions, Vec<(String, TeamData)>)> {
-        let battle_type = match (self.format, self.sides.iter().any(|s| s.len() > 1)) {
+        let multi = self.sides.iter().any(|s| s.len() > 1);
+        let battle_type = match (self.format, multi) {
             (Format::Singles, false) => BattleType::Singles,
             (Format::Doubles, false) => BattleType::Doubles,
             (Format::Triples, false) => BattleType::Triples,
@@ -234,6 +238,9 @@ impl Setup {
                             // trainer's Pokémon gives ×1.5, no friendship bonus (our battler
                             // fork's `gen5`; docs/BATTLE_ENGINE.md "Engine 3: rewards")
                             experience: ExperienceOptions { gen5: true, ..Default::default() },
+                            // a multi battle's player alone on its side (our battler fork's
+                            // `active_positions`; docs/BATTLE_ENGINE.md "Engine 4: battle types")
+                            active_positions: (multi && players.len() == 1).then_some(2),
                             ..Default::default()
                         },
                         team: TeamData::default(),

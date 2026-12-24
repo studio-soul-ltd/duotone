@@ -11,7 +11,7 @@ namespace IronMailbox::Save
 {
 constexpr char Magic[] = "IRONSAVE";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x45564153;   // the magic as two little-endian words
-constexpr uint32_t Size = 0x60;
+constexpr uint32_t Size = 0x64;
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONSAVE"
 constexpr uint32_t MagicCount = 2;
@@ -35,4 +35,18 @@ constexpr uint32_t OffSeal = 0x50;   // at the last load: 0 nothing to check (fr
 constexpr uint32_t OffFlags = 0x54;   // the block's header flags (1 edited, 2 sealed)
 constexpr uint32_t OffSettings = 0x58;   // record 2's bits (the new-game settings; melonDS reads them here)
 constexpr uint32_t OffSettingsFrom = 0x5C;   // 0 not read yet, 1 the record (mirror restored), 2 no record: made from the variable, 3 no record and no game: 0, 4 a new game's answer
+constexpr uint32_t OffCurrency = 0x60;   // the address of record 6's data (a CurrencyRecord); 0 = none (the block had no room)
+
+// Record 6 of our save block, version 1 (docs/SAVE_BLOCK.md "Record 6"): how often this save has
+// used each currency item's job. Append-only.
+namespace CurrencyRecord
+{
+constexpr uint32_t Size = 0x20;
+constexpr uint32_t OffUses = 0x0;   // by the job's number - 1 (duo_engine.h DUO_CURRENCY_REROLL_ONE ...)
+constexpr uint32_t UsesCount = 16;
+}
+
+// the save block's record id of the currency items' uses
+constexpr uint32_t CurrencyRecordId = 6;
+constexpr uint32_t CurrencyRecordVersion = 1;
 }   // namespace IronMailbox::Save

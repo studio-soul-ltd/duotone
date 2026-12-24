@@ -38,6 +38,7 @@
 //! its relay). The C API (`capi`) builds on both. docs/BATTLE_ENGINE.md "Engine 2: the host".
 
 pub mod ai_levels;
+pub mod candies;
 pub mod dungeons;
 pub mod ev_ceiling;
 pub mod guest;
@@ -45,6 +46,7 @@ pub mod host;
 pub mod level_sync;
 pub mod link;
 pub mod lookup;
+pub mod loot;
 pub mod mailbox;
 pub mod panel;
 pub mod pocket_dex;

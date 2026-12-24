@@ -62,7 +62,7 @@ pub fn shared_with_cap<'e>(
     kind: RemoteKind,
     guest_cap: PlayerCap,
 ) -> Host<'e> {
-    let mask = if kind == RemoteKind::Together { CLIENTS_TOGETHER } else { CLIENTS_TWO };
+    let mask = if kind == RemoteKind::Together { CLIENTS_ALLY } else { CLIENTS_TWO };
     let mut setup = HostSetup::new(battle_type, RULE_DOUBLE, mask);
     setup.seed = Some(11);
     let mut h =

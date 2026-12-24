@@ -115,7 +115,8 @@ int coop_send_party(const CoopClient* client, const uint8_t* data, int count);
 int coop_peer_party(const CoopClient* client, int index, uint8_t* out, size_t cap);
 
 /* Whether a game can join a battle together now (protocol 8): send ours (busy 1 = in a battle,
-   a menu, talking...: it can't), read another player's (1 busy, 0 free or unknown). */
+   a menu, talking...: it can't), read another player's (1 busy, or in another
+   dungeon run than ours; 0 free or unknown). */
 int coop_send_busy(const CoopClient* client, int busy);
 int coop_peer_busy(const CoopClient* client, int index);
 
@@ -138,9 +139,31 @@ int coop_peer_lesson(const CoopClient* client, int index);
 /* One player per dungeon (protocol 18; docs/COOP.md "Dungeons: one player at a time"), once a
    frame: held = the dungeon (zone) our game holds (0 none), inside 1 = we're in it, ask_zone /
    ask_id = what the game asks to go into now (0 = nothing). Returns 0 wait, 1 go in, 2 refused
-   (the other player is inside or got there first), 3 no answer (try again). The claim goes out on
+   (the other player is inside or got there first), 3 no answer (try again), 4 ask the player whether
+   to join the partner's run (a yes asks again with 0x8000 added to ask_zone). The claim goes out on
    our busy messages. A null client answers 1 to an ask. */
 int coop_dungeon_frame(const CoopClient* client, unsigned short held, int inside, unsigned short ask_zone, unsigned int ask_id);
+
+/* One dungeon run for two players (docs/DUNGEON_REVAMP.md "Built: run-coop"), once a frame, also in
+   battles and menus. here: our run as the game's IRONRUNS mailbox and record 4 say it; NULL = our
+   game has no dungeon runs, so nobody can join ours. out: what our game and engine should do about
+   the partner's run (all 0 = nothing). Returns 1, or 0 with no client (out is then all 0). */
+typedef struct CoopRunHere {
+    uint32_t owner, number;          /* the run that is on: its first player's (ours unless joined) */
+    uint16_t roll[4];                /* when rolled */
+    uint16_t dungeon;                /* its dungeon's id, 0 = no run is on */
+    uint8_t joined, rolled;          /* 1 = yes */
+} CoopRunHere;
+typedef struct CoopRunOrders {
+    uint32_t join_owner, join_number;  /* the next run started in join_dungeon joins this one */
+    uint16_t join_dungeon;             /* 0 = none */
+    uint16_t help_dungeon;             /* no run of ours, but beside a partner who has one here */
+    uint16_t help_roll[4];             /* ... and its roll, for the battles our engine hosts */
+    uint16_t roll[4];                  /* when rolled: the shared run's, for the game to take */
+    uint8_t rolled;                    /* 1 = yes */
+    uint8_t pad[3];
+} CoopRunOrders;
+int coop_run_frame(const CoopClient* client, const CoopRunHere* here, CoopRunOrders* out);
 
 /* Smooth steps (protocol 13): other players' positions wait in a queue and come out at the pace
    they were taken, a little later (how much later adapts to the network's jitter). Call
@@ -166,6 +189,7 @@ typedef struct CoopBattleStart {
     uint8_t kind;      /* 0 wild, 1 a lone trainer, 2 VS */
     uint8_t level50;   /* 1 = a VS battle at level 50 */
     uint16_t trainer;  /* a trainer battle's trainer ID (0 otherwise) */
+    uint32_t guest_party;  /* which version of the guest's party the host's game built it with (duo_party_print; 0 = not said, VS) */
 } CoopBattleStart;
 /* Protocol 15: battles on the engine on in our game; 22: with our level cap now (1-100, 0 = not
    known) and the "level cap off" setting (1 = on). Send again when any changes. */
@@ -185,8 +209,7 @@ int coop_peer_engine_affixes(const CoopClient* client, int index);
    or ROM), and in *off (may be NULL) 1 when their "level cap off" setting is on. A battle together's
    host syncs the guest's Pokemon above it (level sync). */
 int coop_peer_level_cap(const CoopClient* client, int index, int* off);
-int coop_send_engine_start(const CoopClient* client, uint32_t battle, uint8_t kind, const uint8_t* foes, int count,
-                           uint16_t trainer, int level50);
+int coop_send_engine_start(const CoopClient* client, const CoopBattleStart* start, const uint8_t* foes, int count);
 int coop_take_engine_start(const CoopClient* client, CoopBattleStart* out, uint8_t* foes, size_t cap);
 int coop_send_engine(const CoopClient* client, uint32_t battle, const char* body);
 int coop_next_engine(const CoopClient* client, uint32_t* battle, char* out, size_t cap);

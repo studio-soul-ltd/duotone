@@ -927,18 +927,22 @@ impl Translator {
             // a form change by an ability (captured: Castform's Forecast after Sunny Day / Rain
             // Dance): 57 · 4F ChangeForm (ID, form) · set 222 "X transformed!" · 58, nothing else
             // (the client's 4F swaps the sprite and the form's numbers). Zen Mode / Stance Change
-            // have standard messages of their own (185 / 186, 216 / 217: m)
+            // have standard messages of their own (185 / 186, 216 / 217: m). battler also turns the form
+            // back when the Pokémon faints, after its faint: nothing to show then, only the form to keep
             "formechange" => {
                 let f = self.find(line.get("mon"))?;
                 let id = self.ident(f);
                 let (_, form) = self.lookup.form(line.get("species"));
+                if !self.is_out(f) {
+                    self.show_form(f, form);
+                    return Ok(true);
+                }
                 let by_ability = from.starts_with("ability:");
                 if by_ability {
                     self.close_banner();
                     self.put(ABILITY_POPUP_IN, &[id]);
                 }
-                self.put(CHANGE_FORM, &[id, u32::from(form)]);
-                self.players[f.0].mons[f.1].form = form;
+                self.show_form(f, form);
                 match (key(from).as_str(), form) {
                     ("abilityzenmode", 0) => self.put(MESSAGE_STANDARD, &[186]),
                     ("abilityzenmode", _) => self.put(MESSAGE_STANDARD, &[185]),

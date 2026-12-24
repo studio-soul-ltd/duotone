@@ -58,6 +58,8 @@ BUNDLE_ALLOWED = [
     r"Duotone\.bps",
     r"VERSION",
     r"shaders/[\w./-]+\.glsl",
+    r"shaders/world_look\.json",  # (the world effects' numbers)
+    r"shaders/surfaces\.json",  # (which of the game's textures are water: names only)
     r"opening/[\w-]+\.json",
     r"assets/[\w-]+\.(ttf|otf)",
     r"assets/OFL-[\w-]+\.txt",
@@ -99,6 +101,8 @@ DEV_STRINGS = [
     b"dev_room",
     b"IRON_DEV",
     b"IRON_AFFIX_TEST",
+    # (the affix items' drops, 2026-12-23) every wild Pokemon that may drop one drops it
+    b"IRON_CURRENCY_TEST",
     # (Kanban ue3bgut7, 2026-12-07) the engine's fixed-seed test switch
     b"IRON_ENGINE_TEST_SEED",
     # (Kanban cjvu204r, 2026-12-18) a dungeon run's forced roll (RunLink.cpp)
@@ -805,6 +809,8 @@ def win_module_problems(pid: int, app: Path) -> list[str]:
 # The camera turns' sign in IronField.dll (src/code/camera/turns.cpp kIronCameraSign: that part has
 # no mailbox, so it carries these 8 bytes only to be found here; tests check both spell it alike)
 CAMERA_SIGN = b"IRONCAMR"
+# The dungeon trainers' team sheets' (src/code/sheets/sheets.cpp kIronSheetsSign), for the same reason
+SHEETS_SIGN = b"IRONTEAM"
 
 
 @dataclass(frozen=True)
@@ -823,6 +829,7 @@ def switch_signs() -> dict[str, SwitchSign]:
     switches"): the check that a release ROM is built with the switches the release expects. Every
     switch needs an entry here (switch_problems refuses one it doesn't know)."""
     from tools.mailboxes import ironpock  # the store's mailbox (src/code/pocket, inside IronSave.dll)
+    from tools.mailboxes import ironrift
     from tools.mailboxes import ironruns  # the runs' mailbox (src/code/dungeon, inside IronSave.dll)
 
     return {
@@ -836,6 +843,10 @@ def switch_signs() -> dict[str, SwitchSign]:
         ),
         # the camera turning in our zones: no text layer
         "camera_turns": SwitchSign("patches/IronField.dll", CAMERA_SIGN),
+        # the Rifts' mailbox (src/code/rift, inside IronSave.dll): no text layer
+        "rifts": SwitchSign("patches/IronSave.dll", ironrift.MAGIC),
+        # the dungeon trainers' team sheets: no text layer
+        "dungeon_levels": SwitchSign("patches/IronField.dll", SHEETS_SIGN),
     }
 
 
@@ -916,9 +927,11 @@ def check_rom(rom: Path) -> int:
     import ndspy.narc
     import ndspy.rom
 
+    from tools import test_rom
     from tools.data import script
     from tools.data import zones as zc
 
+    test_rom.refuse(rom)
     spec = importlib.util.spec_from_file_location("dev_room", ROOT / "src" / "events" / "dev_room.py")
     dev_room = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dev_room)

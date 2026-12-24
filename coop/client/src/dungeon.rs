@@ -1,4 +1,4 @@
-//! # One player per dungeon (protocol 18)
+//! # Who may go into a dungeon (protocol 18; joining a run since the dungeon runs)
 //!
 //! The lead's rule (2026-12-02): "When players are in co-op, they need to split up and only one
 //! player can visit a dungeon at a time. Two players can't enter. A solo player can do whichever in
@@ -36,6 +36,21 @@
 //!   field): it's judged by the zone it's on (in the dungeon = refused);
 //! - it said, but hasn't seen our claim within [`ASK_TIMEOUT`]: we give up ([`Answer::NoAnswer`]):
 //!   the player is told to try again, never let in unchecked.
+//!
+//! ## Joining the partner's run
+//!
+//! When both games have dungeon runs (`run.rs`), a dungeon with the partner in it isn't closed: the
+//! game is told [`Answer::Join`] instead of refused, its script asks the player, and a yes asks
+//! again with [`JOIN_ASK`] added to the zone. That second ask needs no race rule, because both may
+//! be inside now. It goes in while the partner's run is on, waits a moment if they are only just
+//! walking in, and becomes a plain ask if they have left meanwhile. The question is only a question:
+//! which run ours becomes is worked out in `run.rs` from where both players are ([`Gate::place`]).
+//! Whoever comes out and turns round on the spot still holds the dungeon, is asked nothing, and
+//! joins all the same.
+//!
+//! A partner inside *without* a run has cleared the dungeon. We may go in then, on a run of our own
+//! (Playwright, 2026-12-23: "let them back in"), and they can fight beside us. A run starts a moment
+//! after its player walks in, so they count as having none only after [`NO_RUN_MS`] inside.
 
 use coop_protocol::DungeonClaim;
 use std::collections::HashMap;
@@ -44,6 +59,10 @@ use std::collections::HashMap;
 pub const ASK_TIMEOUT_MS: u64 = 5000;
 /// [`ASK_TIMEOUT_MS`] as a `Duration`, for the docs.
 pub const ASK_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(ASK_TIMEOUT_MS);
+
+/// How long a partner must have been inside without saying they have a run on, to count as having
+/// none (ms). Their game says it with its first field step inside, a few frames after "inside".
+pub const NO_RUN_MS: u64 = 1000;
 
 /// The answer to an ask, as the game's script reads it (story variable DungeonAnswer, see
 /// src/code/coop/dungeon.cpp). The numbers are written into the game: never change them.
@@ -60,13 +79,21 @@ pub enum Answer {
     Refused = 2,
     /// The other game didn't answer in time: try again.
     NoAnswer = 3,
+    /// The partner is inside (or got there first) and their run can be joined: ask the player.
+    Join = 4,
 }
+
+/// Added to the zone of an ask whose player said yes to joining the partner's run (the way-in
+/// script, src/events/zz_areas.py; the game has far fewer zones).
+pub const JOIN_ASK: u16 = 0x8000;
 
 /// What we know about another player (from their `busy` messages and their position).
 #[derive(Debug, Clone, Default)]
 struct Other {
     /// Their newest claim, once they've sent one (`None`: they never said anything about dungeons).
     claim: Option<DungeonClaim>,
+    /// The dungeon they are inside, and since when (ms on the caller's clock).
+    inside: Option<(u16, u64)>,
 }
 
 /// One ask in progress.
@@ -74,6 +101,8 @@ struct Other {
 struct Ask {
     zone: u16,
     id: u32,
+    /// The player said yes to joining the partner's run.
+    join: bool,
     /// When it started (ms on the caller's clock).
     started: u64,
     /// Our claim number that announced it (0 = not claimed yet).
@@ -90,8 +119,8 @@ pub struct Here {
     pub held: u16,
     /// True while we're inside it.
     pub inside: bool,
-    /// The dungeon the game's script asks to go into now (0 = nothing), and that ask's number
-    /// (a new number = a new ask).
+    /// The dungeon the game's script asks to go into now (0 = nothing; [`JOIN_ASK`] added = to
+    /// join the run there), and that ask's number (a new number = a new ask).
     pub ask_zone: u16,
     pub ask_id: u32,
 }
@@ -103,6 +132,21 @@ pub struct OtherNow {
     pub id: u8,
     /// The zone their position says they're on (0 = not known yet).
     pub zone: u16,
+    /// Their game and ours both have dungeon runs, so one may join the other's.
+    pub shares: bool,
+    /// They have a run on.
+    pub has_run: bool,
+}
+
+/// Where we stand with a dungeon this frame, for the shared run (`run.rs`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Place {
+    /// We hold a dungeon: let in, inside, or just outside after coming out.
+    pub held: bool,
+    /// We are inside it.
+    pub inside: bool,
+    /// The other player who is inside it.
+    pub partner: Option<u8>,
 }
 
 /// The dungeon gate of one game's connection (see the module notes).
@@ -174,13 +218,26 @@ impl Gate {
                 self.joined(o.id);
             }
         }
+        for o in self.others.values_mut() {
+            let zone = o.claim.filter(|c| c.inside).map(|c| c.zone);
+            if o.inside.map(|(z, _)| z) != zone {
+                o.inside = zone.map(|z| (z, now));
+            }
+        }
 
         // a new ask (or a different one) starts afresh; no ask ends the old one
+        let (ask_zone, join) = (ask_zone & !JOIN_ASK, ask_zone & JOIN_ASK != 0);
         if ask_zone == 0 {
             self.ask = None;
-        } else if self.ask.map(|a| (a.zone, a.id)) != Some((ask_zone, ask_id)) {
-            self.ask =
-                Some(Ask { zone: ask_zone, id: ask_id, started: now, claim_seq: 0, answer: Answer::Wait });
+        } else if self.ask.map(|a| (a.zone, a.id, a.join)) != Some((ask_zone, ask_id, join)) {
+            self.ask = Some(Ask {
+                zone: ask_zone,
+                id: ask_id,
+                join,
+                started: now,
+                claim_seq: 0,
+                answer: Answer::Wait,
+            });
         }
         let answer = match self.ask {
             Some(a) if a.answer == Answer::Wait => {
@@ -213,6 +270,17 @@ impl Gate {
             None
         };
         (answer, send)
+    }
+
+    /// Where we stand with the dungeon we hold, and who else is inside it.
+    pub fn place(&self) -> Place {
+        let DungeonClaim { zone, asking, inside, .. } = self.mine;
+        if zone == 0 || asking {
+            return Place::default();
+        }
+        let there = |o: &Other| o.claim.is_some_and(|c| c.zone == zone && c.inside);
+        let partner = self.others.iter().find(|(_, o)| there(o)).map(|(id, _)| *id);
+        Place { held: true, inside, partner }
     }
 
     /// Changes our claim; a different dungeon or asking state is a new claim number.
@@ -249,7 +317,7 @@ impl Gate {
         if a.claim_seq == 0 {
             // step 1: someone already claims it
             if said.iter().any(|c| c.zone == a.zone) {
-                return Answer::Refused;
+                return self.taken(a, others, now);
             }
             // step 2: claim it and wait until everyone has seen that
             self.seq += 1;
@@ -257,6 +325,7 @@ impl Gate {
             self.dirty = true;
             if let Some(ask) = self.ask.as_mut() {
                 ask.claim_seq = self.seq;
+                ask.started = now; // (a join may have waited for a partner who then left)
             }
             return Answer::Wait;
         }
@@ -273,12 +342,43 @@ impl Gate {
             }
             let holder = self.others.values().any(|o| o.claim.is_some_and(|c| c.zone == a.zone && !c.asking));
             let leader = rivals.iter().all(|id| me < *id);
-            return if !holder && leader { Answer::Go } else { Answer::Refused };
+            return if !holder && leader { Answer::Go } else { self.taken(a, others, now) };
         }
         if now.saturating_sub(a.started) > ASK_TIMEOUT_MS {
             return Answer::NoAnswer;
         }
         Answer::Wait
+    }
+
+    /// The answer to ask `a` when another player has the dungeon: refused, unless both games have
+    /// runs (module notes).
+    fn taken(&mut self, a: Ask, others: &[OtherNow], now: u64) -> Answer {
+        let holder = others.iter().find_map(|o| {
+            let known = self.others.get(&o.id)?;
+            Some((o, known.claim.filter(|c| c.zone == a.zone)?, known.inside))
+        });
+        let Some((there, claim, inside)) = holder.filter(|(o, ..)| o.shares) else {
+            return Answer::Refused;
+        };
+        let cleared = inside.is_some_and(|(_, since)| now.saturating_sub(since) >= NO_RUN_MS);
+        if there.has_run {
+            return if a.join { Answer::Go } else { Answer::Join };
+        }
+        if cleared {
+            return Answer::Go; // on a run of our own
+        }
+        if a.join {
+            // they are still walking in: their run starts with their first step inside
+            let late = now.saturating_sub(a.started) > ASK_TIMEOUT_MS;
+            return if late { Answer::NoAnswer } else { Answer::Wait };
+        }
+        if inside.is_some() {
+            Answer::Wait
+        } else if claim.asking {
+            Answer::Join // they asked at the same moment and are the one who goes in
+        } else {
+            Answer::Refused
+        }
     }
 }
 
@@ -289,6 +389,11 @@ mod tests {
 
     const WOODS: u16 = 220;
     const GROTTO: u16 = 221;
+
+    /// Another player on `zone`, whose game has no dungeon runs.
+    fn there(id: u8, zone: u16) -> OtherNow {
+        OtherNow { id, zone, shares: false, has_run: false }
+    }
 
     /// Two games, 0 (the leader) and 1, with their gates and the messages on the way.
     struct Pair {
@@ -329,7 +434,7 @@ mod tests {
                     let (claim, _) = self.wire[i].remove(0);
                     self.gates[i].heard(1 - i as u8, claim);
                 }
-                let other = [OtherNow { id: 1 - i as u8, zone: self.zone[1 - i] }];
+                let other = [there(1 - i as u8, self.zone[1 - i])];
                 let (answer, send) = self.gates[i].frame(
                     Here {
                         held: self.held[i],
@@ -440,12 +545,12 @@ mod tests {
     #[test]
     fn an_older_game_is_judged_by_its_zone() {
         let mut g = Gate::new();
-        let other = [OtherNow { id: 1, zone: WOODS }];
+        let other = [there(1, WOODS)];
         assert_eq!(
             g.frame(Here { held: 0, inside: false, ask_zone: WOODS, ask_id: 1 }, 0, &other, 0).0,
             Answer::Refused
         );
-        let other = [OtherNow { id: 1, zone: 445 }];
+        let other = [there(1, 445)];
         assert_eq!(
             g.frame(Here { held: 0, inside: false, ask_zone: WOODS, ask_id: 2 }, 0, &other, 16).0,
             Answer::Go
@@ -455,7 +560,7 @@ mod tests {
     #[test]
     fn a_partner_who_never_answers_gives_no_answer_not_a_way_in() {
         let mut g = Gate::new();
-        let other = [OtherNow { id: 1, zone: 445 }];
+        let other = [there(1, 445)];
         g.frame(Here { held: 0, inside: false, ask_zone: 0, ask_id: 0 }, 0, &other, 0);
         g.heard(1, DungeonClaim { seq: 1, ..Default::default() });
         let mut t = 16;
@@ -474,7 +579,7 @@ mod tests {
     #[test]
     fn a_partner_who_leaves_frees_the_dungeon() {
         let mut g = Gate::new();
-        let other = [OtherNow { id: 1, zone: WOODS }];
+        let other = [there(1, WOODS)];
         g.frame(Here { held: 0, inside: false, ask_zone: 0, ask_id: 0 }, 0, &other, 0);
         g.heard(1, DungeonClaim { zone: WOODS, inside: true, seq: 1, ..Default::default() });
         assert_eq!(
@@ -491,7 +596,7 @@ mod tests {
     #[test]
     fn holding_it_already_needs_no_asking() {
         let mut g = Gate::new();
-        let other = [OtherNow { id: 1, zone: 445 }];
+        let other = [there(1, 445)];
         g.frame(Here { held: WOODS, inside: false, ask_zone: 0, ask_id: 0 }, 1, &other, 0);
         g.heard(1, DungeonClaim { seq: 1, ..Default::default() });
         assert_eq!(
@@ -503,7 +608,7 @@ mod tests {
     #[test]
     fn the_claim_tells_what_we_hold_and_sees_theirs() {
         let mut g = Gate::new();
-        let other = [OtherNow { id: 1, zone: 445 }];
+        let other = [there(1, 445)];
         let (_, sent) = g.frame(Here { held: WOODS, inside: true, ask_zone: 0, ask_id: 0 }, 0, &other, 0);
         let c = sent.expect("a new player hears our claim");
         assert_eq!((c.zone, c.inside, c.asking), (WOODS, true, false));

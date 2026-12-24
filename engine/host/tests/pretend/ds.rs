@@ -33,6 +33,7 @@ impl Clients for super::solo::Game {
     }
 
     fn carry_out(&mut self, request: Request) {
+        self.relay_error = 0; // (each request is answered on its own)
         match request {
             Request::Send { cmd, data, .. } => self.play(cmd, &data),
             Request::End { result, flags, caught_pos, mons, rewards } => {
@@ -46,8 +47,7 @@ impl Clients for super::solo::Game {
                 self.wait_seq += 1;
             }
             Request::GiveItem { item, count } => {
-                self.given.push((item, count));
-                self.wait_seq += 1;
+                self.give(item, count);
             }
             Request::Detach { .. } => unreachable!("a detach isn't a request the relay carries out"),
         }
@@ -94,6 +94,7 @@ pub const MAILBOX: u32 = 0x0225_0000;
 pub const MAIN_MODULE: u32 = 0x0226_0000;
 pub const SETUP: u32 = 0x0227_0000;
 pub const TRAINER_SETUP: u32 = 0x0227_1000;
+pub const ALLY_TRAINER_SETUP: u32 = 0x0227_1800;
 pub const BAG: u32 = 0x0227_2000;
 pub const DATA: u32 = 0x0228_0000;
 pub const BATTLE_MONS: u32 = 0x0230_0000;
@@ -115,11 +116,12 @@ pub struct Ds<C: Clients> {
     pub mailbox: u32,
     /// The relay's version (6 = today's).
     pub version: u32,
-    /// The battle's set-up: its type (0 wild, 1 trainer), rule (0 single, 1 double, 2 triple) and
-    /// the foe's trainer id.
+    /// The battle's set-up: its type (0 wild, 1 trainer), rule (0 single, 1 double, 2 triple) the
+    /// foe's trainer id and our ally's.
     pub battle_type: u32,
     pub rule: u32,
     pub trainer: Option<u32>,
+    pub ally: Option<u32>,
     /// The player's client number.
     pub my_client: u8,
     /// Every write the link made, in order: (address, bytes).
@@ -167,6 +169,7 @@ impl<C: Clients> Ds<C> {
             battle_type,
             rule,
             trainer: None,
+            ally: None,
             my_client: 0,
             writes: Vec::new(),
             requests: Vec::new(),
@@ -230,8 +233,13 @@ impl<C: Clients> Ds<C> {
         // the set-up and the main module
         self.poke32(SETUP + SETUP_TYPE, self.battle_type);
         self.poke32(SETUP + SETUP_RULE, self.rule);
-        self.poke32(SETUP + SETUP_FOE_TRAINER, if self.trainer.is_some() { TRAINER_SETUP } else { 0 });
-        self.poke32(TRAINER_SETUP, self.trainer.unwrap_or(0));
+        for (at, own, id) in [
+            (SETUP_FOE_TRAINER, TRAINER_SETUP, self.trainer),
+            (SETUP_ALLY_TRAINER, ALLY_TRAINER_SETUP, self.ally),
+        ] {
+            self.poke32(SETUP + at, if id.is_some() { own } else { 0 });
+            self.poke32(own, id.unwrap_or(0));
+        }
         self.poke32(SETUP + SETUP_BAG, BAG);
         self.poke32(MAIN_MODULE + MAIN_SETUP, SETUP);
         self.poke(MAIN_MODULE + MAIN_MY_CLIENT, &[self.my_client]);
@@ -371,7 +379,8 @@ impl<C: Clients> Ds<C> {
             REQUEST_TAKE_ITEM => {
                 let (item, size) = (u(OFF_CMD) as u16, u(OFF_SIZE));
                 if size & TAKE_ITEM_GIVE != 0 {
-                    Request::GiveItem { item, count: size & !TAKE_ITEM_GIVE }
+                    assert!(size & TAKE_ITEM_CHECK != 0, "the Link asks to be told when the bag is full");
+                    Request::GiveItem { item, count: size & 0xFF }
                 } else {
                     Request::TakeItem { item, count: size }
                 }

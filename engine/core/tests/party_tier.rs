@@ -28,9 +28,10 @@ fn members(party: &Value) -> Vec<Member> {
 #[test]
 fn the_rule_gives_every_cases_answer() {
     let v: Value = serde_json::from_str(CASES).unwrap();
+    let min_count = party_tier::table().min_count;
     assert_eq!(
         v["min_count"].as_u64(),
-        Some(u64::from(party_tier::table().min_count)),
+        Some(u64::from(min_count)),
         "the cases assume src/party_tier.json's min_count"
     );
     let cases = v["cases"].as_array().unwrap();
@@ -44,7 +45,7 @@ fn the_rule_gives_every_cases_answer() {
         assert_eq!(party_tier::party_tier(&party, partner, off), want, "{name}");
         // the count to the next tier (party_tier::progress), where the case says it
         let got = party_tier::progress(&party, partner, off);
-        assert_eq!((got.tier, got.affixes_off, got.min_count), (want, off, 3), "{name}");
+        assert_eq!((got.tier, got.affixes_off, got.min_count), (want, off, min_count), "{name}");
         if let Some(next) = c.get("next") {
             let next = next.as_str().map(|k| Tier::from_key(k).expect("a tier name"));
             assert_eq!(got.next, next, "{name}: next");
@@ -55,6 +56,7 @@ fn the_rule_gives_every_cases_answer() {
 
 #[test]
 fn progress_counts_to_the_tier_above_the_one_that_counts() {
+    // (the rule itself, at a count of its own: 3; the file's is in the cases above)
     let m = |r: &[u8]| r.iter().map(|&rarity| Member { rarity, egg: false }).collect::<Vec<_>>();
     // two Gifted: none yet, two of three towards Trained
     let p = party_tier::progress_of(&m(&[2, 2, 0, 0]), 3, Tier::None, false);
@@ -112,7 +114,7 @@ fn tiers_have_names_numbers_and_an_order() {
 #[test]
 fn the_table_reads_and_refuses_broken_rows() {
     let t = party_tier::table();
-    assert_eq!(t.min_count, 3);
+    assert_eq!(t.min_count, 6, "the whole party (Playwright, 2026-12-17)");
     // no party tier: routes as before the party tier existed (85 / 10 / 4 / 0.9 / 0.1); dungeons
     // and strong ones made rarer for 0.2.0 (Playwright, 2026-12-19: 60 / 25 / 11 / 3.5 / 0.5,
     // strong never plain; were 40 / 30 / 20 / 8 / 2 and 40 / 35 / 20 / 5); strong rarer again on

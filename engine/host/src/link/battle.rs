@@ -14,7 +14,9 @@ use duo_reader::save::read_record;
 use super::game::{self, *};
 use super::state::{PreviewMon, record_in_ram};
 use super::{FrameInput, Link, Refuse, Role, Side, popups};
-use crate::host::{ACMD_SERVER_COMMANDS, EndMon, EndReward, MonBytes, Request, Snapshot, TeamPreview};
+use crate::host::{
+    ACMD_SERVER_COMMANDS, EndMon, EndReward, MonBytes, Request, Snapshot, TeamPreview, places_of_clients,
+};
 use crate::mailbox::*;
 
 /// What a step gave.
@@ -115,14 +117,20 @@ impl<'e> Link<'e> {
                 write_u32(mem, mailbox + OFF_HOST_SEQ as u32, wait_seq); // the commit: written last
                 return;
             }
-            // take a used item out of the bag (or put a dungeon's loot in): the game's own
+            // take a used item out of the bag (or put a wild Pokémon's drop in): the game's own
             // function, through the relay
             Stepped::Request(Request::TakeItem { item, count }) => {
                 write_item_request(mem, mailbox, item, count, wait_seq);
                 return;
             }
             Stepped::Request(Request::GiveItem { item, count }) => {
-                write_item_request(mem, mailbox, item, count.min(99) | TAKE_ITEM_GIVE, wait_seq);
+                write_item_request(
+                    mem,
+                    mailbox,
+                    item,
+                    count.min(99) | TAKE_ITEM_GIVE | TAKE_ITEM_CHECK,
+                    wait_seq,
+                );
                 return;
             }
             Stepped::Request(Request::End { result, flags, caught_pos, mons, rewards }) => {
@@ -144,20 +152,7 @@ impl<'e> Link<'e> {
                 }
                 write_u32(mem, mailbox + OFF_REQUEST as u32, REQUEST_END);
                 write_u32(mem, mailbox + OFF_HOST_SEQ as u32, wait_seq);
-                // a shared battle's Guest that hasn't caught up (its or our connection dropped
-                // and we finished alone): keep the Host for its late resume, else let it go
-                let behind = self.running_role == Role::Host
-                    && matches!(&self.battle, Some(Side::Host(h)) if h.guest_behind());
-                if behind {
-                    self.host_over = true;
-                    let battle = self.running;
-                    self.note(
-                        input.frame,
-                        &format!("shared battle #{battle} ends here; the guest is behind: its host is kept"),
-                    );
-                } else {
-                    self.drop_battle();
-                }
+                self.drop_battle();
                 return;
             }
             Stepped::Request(Request::Detach { reason }) => reason,
@@ -329,8 +324,8 @@ impl<'e> Link<'e> {
 
     /// Engine 11: the game's view of the Pokémon on the field (species, HP as the game's battle
     /// has them) for the battle record, so a report shows where the game and the engine disagree.
-    /// Each client's PokeCon party: its first members are the ones out (one place per client in a
-    /// multi / together battle, else the rule's).
+    /// Each client's PokeCon party: its first members are the ones out, as many as it has
+    /// places.
     fn note_view(&mut self, mem: &impl GameMemory) {
         let mailbox = self.mailbox;
         let main = u32_at(mem, mailbox + OFF_MAIN_MODULE as u32);
@@ -339,16 +334,13 @@ impl<'e> Link<'e> {
             return;
         }
         let mask = u32_at(mem, mailbox + OFF_CLIENT_MASK as u32);
-        let clients = (mask & 0xF).count_ones();
-        let places = if clients > 2 { 1 } else { (u32_at(mem, setup + SETUP_RULE).wrapping_add(1)).min(3) };
+        // (the game's own layout: in a battle together our partner is a client with a place of its own)
+        let places = places_of_clients(mask, u32_at(mem, setup + SETUP_RULE));
         let mut entries: Vec<[u32; 5]> = Vec::new();
-        for client in 0..4u32 {
-            if mask & (1 << client) == 0 {
-                continue;
-            }
+        for (client, places) in (0..).zip(places) {
             let party = main + MAIN_POKE_CON + POKE_CON_PARTIES + POKE_CON_PARTY_SIZE * client;
             let count = u32::from(u8_at(mem, party + PARTY_COUNT));
-            for i in 0..count.min(places) {
+            for i in 0..count.min(places as u32) {
                 let battle_mon = u32_at(mem, party + 4 * i);
                 if !in_ram(battle_mon) {
                     continue;

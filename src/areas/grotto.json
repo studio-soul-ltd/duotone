@@ -328,6 +328,114 @@
      "item": "PP Up",
      "weight": 1,
      "min": "legendary"
+    },
+    {
+     "item": "Bitter Drop",
+     "weight": 3,
+     "to_cap": 35
+    },
+    {
+     "item": "Salty Drop",
+     "weight": 3,
+     "to_cap": 35
+    },
+    {
+     "item": "Sour Drop",
+     "weight": 3,
+     "to_cap": 35
+    },
+    {
+     "item": "Spicy Drop",
+     "weight": 3,
+     "to_cap": 35
+    },
+    {
+     "item": "Sweet Drop",
+     "weight": 3,
+     "to_cap": 35
+    },
+    {
+     "item": "Minty Drop",
+     "weight": 3,
+     "to_cap": 35
+    },
+    {
+     "item": "Bitter Candy",
+     "weight": 3,
+     "min": "trained",
+     "from_cap": 25,
+     "to_cap": 52
+    },
+    {
+     "item": "Salty Candy",
+     "weight": 3,
+     "min": "trained",
+     "from_cap": 25,
+     "to_cap": 52
+    },
+    {
+     "item": "Sour Candy",
+     "weight": 3,
+     "min": "trained",
+     "from_cap": 25,
+     "to_cap": 52
+    },
+    {
+     "item": "Spicy Candy",
+     "weight": 3,
+     "min": "trained",
+     "from_cap": 25,
+     "to_cap": 52
+    },
+    {
+     "item": "Sweet Candy",
+     "weight": 3,
+     "min": "trained",
+     "from_cap": 25,
+     "to_cap": 52
+    },
+    {
+     "item": "Minty Candy",
+     "weight": 3,
+     "min": "trained",
+     "from_cap": 25,
+     "to_cap": 52
+    },
+    {
+     "item": "Bitter Bar",
+     "weight": 3,
+     "min": "gifted",
+     "from_cap": 41
+    },
+    {
+     "item": "Salty Bar",
+     "weight": 3,
+     "min": "gifted",
+     "from_cap": 41
+    },
+    {
+     "item": "Sour Bar",
+     "weight": 3,
+     "min": "gifted",
+     "from_cap": 41
+    },
+    {
+     "item": "Spicy Bar",
+     "weight": 3,
+     "min": "gifted",
+     "from_cap": 41
+    },
+    {
+     "item": "Sweet Bar",
+     "weight": 3,
+     "min": "gifted",
+     "from_cap": 41
+    },
+    {
+     "item": "Minty Bar",
+     "weight": 3,
+     "min": "gifted",
+     "from_cap": 41
     }
    ]
   }

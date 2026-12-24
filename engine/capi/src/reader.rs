@@ -29,6 +29,7 @@ use duo_reader::heap;
 use duo_reader::memory::GameMemory;
 use duo_reader::mon::{Mon, read_mon};
 use duo_reader::save::{self, SaveInRam};
+use duo_reader::shared_party;
 use duo_reader::store::{Reload, Store};
 use duo_reader::tables::Tables;
 
@@ -409,6 +410,54 @@ pub unsafe extern "C" fn duo_reader_party(mem: *const DuoGameMemory, addr: u32, 
         unsafe { out.add(k).write(finish(f.mon.clone())) };
     }
     party.len() as c_int
+}
+
+/// The bytes of a full party's records: what [`duo_party_read`]'s `out` holds.
+pub const PARTY_RECORDS_BYTES: usize = 6 * duo_reader::mon::PARTY_SIZE;
+
+/// The party of the game whose field's player state is at `player_state`, as co-op sends it
+/// ([`duo_reader::shared_party`]): its Pokémon's 220-byte records into `out`, which version of the
+/// party that is into `*print` (never 0), how many they are, or -1 when it can't be read whole
+/// right now (no party there, or the game is just writing it: ask again next frame).
+///
+/// # Safety
+/// `mem` as for [`duo_reader_record`]; `out` points at [`PARTY_RECORDS_BYTES`] writable bytes,
+/// `print` at a writable u32.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_party_read(
+    mem: *const DuoGameMemory,
+    player_state: u32,
+    out: *mut u8,
+    print: *mut u32,
+) -> c_int {
+    // SAFETY: as in duo_reader_record.
+    let Some(mem) = (unsafe { mem.as_ref() }) else { return -1 };
+    if out.is_null() || print.is_null() {
+        return -1;
+    }
+    let Some((records, version)) = shared_party::read(mem, player_state) else { return -1 };
+    // SAFETY: a party has at most 6 records (shared_party::read), the size the caller promises.
+    unsafe {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+        print.write(version);
+    }
+    (records.len() / duo_reader::mon::PARTY_SIZE) as c_int
+}
+
+/// Which version of a party `count` 220-byte `records` are ([`duo_party_read`]'s `print`), 0 when
+/// they aren't a party's.
+///
+/// # Safety
+/// `records` points at `count` * 220 readable bytes (or `count` is 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_party_print(records: *const u8, count: c_int) -> u32 {
+    let Ok(count) = usize::try_from(count) else { return 0 };
+    if records.is_null() || count > 6 {
+        return 0;
+    }
+    // SAFETY: the caller promises the bytes.
+    let records = unsafe { std::slice::from_raw_parts(records, count * duo_reader::mon::PARTY_SIZE) };
+    shared_party::print(records).unwrap_or(0)
 }
 
 /// The save's data in RAM, from the party's address in it (0 when that can't be: [`SaveInRam`]).

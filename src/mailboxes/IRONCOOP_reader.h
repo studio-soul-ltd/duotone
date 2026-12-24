@@ -55,13 +55,13 @@ constexpr uint32_t OffInCount = 0x738;   // how many foe Pokemon in inWild / inF
 constexpr uint32_t OffInKind = 0x73A;   // 0 wild, 1 trainer (version 7)
 constexpr uint32_t OffInWild = 0x73C;   // the host's wild Pokemon version 5: who can start a battle together
 constexpr uint32_t InWildCount = 440;
-constexpr uint32_t OffSelfBusy = 0x8F4;   // SelfBusy while an event runs here (a menu, talking, an encounter), SelfArriving while that event only brings the player back into the field, else SelfFree
+constexpr uint32_t OffSelfBusy = 0x8F4;   // SelfFainted while none of our Pokemon can fight, SelfBusy while an event runs here (a menu, talking, an encounter), SelfArriving while that event only brings the player back into the field, else SelfFree
 constexpr uint32_t OffPartnerBusy = 0x8F6;   // 1 while the partner's game can't join a battle
 constexpr uint32_t OffMayRoll = 0x8F8;   // 1 if our game rolls the wild encounters while the two walk together (the room's host decides whose: host, partner or either)
-constexpr uint32_t OffFlags = 0x8FA;   // the room's settings, bit 0 wild battles together, bit 1 trainer battles together version 7, trainer battles together: the trainer's ID (twice: the link battle took two trainers), ours (out) and the host's (in). The splits (how many foes were the first trainer's) were the link battle's: unused since it went (2026-12-06), kept so the offsets after them stay
+constexpr uint32_t OffFlags = 0x8FA;   // the room's settings, bit 0 wild battles together, bit 1 trainer battles together version 7, trainer battles together: the trainer's ID (twice: the link battle took two trainers), ours (out) and the host's (in). The host's split (how many foes were the first trainer's) was the link battle's: unused since it went (2026-12-06), kept so the offsets after it stay
 constexpr uint32_t OffOutTrainer = 0x8FC;
 constexpr uint32_t OutTrainerCount = 2;
-constexpr uint32_t OffOutSplit = 0x900;   // (unused)
+constexpr uint32_t OffOutBuilding = 0x900;   // 1 while our game builds a battle together: the app leaves partyData alone, so the start names the party it was built with (0 in ROMs before 2026-12-24, where it was the unused outSplit: no new version)
 constexpr uint32_t OffInTrainer = 0x902;
 constexpr uint32_t InTrainerCount = 2;
 constexpr uint32_t OffInSplit = 0x906;   // (unused)
@@ -127,4 +127,6 @@ constexpr uint16_t SelfFree = 0;
 constexpr uint16_t SelfBusy = 1;
 // selfBusy: free for the partner; a battle's start waits for the arrival's end
 constexpr uint16_t SelfArriving = 2;
+// selfBusy: as SelfBusy, because none of our Pokemon can fight (no VS battle either)
+constexpr uint16_t SelfFainted = 3;
 }   // namespace IronMailbox::Coop

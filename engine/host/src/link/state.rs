@@ -9,14 +9,14 @@ use duo_reader::mon::PARTY_SIZE;
 use duo_reader::save::read_record;
 
 use super::game::{self, *};
-use super::{Link, Role, Side};
+use super::{Link, Refuse, Role, Side};
 use crate::mailbox::{ATTACH_YES, OFF_ATTACH, OFF_MAIN_MODULE, OFF_STATE, STATE_ENDING};
 
 /// Frames our relay may wait for a request before the panel says "Waiting for …".
 pub const WAITING_AFTER: u32 = 20;
 
 /// A shared battle (a Battle together or a VS battle) as the co-op session asks about it: the one
-/// running here, else the one over here whose Guest is still catching up, else the one pending.
+/// running here, else the one waiting here for our engine to load, else the one pending.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SharedNow {
     /// Its number (0 = none).
@@ -33,6 +33,7 @@ pub struct SharedReport {
     /// 0 none, 1 host, 2 guest: the running battle's, else the pending one's.
     pub role: u32,
     pub battle: u32,
+    /// One is to come: its battle hasn't asked yet, or waits for our engine to load.
     pub pending: bool,
     pub running: bool,
     pub versus: bool,
@@ -210,39 +211,41 @@ impl Link<'_> {
         self.winner
     }
 
-    fn shared_now(&self) -> SharedNow {
+    pub(super) fn shared_now(&self) -> SharedNow {
         if self.running != 0 {
-            return SharedNow {
-                battle: self.running,
-                role: self.running_role as u32,
-                kind: self.running_kind,
-            };
+            SharedNow { battle: self.running, role: self.running_role as u32, kind: self.running_kind }
+        } else {
+            self.shared_next()
         }
-        // (over here, its Guest catching up: the late Guest's rule)
-        if self.linger_battle != 0 && self.shared_battle == 0 {
-            return SharedNow { battle: self.linger_battle, role: 1, kind: self.running_kind };
-        }
-        SharedNow { battle: self.shared_battle, role: self.pending_role(), kind: self.shared_kind }
     }
 
-    /// The pending shared battle's role (0 when none is pending).
-    fn pending_role(&self) -> u32 {
-        match (self.shared_battle != 0, self.shared_host) {
-            (false, _) => 0,
-            (true, true) => 1,
-            (true, false) => 2,
-        }
+    /// The shared battle to come (number and role 0 = none): the one that has asked and waits for
+    /// our engine to load (still the co-op session's to call off when the partner declines or
+    /// leaves, card 0pl6wz1d), else the pending one.
+    fn shared_next(&self) -> SharedNow {
+        let (battle, host, kind) = match &self.refuse {
+            Refuse::Loading(Some(s)) => (s.battle, s.host, s.kind),
+            _ => (self.shared_battle, self.shared_host, self.shared_kind),
+        };
+        let role = match (battle, host) {
+            (0, _) => Role::None,
+            (_, true) => Role::Host,
+            (_, false) => Role::Guest,
+        };
+        SharedNow { battle, role: role as u32, kind }
     }
 
     fn shared_report(&self) -> SharedReport {
+        let next = self.shared_next();
         let running = self.running != 0;
         let waiting = running && self.wait_frames > WAITING_AFTER;
+        let shown = self.shared_now();
         SharedReport {
-            role: if running { self.running_role as u32 } else { self.pending_role() },
-            battle: if running { self.running } else { self.shared_battle },
-            pending: self.shared_battle != 0,
+            role: shown.role,
+            battle: shown.battle,
+            pending: next.battle != 0,
             running,
-            versus: (if running { self.running_kind } else { self.shared_kind }) == 1,
+            versus: shown.kind == 1,
             inbox: self.inbox.len() as u32,
             outbox: self.outbox.len() as u32,
             received: self.received,
@@ -298,9 +301,17 @@ impl Link<'_> {
         v
     }
 
-    /// The battle hosted here refuses every Bag item but a Poké Ball (a run's No Medicine).
+    /// This battle refuses every Bag item but a Poké Ball (a run's No Medicine): hosted here, by the
+    /// roll it plays with; as the guest of a battle together, by our own run's, which is the
+    /// host's too (one run for two players: docs/DUNGEON_REVAMP.md "Built: run-coop"; kind 1, a
+    /// VS battle, is in no run).
     fn run_refuses_items(&self) -> bool {
-        matches!(&self.battle, Some(Side::Host(h)) if crate::runs::refuses_item(h.run_roll(), false))
+        let roll = match (&self.battle, &self.run) {
+            (Some(Side::Host(h)), _) => h.run_roll(),
+            (Some(Side::Guest(_)), Some(run)) if self.running_kind != 1 => &run.roll,
+            _ => return false,
+        };
+        crate::runs::refuses_item(roll, false)
     }
 
     /// Everything a screen may ask. With `mem` the battle's own data is read now

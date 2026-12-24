@@ -29,6 +29,7 @@ use duo_engine::names::battler_id;
 use duo_engine::party::Stats;
 
 use crate::lookup::Lookup;
+use crate::loot;
 use crate::scq::Command;
 use crate::scq::id::*;
 
@@ -246,6 +247,8 @@ pub struct Mon {
     // for a form change's new numbers (Mega Evolution): what it is and how it was raised.
     pub species: u16,
     pub form: u8,
+    /// The game still shows the form from before: `form` changed while it wasn't out (`show_form`).
+    pub form_waits: bool,
     pub level: u8,
     /// IVs / EVs in the game's order (HP, Attack, Defense, Speed, Sp. Atk, Sp. Def).
     pub ivs: [u16; 6],
@@ -296,10 +299,10 @@ impl Mon {
 ///
 /// `positions`: the game's battle position of each of this player's places on the field (a
 /// single battle: [0] for client 0, [1] for client 1; doubles: [0, 2] and [1, 3]; triples: [0, 2, 4]
-/// and [1, 3, 5]; a multi battle: one place each, [0] us, [1] the first foe, [2] the ally, [3] the
-/// second foe). `base`: the engine numbers a side's places across its players (battler's "side
-/// position"), so a multi battle's second player on a side starts at place 1 (`base` 1). `order`: the
-/// game's party order (the game swaps a Pokémon coming in with the one going out, so "member n"
+/// and [1, 3, 5]; two players on a side share its places in client order: `host.rs`'s `seats`).
+/// `base`: the engine numbers a side's places across its players (battler's "side position"), so the
+/// second player on a double's side starts at place 1 (`base` 1). `order`: the game's party order
+/// (the game swaps a Pokémon coming in with the one going out, so "member n"
 /// in a switch command is a place in this order, not in the team).
 #[derive(Debug, Clone)]
 pub struct Player {
@@ -440,7 +443,7 @@ pub struct Output {
     /// The wild Pokémon Poké Balls caught in this chunk, in the order they were caught (a wild
     /// double: two in one turn when both of ours throw).
     pub caught: Vec<Caught>,
-    /// Items wild Pokémon dropped in this chunk (dungeons, `Translator::loot`), by the game's
+    /// Items wild Pokémon dropped in this chunk (`Translator::loot`), by the game's
     /// number, once per item: the host has the relay put them in the bag.
     pub drops: Vec<u16>,
 }
@@ -578,9 +581,21 @@ pub struct Translator {
     pub rewards: Option<crate::rewards::Rewards>,
     /// Engine 9: the affixes each Pokémon (by its ID in the game's battle) has shown so far.
     pub revealed: HashMap<u32, Vec<u8>>,
-    /// A dungeon's loot (the host sets it for a wild battle there): a wild foe that faints drops
-    /// items, said with our set message `loot_drop` (docs/BATTLE_ENGINE.md "Dungeon wild battles").
-    pub loot: Option<crate::dungeons::LootRoller>,
+    /// What wild foes drop when they faint (the host sets it: crate::loot), said with our set
+    /// messages ([`loot::Dropped::said`]).
+    pub loot: Option<loot::LootRoller>,
+}
+
+/// The last message that says `item` was dropped says instead that the Bag has no room for it.
+/// `false`: there is none.
+pub(crate) fn say_no_room(commands: &mut [Command], item: u16) -> bool {
+    let said = loot::SAID.map(engine8::our_set);
+    let says_it = |(id, args): &&mut Command| {
+        *id == SET_MESSAGE && said.contains(&args[0]) && args[2] == u32::from(item)
+    };
+    let Some((_, args)) = commands.iter_mut().rev().find(says_it) else { return false };
+    args[0] = engine8::our_set("drop_no_room");
+    true
 }
 
 impl Translator {
@@ -1551,15 +1566,15 @@ impl Translator {
             if let Some(r) = self.rewards.as_mut() {
                 r.foe_fainted(species, form); // its EV yield goes with the next EXP lines
             }
-            // a dungeon: a wild Pokémon defeated drops its loot ("The wild Bronzor dropped its
-            // Hard Stone!"), more and better the rarer it was
+            // a wild Pokémon defeated drops its loot ("The wild Bronzor dropped its Hard
+            // Stone!"), more and better the rarer it was
             if self.players[f.0].wild
                 && let Some(loot) = &self.loot
             {
-                let items = loot.drops(id, self.mon(f).affixes.rarity);
-                for item in items {
-                    self.put(SET_MESSAGE, &[engine8::our_set("loot_drop"), id, u32::from(item)]);
-                    self.out.drops.push(item);
+                let drops = loot.drops(id, self.mon(f).affixes.rarity);
+                for drop in drops {
+                    self.put(SET_MESSAGE, &[engine8::our_set(drop.said), id, u32::from(drop.item)]);
+                    self.out.drops.push(drop.item);
                 }
             }
         }
@@ -1622,6 +1637,10 @@ impl Translator {
             }
         }
         self.players[pi].active.insert(epos, index);
+        let mon = &self.players[pi].mons[index];
+        if mon.form_waits {
+            self.show_form((pi, index, Some(epos)), mon.form);
+        }
         Ok(())
     }
 
@@ -1906,10 +1925,28 @@ impl Translator {
         Ok(())
     }
 
+    /// It stands on the field (a fainted one doesn't, from its `faint` line on).
+    fn is_out(&self, f: Found) -> bool {
+        self.players[f.0].active.values().any(|&k| k == f.1)
+    }
+
+    /// Its form from now on. The game's `4F` changes the sprite of a Pokémon that is out. One that isn't
+    /// (a changed one that has just fainted turns back) has none any more: the command would read the
+    /// sprite's freed memory. It waits until the Pokémon comes out again (`on_switch`).
+    fn show_form(&mut self, f: Found, form: u8) {
+        let id = self.ident(f);
+        let out = self.is_out(f);
+        let mon = &mut self.players[f.0].mons[f.1];
+        mon.form = form;
+        mon.form_waits = !out;
+        if out {
+            self.put(CHANGE_FORM, &[id, u32::from(form)]);
+        }
+    }
+
     fn change_form(&mut self, f: Found, species: u16, form: u8) {
         let id = self.ident(f);
-        self.put(CHANGE_FORM, &[id, u32::from(form)]);
-        self.players[f.0].mons[f.1].form = form;
+        self.show_form(f, form);
         let Some(data) = self.lookup.form_data.get(&(species, form)).cloned() else {
             return;
         };
@@ -2015,7 +2052,7 @@ const SET_STORING: u32 = 747; // Bide: "X is storing energy!"
 const SET_UNLEASHED: u32 = 750; // "X unleashed energy!"
 const STD_ALL_STATS_RESET: u32 = 101; // Haze
 const STD_PERISH: u32 = 119; // "All Pokémon hearing the song will faint in three turns!"
-const STD_FORFEITED: u32 = 198;
+pub const STD_FORFEITED: u32 = 198;
 const STD_TOO_WEAK_FOR_SUB: u32 = 123;
 
 /// Round 3's state between lines.

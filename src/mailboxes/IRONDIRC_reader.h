@@ -29,8 +29,8 @@ constexpr uint32_t OffPokeIdx = 0x21;   // the client's Pokemon choosing (0..cov
 constexpr uint32_t OffPos = 0x22;   // its battle position
 constexpr uint32_t OffCover = 0x23;   // how many of ours choose this turn
 constexpr uint32_t OffCanSwitch = 0x24;   // CanMonSwitch == 4
-constexpr uint32_t OffCanRun = 0x25;   // escape mode 0 and IsForbidEscape == 4
-constexpr uint32_t OffEscapeMode = 0x26;   // MainModule_GetEscapeMode (0 wild; 1 trainer...)
+constexpr uint32_t OffCanRun = 0x25;   // 1 = escape mode 0 and IsForbidEscape == 4: KindRun; 2 = a facility battle (BtlSetup +0 == 2): the app asks "give up?" first, yes is KindGiveUp (KindRun is refused)
+constexpr uint32_t OffEscapeMode = 0x26;   // MainModule_GetEscapeMode (0 wild, 1 trainer, 2 a facility, and a trainer battle whose Bag mode is 1: the films of Pokestar Studios)
 constexpr uint32_t OffStruggle = 0x27;   // no move can be picked: Fight = Struggle
 constexpr uint32_t OffMoveId = 0x28;
 constexpr uint32_t MoveIdCount = 4;
@@ -45,7 +45,7 @@ constexpr uint32_t OffFieldCount = 0x3F;
 constexpr uint32_t OffField = 0x40;   // every Pokemon on the field (BattleMon*, position, side) the answer (+0x70)
 constexpr uint32_t FieldCount = 6;
 // (each one a DirectFieldMon: 0x8 bytes)
-constexpr uint32_t OffKind = 0x70;   // 1 fight, 2 item, 3 switch, 4 run, 5 shift
+constexpr uint32_t OffKind = 0x70;   // a DirectKind
 constexpr uint32_t OffSlot = 0x71;   // fight: move slot (0xFF: Struggle); item: bag[] index; switch: party member
 constexpr uint32_t OffTarget = 0x72;   // fight: battle position, or 0x80 | the target's battle ID (0xFF: the move's default); item: party member; a Poke Ball (version 3): the foe's battle position or 0x80 | its battle ID (another: the only foe in ballFoes)
 constexpr uint32_t OffCanBack = 0x73;   // Back goes to an earlier Pokemon's choice (backTo / takeBack) a replacement (a Pokemon fainted, or U-turn / Baton Pass): who comes in, for each of our positions that needs one (the game's own party screen isn't shown)
@@ -104,6 +104,16 @@ constexpr uint32_t OffUse = 0x5;
 constexpr uint32_t OffTargets = 0x6;
 constexpr uint32_t OffPad = 0x7;
 }
+
+// DirectKind: What the answer is (`kind`); a kind the game doesn't know, or doesn't allow now, is
+// refused.
+constexpr uint8_t KindFight = 1;
+constexpr uint8_t KindItem = 2;
+constexpr uint8_t KindSwitch = 3;
+constexpr uint8_t KindRun = 4;   // away from a wild Pokemon (canRun 1)
+constexpr uint8_t KindShift = 5;   // a triple's side Pokemon
+constexpr uint8_t KindBack = 6;   // the previous Pokemon's choice taken back (canBack)
+constexpr uint8_t KindGiveUp = 7;   // a facility battle given up: lost (canRun 2)
 
 // DirectUse: DirectBagItem.use bits.
 constexpr uint8_t UseHP = 1;

@@ -220,3 +220,17 @@ fn the_turns_left_asleep_go_back_into_the_party() {
     assert_eq!(party::Status::from_battler(Some("slp"), Some(1), 3), Status::None);
     assert_eq!(party::Status::from_battler(Some("slp"), None, 3), Status::Sleep(3), "older battler: kept");
 }
+
+/// An item battler doesn't have (a currency item, a key item) is no item in the battle; a number
+/// nobody knows is still an error, so a wrong read can't pass as "holds nothing".
+#[test]
+fn an_item_battler_lacks_is_no_item_and_an_unknown_one_fails() {
+    let names = Names::builtin().unwrap();
+    let held = |item: u16| PartyMon { item, ..tepig() }.to_battler(&names).map(|m| m.item);
+    assert_eq!(held(0).unwrap(), None);
+    assert_eq!(held(641).unwrap().as_deref(), Some("Charizardite X"));
+    for item in (690..=698).chain([436]) {
+        assert_eq!(held(item).unwrap(), None, "item {item}");
+    }
+    assert!(format!("{:#}", held(1000).unwrap_err()).contains("item 1000"));
+}

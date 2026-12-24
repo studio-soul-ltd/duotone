@@ -130,7 +130,8 @@ pub struct Names {
     pub moves: Table,
     pub abilities: Table,
     pub items: Table,
-    /// Items the game has but battler doesn't (key items like the Seal Bag): known, not holdable.
+    /// Items the game has but battler doesn't (key items like the Seal Bag, the currency items):
+    /// known, and nothing in a battle ([`Names::held_item`]).
     pub items_not_in_battler: Vec<u16>,
     natures: Vec<Nature>,
     types: Vec<Type>,
@@ -141,6 +142,16 @@ impl Names {
     /// The table compiled into the crate (data/names.json).
     pub fn builtin() -> Result<Self> {
         Self::from_json(BUILTIN).context("data/names.json")
+    }
+
+    /// battler's name for what a Pokémon holds: `None` for nothing (0) and for an item battler
+    /// doesn't have, which does nothing in a battle (the game keeps it on the Pokémon). Fails on a
+    /// number the table doesn't know.
+    pub fn held_item(&self, item: u16) -> Result<Option<&str>> {
+        if item == 0 || self.items_not_in_battler.contains(&item) {
+            return Ok(None);
+        }
+        self.items.name(item).map(Some).with_context(|| format!("item {item}"))
     }
 
     /// A table from JSON in the tool's format.
@@ -183,6 +194,10 @@ impl Names {
                     table.ids.entry(battler_id(shown)).or_insert(row.id);
                 }
                 if let Some(game) = row.game {
+                    if row.battler.is_none() {
+                        // battler has no name for it: ours is the only one to find it by
+                        table.ids.entry(battler_id(&game)).or_insert(row.id);
+                    }
                     table.game_names.insert(row.id, game);
                 }
             }
@@ -305,6 +320,8 @@ mod tests {
         assert_eq!(names.moves.id("ember"), Some(52));
         assert_eq!(names.abilities.name(66), Some("Blaze"));
         assert_eq!(names.items.name(1), Some("Master Ball"));
+        // an item battler doesn't have is found by our own name
+        assert_eq!((names.items.id("Ragged Tooth"), names.items.name(690)), (Some(690), None));
         assert_eq!(names.nature(3), Some(Nature::Adamant));
         assert_eq!(names.nature_id(Nature::Quirky), Some(24));
         assert_eq!(names.type_of(17), Some(Type::Fairy));

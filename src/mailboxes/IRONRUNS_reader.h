@@ -10,7 +10,11 @@
 // rollAsk: a reload without saving draws the same roll again, so a roll can't be redrawn by
 // reloading) and answers (rollCodes, then rollAnswer = rollAsk, last); the game keeps the answer in
 // record 4 (roll, rollState) and clears rollAsk. Without our app nothing answers and no roll comes.
-// Written by the game, but rollAnswer and rollCodes by the app.
+// **One run for two players** (docs/DUNGEON_REVAMP.md "Built: run-coop"): a shared run is named by
+// its first player's owner and run number, kept beside the second player's own in record 4
+// (sharedOwner, sharedRun); the co-op client (coop/client/src/run.rs) decides what the two players'
+// runs mean for each other, and the app writes that here every frame (joinDungeon ... sharedRoll:
+// all 0 alone). Written by the game, but the fields marked "by": "app".
 // Offsets are from the mailbox's start; a layout's own offsets from its start.
 #pragma once
 
@@ -20,8 +24,8 @@ namespace IronMailbox::Runs
 {
 constexpr char Magic[] = "IRONRUNS";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x534E5552;   // the magic as two little-endian words
-constexpr uint32_t Version = 3;
-constexpr uint32_t Size = 0x128;
+constexpr uint32_t Version = 4;
+constexpr uint32_t Size = 0x148;
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONRUNS"
 constexpr uint32_t MagicCount = 2;
@@ -46,7 +50,7 @@ constexpr uint32_t OffRollCodes = 0x4C;   // the roll drawn (duo_run_draw's out:
 constexpr uint32_t RollCodesCount = 4;
 constexpr uint32_t OffRolls = 0x54;   // rolls taken into record 4 since power-on
 constexpr uint32_t OffFindSeq = 0x58;   // +1 each time the app writes the finds batch (findRun, findCount, findLines: a run battle's drops the engine held, a developer's Material), written last. Until findDone = findSeq the batch is the game's to take, and the app may only add to it (more lines, then findSeq +1 again), never write over a batch it didn't hand (a save state's)
-constexpr uint32_t OffFindDone = 0x5C;   // = findSeq once the game has taken the whole batch (findResults says how), all in one field step, before the run's lifecycle (and in the blackout's hook before its reset): every find of a battle is held for the run it was won in
+constexpr uint32_t OffFindDone = 0x5C;   // = findSeq once the game has taken the whole batch (findResults says how), all in one field step, before the run's lifecycle (and in the blackout's hook before its reset): every find of a battle is held for the run it was won in (up to FindLines of them: the engine puts the rest of a battle's drops in the Bag itself)
 constexpr uint32_t OffFindRun = 0x60;   // the run number the batch's finds were made in (the run the battles were part of: the app puts only one run's finds in a batch): for a run that has ended an item goes to the Bag and a Material nowhere (FindDropped)
 constexpr uint32_t OffFindCount = 0x64;   // lines in findLines (at most FindLines: more wait for the next batch)
 constexpr uint32_t OffFindSpare = 0x65;   // 0
@@ -69,6 +73,14 @@ constexpr uint32_t OffPayWaiting = 0xC4;   // bit i = record 4's loot line i is 
 constexpr uint32_t OffPayBag = 0xC8;   // what that clear paid into the Bag, a line each (kind LootItem; owed items of earlier runs paid with it too); the store's part is the app's to add (it made the store's change)
 constexpr uint32_t PayBagCount = 24;
 // (each one a LootLine: 0x4 bytes)
+constexpr uint32_t OffJoinDungeon = 0x128;   // the partner is inside this dungeon (its id in src/dungeons.json) with a run on, and we hold it with none: a run started there now is joined to joinOwner / joinRun; 0 = none
+constexpr uint32_t OffJoinOwner = 0x12C;   // the partner's run to join: its first player's owner
+constexpr uint32_t OffJoinRun = 0x130;   // ... and that player's run number
+constexpr uint32_t OffSharedOwner = 0x134;   // the run `sharedRoll` is for (its first player's owner and number): the game takes it only while that run is on
+constexpr uint32_t OffSharedRun = 0x138;   // ... its number, 0 = none (nothing below counts)
+constexpr uint32_t OffSharedRolled = 0x13C;   // 1 = sharedRoll holds the shared run's roll (the partner's game reached the roll point), to be taken instead of drawing one
+constexpr uint32_t OffSharedRoll = 0x140;   // that roll (record 4's roll numbers)
+constexpr uint32_t SharedRollCount = 4;
 
 // One line of run loot in record 4: `count` of `id` (an item; a Material from work/run-loot),
 // `kind` = LootKind | LootOwed.
@@ -90,7 +102,7 @@ constexpr uint32_t OffKind = 0x3;   // LootItem / LootMaterial (low 7 bits), | L
 // IronRun::rescuedTrainers).
 namespace RunRecord
 {
-constexpr uint32_t Size = 0xA0;
+constexpr uint32_t Size = 0xA8;
 constexpr uint32_t OffOwner = 0x0;   // the trainer + secret ID of the game it belongs to; 0 = not claimed yet
 constexpr uint32_t OffDungeon = 0x4;   // the dungeon being run (its id in src/dungeons.json); 0 = no run
 constexpr uint32_t OffState = 0x6;   // RunState
@@ -101,9 +113,9 @@ constexpr uint32_t OffSnapFlagCount = 0x10;   // how many of the dungeon's locke
 constexpr uint32_t OffSnapVarCount = 0x11;   // the same for its locked run variables
 constexpr uint32_t OffRollState = 0x12;   // RollState: the run's roll not reached yet, asked (the roll point reached, the app's answer awaited), or drawn (`roll` holds it: a reload never draws again). A reset or any end clears it
 constexpr uint32_t OffLootCount = 0x13;   // lines used in loot
-constexpr uint32_t OffSnapFlags = 0x14;   // locked run flag i of the dungeon was set at the start: bit i % 8 of byte i / 8 (iron_runs.h IRON_RUN_MAX_FLAGS = 128 bits)
+constexpr uint32_t OffSnapFlags = 0x14;   // locked run flag i of the dungeon was set at the start (all clear in the run after a lost record: EndLost): bit i % 8 of byte i / 8 (iron_runs.h IRON_RUN_MAX_FLAGS = 128 bits)
 constexpr uint32_t SnapFlagsCount = 16;
-constexpr uint32_t OffSnapVars = 0x24;   // locked run variable i at the start (IRON_RUN_MAX_VARS)
+constexpr uint32_t OffSnapVars = 0x24;   // locked run variable i at the start (0 in the run after a lost record) (IRON_RUN_MAX_VARS)
 constexpr uint32_t SnapVarsCount = 8;
 constexpr uint32_t OffRoll = 0x34;   // the run's roll once drawn (rollState RollDrawn): each slot list << 12 | effect id (lists 1 buff, 2 debuff, 3 neutral: src/dungeon_effects.json, append-only), 0 = empty
 constexpr uint32_t RollCount = 4;
@@ -111,6 +123,8 @@ constexpr uint32_t OffMoney = 0x3C;   // trainer money held for this run (Q6, wo
 constexpr uint32_t OffLoot = 0x40;   // the run loot: lootCount lines held for this run or owed (a find that doesn't fit goes to the Bag at once, and so escapes the reset)
 constexpr uint32_t LootCount = 24;
 // (each one a LootLine: 0x4 bytes)
+constexpr uint32_t OffSharedOwner = 0xA0;   // a joined run (co-op): the owner of the run's first player, 0 = this run is its own first. Two players' runs are one when owner and number are the same
+constexpr uint32_t OffSharedRun = 0xA4;   // ... and that player's run number when the run began (0 = not joined)
 }
 
 // RunEnd: How a run ended (lastEnd).
@@ -122,7 +136,7 @@ constexpr uint32_t EndTestReset = 4;   // a developer's reset (request RequestTe
 constexpr uint32_t EndOtherGame = 5;   // record 4 was another game's (a new game this session): dropped, nothing written back
 constexpr uint32_t EndGone = 6;   // the dungeon being run is no longer in the build's data: the run ends where it stands, nothing written back, its held finds won (owed, paid into the Bag), as EndLayoutChanged
 constexpr uint32_t EndLayoutChanged = 7;   // the snapshot doesn't fit this build's locked run lists (RunRecord.layout: a save from a build whose src/dungeons.json lists differ): the run ends where it stands, nothing written back, its held finds won (owed, paid into the Bag: their balls stay taken)
-constexpr uint32_t EndLost = 8;   // record 4 was lost (a fresh one, but the save's ClaimedFlag says this save's runs were claimed: a power cut between the game's save and ours): the dungeon the player stands in, if not cleared, is put back as it was before any run (its live run flags clear, run variables 0: trainers and item balls back), then a new run starts; the owed lines of a cleared dungeon are the one loss (review finding 3)
+constexpr uint32_t EndLost = 8;   // record 4 was lost (a fresh one, but the save's ClaimedFlag says this save's runs were claimed: a power cut between the game's save and ours): the dungeon the player stands in, if not cleared, has its trainers and item balls back at once and starts a new run, whose snapshot is the dungeon as before any run: its puzzles stay as they are until that run ends; the owed lines of a cleared dungeon are the one loss (review finding 3)
 
 // RunState: RunRecord.state.
 constexpr uint8_t StateNone = 0;   // no run
@@ -144,7 +158,7 @@ constexpr uint8_t LootOwed = 0x80;   // won (the run ended well), waiting for ro
 constexpr uint8_t FindNone = 0;   // none taken yet
 constexpr uint8_t FindHeld = 1;   // held for the run (a loot line)
 constexpr uint8_t FindToBag = 2;   // an item not held (no room in the run loot, or its run has ended): put in the Bag at once, as without runs
-constexpr uint8_t FindBagFull = 3;   // an item neither held nor taken by the Bag: lost (as a battle's drop with a full Bag)
+constexpr uint8_t FindBagFull = 3;   // an item neither held (no room in the run loot, or its run has ended) nor taken by the full Bag: lost, and nothing says so yet (a battle's own drop with a full Bag is said in the battle)
 constexpr uint8_t FindDropped = 4;   // a Material not held (its run has ended, no room in the run loot, or the game has no Pocket Dimension: then always): dropped (the game has no place for it)
 constexpr uint8_t FindRefused = 5;   // not a find (id or count 0, an unknown kind)
 
@@ -165,9 +179,10 @@ constexpr uint32_t RecordVersion = 1;
 constexpr uint32_t ClaimedFlag = 0x41D;
 // the most prize money a run holds (the game's own cap on money, Money_Add's)
 constexpr uint32_t MoneyMax = 0xF423F;
-// the finds batch's lines (findLines): room for every drop of one battle (a dungeon double drops 5
-// kinds at most today: a Champion's 2 and a Legendary's 3), so a battle's finds reach the game in
-// one batch; more wait for the next batch
+// the finds batch's lines (findLines), and so the most lines the engine holds of one battle
+// (engine/host/src/host/loot.rs): a battle's finds reach the game in one batch. The rest of a rich
+// battle's drops goes straight into the Bag, and the battle says it when that is full; a
+// developer's finds past it wait for the next batch
 constexpr uint32_t FindLines = 8;
 // field steps a store ask stays out unanswered before the game withdraws it (~2 s: our app answers
 // within a frame or two)
@@ -178,4 +193,8 @@ constexpr uint32_t RequestVar = 0x4090;
 constexpr uint32_t ArgVar0 = 0x4091;
 // the request's second argument, then the second answer
 constexpr uint32_t ArgVar1 = 0x4092;
+// the story variable every run's start leaves its number in: the game's own save keeps it, so when
+// the record is lost the next run's number still goes on from there (a run's name in co-op, owner
+// and number, is never used twice)
+constexpr uint32_t RunNumberVar = 0x40A2;
 }   // namespace IronMailbox::Runs

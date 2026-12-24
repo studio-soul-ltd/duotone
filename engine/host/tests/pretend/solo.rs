@@ -6,9 +6,10 @@
 //! against [`Host::step`] (tests/host.rs) and, through Game memory, against a whole
 //! [`duo_engine_host::Link`] (tests/link.rs: [`super::ds::Ds`] is the DS round it).
 
+use duo_engine::affixes::Affixes;
 use duo_engine::party::{MoveSlot, PartyMon, Stats, Status};
 use duo_engine_host::host::*;
-use duo_engine_host::scq::{self, id::*};
+use duo_engine_host::scq::{self, Command, id::*};
 use duo_reader::mon::PartyBytes;
 
 pub const TACKLE: u16 = 33;
@@ -33,6 +34,8 @@ pub struct GameMon {
     /// EVs in the game's order (HP, Attack, Defense, Speed, Sp. Atk, Sp. Def); keep HP 0
     /// (`max_hp` is worked out without EVs).
     pub evs: [u16; 6],
+    /// Its rarity and affixes as kept in its own data (a wild one with some isn't rolled again).
+    pub affixes: Affixes,
 }
 
 /// HP from base HP with IVs 31 and no EVs (Gen 5).
@@ -56,6 +59,7 @@ pub fn mon(id: u8, species: u16, base_hp: u32, level: u8, ability: u16, moves: &
         status: Status::None,
         banked: 0,
         evs: [0; 6],
+        affixes: Affixes::default(),
     }
 }
 
@@ -96,6 +100,7 @@ impl GameMon {
                 spa: self.evs[4],
                 spd: self.evs[5],
             },
+            affixes: self.affixes.clone(),
             ..Default::default()
         };
         let raw = PartyBytes::from_party_mon(0x0102_0304 + u32::from(self.id), &party, self.max_hp).encode();
@@ -123,10 +128,10 @@ pub struct Game {
     pub mons: Vec<Vec<GameMon>>,
     /// Each client's party order (the game swaps a Pokémon coming in with the one going out).
     pub order: Vec<Vec<usize>>,
-    /// Places per client (a multi battle: 1 each).
+    /// Our places on the field (one [`Act`] each a turn).
     pub places: usize,
-    /// Four clients, battle position = client (else position = side + 2 × place).
-    pub multi: bool,
+    /// Per client, its battle positions (its places, left to right).
+    pub positions: Vec<Vec<u8>>,
     pub wait_seq: u32,
     /// The answers to the last command, per client.
     pub answers: Vec<Vec<u8>>,
@@ -165,8 +170,11 @@ pub struct Game {
     pub replace_asked: Vec<u8>,
     /// Items the relay took out of the bag (request 3): (item, how many).
     pub taken: Vec<(u16, u32)>,
-    /// Items the relay put in the bag (request 3 with the give bit: a dungeon's loot).
+    /// Items the relay put in the bag (request 3 with the give bit: a wild Pokémon's drops).
     pub given: Vec<(u16, u32)>,
+    /// How many more items the bag takes (then the relay answers `ERR_NO_ROOM`); `None` = any
+    /// number.
+    pub bag_room: Option<u32>,
     /// The battle's zone the relay publishes (dungeons; `None` = an older relay).
     pub zone: Option<u16>,
     /// The battle's wild Pokémon are strong (relay `levelCap` bit 14, `LevelCapStrongWild`: a
@@ -201,7 +209,7 @@ impl Game {
             mons: vec![ours, foes],
             order,
             places,
-            multi: false,
+            positions: [0, 1].map(|side| (0..places as u8).map(|p| side + 2 * p).collect()).to_vec(),
             wait_seq: 1,
             answers: vec![vec![], vec![]],
             shifts: vec![],
@@ -223,6 +231,7 @@ impl Game {
             replace_asked: vec![],
             taken: vec![],
             given: vec![],
+            bag_room: None,
             zone: None,
             strong_wild: false,
             party_tier: None,
@@ -237,6 +246,16 @@ impl Game {
         }
     }
 
+    /// A double of more than two clients: each client's party and battle positions (a client
+    /// that isn't there has neither).
+    pub fn double_of(clients: Vec<(Vec<GameMon>, Vec<u8>)>, plan: Vec<Vec<Act>>) -> Self {
+        let mut g = Game::new(vec![], vec![], clients[0].1.len(), plan);
+        g.order = clients.iter().map(|(mons, _)| (0..mons.len()).collect()).collect();
+        g.answers = vec![vec![]; clients.len()];
+        (g.mons, g.positions) = clients.into_iter().unzip();
+        g
+    }
+
     /// A multi battle: us and our ally (client 2) against two trainers (clients 1 and 3).
     pub fn multi(
         ours: Vec<GameMon>,
@@ -245,23 +264,17 @@ impl Game {
         foe2: Vec<GameMon>,
         plan: Vec<Vec<Act>>,
     ) -> Self {
-        let mut g = Game::new(ours, foe, 1, plan);
-        g.order.push((0..ally.len()).collect());
-        g.order.push((0..foe2.len()).collect());
-        g.mons.push(ally);
-        g.mons.push(foe2);
-        g.answers = vec![vec![]; 4];
-        g.multi = true;
-        g
+        Game::double_of(vec![(ours, vec![0]), (foe, vec![1]), (ally, vec![2]), (foe2, vec![3])], plan)
     }
 
     /// The client whose place a battle position is.
     pub fn client_of(&self, pos: u8) -> usize {
-        if self.multi { usize::from(pos) } else { usize::from(pos & 1) }
+        self.positions.iter().position(|p| p.contains(&pos)).expect("a position of this battle")
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let mask = if self.multi { 0b1111 } else { 0b11 };
+        let there = |c: &usize| !self.positions[*c].is_empty();
+        let mask = (0..self.positions.len()).filter(there).map(|c| 1 << c).sum();
         let mut s = Snapshot {
             state: STATE_WAIT_HOST,
             wait_seq: self.wait_seq,
@@ -404,7 +417,7 @@ impl Game {
                 // the AI clients' picks: their first move at a foe (the foes' are unused, the
                 // ally's is its choice)
                 for c in 1..self.mons.len() {
-                    let places = if self.multi { 1 } else { self.places };
+                    let places = self.positions[c].len();
                     let target = if c % 2 == 0 { 1 } else { 0 };
                     let mut answer = Vec::new();
                     for p in 0..places {
@@ -421,9 +434,9 @@ impl Game {
                 // the field that can fight
                 let mut answers = vec![Vec::new(); self.mons.len()];
                 let mut taken: Vec<Vec<usize>> = vec![Vec::new(); self.mons.len()];
-                let places = if self.multi { 1 } else { self.places };
                 for &pos in data {
                     let c = self.client_of(pos);
+                    let places = self.positions[c].len();
                     let plate = (places..self.order[c].len())
                         .find(|&k| self.mons[c][self.order[c][k]].hp > 0 && !taken[c].contains(&k));
                     let act = match plate {
@@ -457,6 +470,21 @@ impl Game {
         panic!("the battle never ended");
     }
 
+    /// The relay puts items in the bag, or says that it has no room, and waits again.
+    pub fn give(&mut self, item: u16, count: u32) {
+        match &mut self.bag_room {
+            Some(room) if *room < count => self.relay_error = ERR_NO_ROOM,
+            room => {
+                // Rust note: `if let Some(room)` on a `&mut Option` gives a `&mut` to what's inside.
+                if let Some(room) = room {
+                    *room -= count;
+                }
+                self.given.push((item, count));
+            }
+        }
+        self.wait_seq += 1;
+    }
+
     /// One wait of the relay: a snapshot in, the request played; `Some` at the end request.
     pub fn step_once(&mut self, host: &mut Host<'_>) -> Option<(u32, Vec<EndMon>)> {
         // a frame of something else first: the host says nothing
@@ -473,6 +501,7 @@ impl Game {
             })
             .expect("a request at every wait");
         assert_eq!(host.step(&snap), None, "one request per wait");
+        self.relay_error = 0; // (each request is answered on its own)
         match request {
             Request::Send { cmd, data, mask } => {
                 assert_eq!(mask, 0);
@@ -493,8 +522,7 @@ impl Game {
             Request::GiveItem { item, count } => {
                 // the relay puts it in the bag and waits again (the same answers); never after the end
                 assert!(self.end.is_none());
-                self.given.push((item, count));
-                self.wait_seq += 1;
+                self.give(item, count);
             }
             Request::Detach { reason } => {
                 panic!("the host gave up: {reason}\n{}", host.take_log().join("\n"))
@@ -502,4 +530,22 @@ impl Game {
         }
         None
     }
+}
+
+/// Every command 8 the host sent, decoded, in order.
+pub fn shown(h: &Host<'_>) -> Vec<Command> {
+    h.sent
+        .iter()
+        .filter_map(|r| match r {
+            Request::Send { cmd: 8, data, .. } => Some(scq::decode(data).unwrap()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// The setup's opening (command 8 after command 1): the SwitchIn commands' (client, place, member).
+pub fn opening_switch_ins(h: &Host<'_>) -> Vec<Vec<u32>> {
+    let Request::Send { cmd: 8, data, .. } = &h.sent[1] else { panic!("the opening: {:?}", h.sent[1]) };
+    scq::decode(data).unwrap().into_iter().filter(|c| c.0 == SWITCH_IN).map(|c| c.1[..3].to_vec()).collect()
 }

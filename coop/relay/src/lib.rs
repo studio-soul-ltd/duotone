@@ -104,6 +104,9 @@ struct Player {
     outbox: SyncSender<Out>,
     /// A handle to their connection, only to hang up on them from another thread.
     socket: TcpStream,
+    /// Their game said (in its `engine`) that it reads `run_sync`. An older one would drop its
+    /// connection over it, so it never gets one, whatever its partner sends.
+    reads_runs: bool,
 }
 
 impl Player {
@@ -153,10 +156,12 @@ struct Room {
 }
 
 impl Room {
-    /// Sends a message to every player in the room except `except` (`None`: to everyone).
+    /// Sends a message to every player in the room except `except` (`None`: to everyone) and those
+    /// whose game doesn't know it.
     fn broadcast(&self, message: &Message, except: Option<u8>) {
         let line = line(message);
-        for p in self.players.iter().filter(|p| Some(p.id) != except) {
+        let for_runs = matches!(message, Message::RunSync { .. });
+        for p in self.players.iter().filter(|p| Some(p.id) != except && (p.reads_runs || !for_runs)) {
             p.send(&line);
         }
     }
@@ -211,6 +216,7 @@ fn describe(message: &Message) -> (&'static str, usize) {
         Message::BattleDecline { .. } => ("battle_decline", 0),
         Message::Bye => ("bye", 0),
         Message::Engine { on, .. } => (if *on { "engine(on)" } else { "engine(off)" }, 0),
+        Message::RunSync { .. } => ("run_sync", 0),
         Message::EngineBattle { body, .. } => ("engine_battle", body.len()),
         Message::VsAsk { .. } => ("vs_ask", 0),
         Message::VsAnswer { .. } => ("vs_answer", 0),
@@ -677,8 +683,15 @@ fn join_room(
     };
 
     let socket = socket.try_clone().map_err(|e| e.to_string())?;
-    let me =
-        Player { id, name: name.to_string(), token: token.clone(), conn, outbox: outbox.clone(), socket };
+    let me = Player {
+        id,
+        name: name.to_string(),
+        token: token.clone(),
+        conn,
+        outbox: outbox.clone(),
+        socket,
+        reads_runs: false,
+    };
     // The welcome first, then who's already here, then the host's settings: all through the
     // outbox, so they arrive in this order and before anything passed on later.
     me.send(&line(&Message::Welcome {
@@ -775,7 +788,7 @@ fn relay_messages(
                 }
                 Message::Party { player_id: id, pokemon }
             }
-            Message::BattleStart { battle, kind, foes, trainer, level50, .. } => {
+            Message::BattleStart { battle, kind, foes, trainer, level50, guest_party, .. } => {
                 // what this kind may carry (1-2 wild Pokemon, a lone trainer's team and its ID, or
                 // nothing for a VS battle), each Pokemon exactly 220 bytes of hex
                 if !kind.start_ok(foes.len(), trainer)
@@ -783,7 +796,7 @@ fn relay_messages(
                 {
                     continue;
                 }
-                Message::BattleStart { player_id: id, battle, kind, foes, trainer, level50 }
+                Message::BattleStart { player_id: id, battle, kind, foes, trainer, level50, guest_party }
             }
             // v18: the dungeon claim goes on as it is (docs/COOP.md "Dungeons: one player at a time");
             // v20: a move offer's Pokemon name, cut to MAX_LEARNING_NAME characters (as chats are);
@@ -796,9 +809,14 @@ fn relay_messages(
                 Message::Busy { player_id: id, busy, dungeon, learning, lesson }
             }
             Message::BattleDecline { battle, .. } => Message::BattleDecline { player_id: id, battle },
-            Message::Engine { on, panel, affixes, level_cap, level_cap_off, .. } => {
-                Message::Engine { player_id: id, on, panel, affixes, level_cap, level_cap_off }
+            Message::Engine { on, panel, affixes, level_cap, level_cap_off, runs, .. } => {
+                // remembered before the others hear it: what they then send reaches this player
+                if let Some(p) = shared.lock().unwrap().players.iter_mut().find(|p| p.id == id) {
+                    p.reads_runs = runs;
+                }
+                Message::Engine { player_id: id, on, panel, affixes, level_cap, level_cap_off, runs }
             }
+            Message::RunSync { run, .. } => Message::RunSync { player_id: id, run },
             Message::EngineBattle { battle, body, .. } => {
                 // the engine's own text, passed on as it is; only its size is checked
                 if body.len() > MAX_ENGINE_BODY {

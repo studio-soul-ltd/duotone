@@ -86,6 +86,11 @@ pub fn protocol_compatible(version: u32) -> bool {
     (OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&version)
 }
 
+/// Whether a field where 0 means "not said" is left out of the JSON.
+fn not_said(value: &u32) -> bool {
+    *value == 0
+}
+
 /// The letters a room code is made of: no I, O, 0 or 1, which are easy to mix up.
 pub const ROOM_CODE_LETTERS: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /// How long a room code is.
@@ -173,6 +178,39 @@ pub struct DungeonClaim {
     /// The last claim number the sender has heard from us: our claim is "seen" by them once this
     /// reaches it.
     pub seen: u32,
+}
+
+/// A dungeon run's name across two games (docs/DUNGEON_REVAMP.md "Built: run-coop"): the run's
+/// first player's game (its trainer + secret ID) and the run's number there. Whoever joins the run
+/// keeps this name beside their own number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunId {
+    pub owner: u32,
+    pub number: u32,
+}
+
+/// The run a game has on ([`RunSync`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunOn {
+    /// The dungeon's id (src/dungeons.json; not a zone, as in [`DungeonClaim`]).
+    pub dungeon: u16,
+    pub run: RunId,
+    /// The sender joined it (false = it is their own, they are its first player).
+    pub joined: bool,
+    /// Its roll, once drawn (the save's own numbers: list << 12 | effect id, 0 = an empty slot).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roll: Option<[u16; 4]>,
+}
+
+/// What a game says about its dungeon run ([`Message::RunSync`]; the rules are in
+/// coop/client/src/run.rs): the one that is on, or none. How one ended is the sender's own business.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunSync {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on: Option<RunOn>,
 }
 
 /// Which way a character faces. The numbers are the game's own (`Direction` in swan's
@@ -465,6 +503,13 @@ pub enum Message {
         trainer: u16,
         #[serde(default)]
         level50: bool,
+        /// Which version of the other player's party the sender's game built this battle with (the
+        /// app's print of it, docs/COOP.md "The party a battle together uses"): the other game
+        /// joins only while its party is still that one, as the battle's end writes back what
+        /// became of it. 0 = not said: a VS battle (nothing is written back), or an older game or
+        /// relay (added without a new version: they leave it out, and it's as it was before).
+        #[serde(default, skip_serializing_if = "not_said")]
+        guest_party: u32,
     },
     /// Both ways: whether the sender's game can join a battle together right now. `busy` is true
     /// while it's in a battle of its own, a menu, a conversation or anything else that isn't
@@ -517,6 +562,8 @@ pub enum Message {
     /// `level_cap` (v22): the sender's level cap now (1-100, 100 = none), as its game publishes it
     /// (IRONCOOP v12 `levelCap`); 0 = not said (an older game or ROM, or not known yet).
     /// `level_cap_off`: its new-game setting "level cap off". Sent again when either changes.
+    /// `runs`: the sender's game has dungeon runs and reads `run_sync`, so a partner may join its
+    /// run; an older game or relay leaves it out (false): one player per dungeon, as before.
     ///
     /// Rust note: `#[serde(default)]` fills a field that isn't in the JSON with its type's default
     /// (`false`), so messages from older games still read.
@@ -531,7 +578,15 @@ pub enum Message {
         level_cap: u8,
         #[serde(default)]
         level_cap_off: bool,
+        #[serde(default)]
+        runs: bool,
     },
+    /// Both ways: the sender's dungeon run ([`RunSync`]), sent when it changes and to whoever starts
+    /// reading it. **Only for a game that said `runs`** in its `engine`: any other would drop its
+    /// connection over a message it doesn't know. The sender waits until its partner has said it
+    /// (which an older relay leaves out, so then nobody sends this), and the relay passes it on
+    /// only to those who did. The relay fills in the sender.
+    RunSync { player_id: u8, run: RunSync },
     /// Both ways (v15): one piece of a battle on the Host's battle engine (number `battle`):
     /// the host's requests for the guest's game, the guest's answers. `body` is the engine's own
     /// JSON text (engine/host/src/wire.rs): we pass it on without looking inside, in order, at
@@ -759,6 +814,7 @@ mod tests {
                 foes: vec![to_hex(&[5u8; PARTY_POKEMON_BYTES])],
                 trainer: 0,
                 level50: false,
+                guest_party: 0,
             },
             Message::BattleStart {
                 player_id: 1,
@@ -767,6 +823,7 @@ mod tests {
                 foes: vec![to_hex(&[1u8; PARTY_POKEMON_BYTES]), to_hex(&[2u8; PARTY_POKEMON_BYTES])],
                 trainer: 171,
                 level50: false,
+                guest_party: 0xDEAD_BEEF,
             },
             Message::BattleStart {
                 player_id: 0,
@@ -775,6 +832,7 @@ mod tests {
                 foes: vec![],
                 trainer: 0,
                 level50: true,
+                guest_party: 0,
             },
             Message::Engine {
                 player_id: 1,
@@ -783,6 +841,19 @@ mod tests {
                 affixes: true,
                 level_cap: 17,
                 level_cap_off: false,
+                runs: true,
+            },
+            Message::RunSync { player_id: 1, run: RunSync::default() },
+            Message::RunSync {
+                player_id: 0,
+                run: RunSync {
+                    on: Some(RunOn {
+                        dungeon: 1,
+                        run: RunId { owner: 0xDEAD_BEEF, number: 7 },
+                        joined: true,
+                        roll: Some([0x1002, 0x2003, 0x3001, 0]),
+                    }),
+                },
             },
             Message::EngineBattle {
                 player_id: 0,
@@ -840,6 +911,24 @@ mod tests {
             String::from_utf8(wire).unwrap(),
             "{\"type\":\"welcome\",\"player_id\":3,\"room\":\"KQ4M\",\"host\":false,\"token\":\"5f0e\"}\n"
         );
+    }
+
+    #[test]
+    fn a_battle_start_without_the_partys_version_reads_as_not_said() {
+        let start = |guest_party| Message::BattleStart {
+            player_id: 0,
+            battle: 3,
+            kind: BattleKind::Versus,
+            foes: vec![],
+            trainer: 0,
+            level50: true,
+            guest_party,
+        };
+        // an older game's or relay's start: the field isn't there
+        let old = r#"{"type":"battle_start","player_id":0,"battle":3,"kind":"versus","foes":[],"trainer":0,"level50":true}"#;
+        assert_eq!(serde_json::from_str::<Message>(old).unwrap(), start(0));
+        assert_eq!(serde_json::to_string(&start(0)).unwrap(), old);
+        assert!(serde_json::to_string(&start(7)).unwrap().contains(r#""guest_party":7"#));
     }
 
     #[test]
@@ -951,6 +1040,24 @@ mod tests {
         );
         // 19 and 20 games still join
         assert!(protocol_compatible(19) && protocol_compatible(20) && protocol_compatible(21));
+    }
+
+    #[test]
+    fn a_run_reads_whatever_an_other_version_says() {
+        // an engine message from before the runs: it doesn't read `run_sync`
+        let old = read_message(&mut Cursor::new(
+            b"{\"type\":\"engine\",\"player_id\":1,\"on\":true,\"panel\":true,\"level_cap\":17}\n".to_vec(),
+        ))
+        .unwrap();
+        assert!(matches!(old, Some(Message::Engine { runs: false, level_cap: 17, .. })));
+        // what a newer game adds is passed over
+        let newer = read_message(&mut Cursor::new(
+            b"{\"type\":\"run_sync\",\"player_id\":1,\"run\":{\"on\":{\"run\":{\"owner\":5,\"number\":2},\"floor\":3},\"cap\":30}}\n"
+                .to_vec(),
+        ))
+        .unwrap();
+        let on = RunOn { run: RunId { owner: 5, number: 2 }, ..RunOn::default() };
+        assert_eq!(newer, Some(Message::RunSync { player_id: 1, run: RunSync { on: Some(on) } }));
     }
 
     #[test]

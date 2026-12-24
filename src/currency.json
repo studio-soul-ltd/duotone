@@ -1,0 +1,27 @@
+{
+  "_doc": "The affix items (GLOSSARY.md \"Currency item\", docs/CURRENCY_ITEMS.md): the numbers they use. Which item does which job is on the item itself (src/items.json `currency`), and what each job does to a Pokemon's affixes is engine/core/src/affixes.rs. Read by engine/core/src/currency.rs, compiled into the app.",
+  "_chance": "The chance item (Curious Eye, on a Trained Pokemon only): percent per new rarity, in party_tier.json's order plain, trained, gifted, champion, legendary; the row adds up to 100. It always raises the rarity, so plain and trained are 0 (Playwright, 2026-12-18).",
+  "chance": [0, 0, 80, 18, 2],
+  "_wild_drops": "What a wild Pokemon drops when it is knocked out, anywhere (never caught or fled, never in a battle with another player; engine/host/src/loot.rs, docs/CURRENCY_ITEMS.md \"Drops\"). drops = per rarity of the Pokemon: chance in percent per roll, rolls (1 when left out). items = our item names with a weight; min = the lowest rarity that may drop it. The chance is multiplied by tier_boost (the player's party tier) and by strong_boost (a strong wild Pokemon). A new item: one more line in items. PROVISIONAL numbers (Playwright decides).",
+  "wild_drops": {
+    "drops": {
+      "plain": {"chance": 0},
+      "trained": {"chance": 8},
+      "gifted": {"chance": 15},
+      "champion": {"chance": 35},
+      "legendary": {"chance": 100}
+    },
+    "items": [
+      {"item": "Ragged Tooth", "weight": 40, "min": "trained"},
+      {"item": "Dim Eye", "weight": 30, "min": "trained"},
+      {"item": "Antler", "weight": 10, "min": "gifted"},
+      {"item": "Crossed Spine", "weight": 10, "min": "gifted"},
+      {"item": "Whole Skin", "weight": 8, "min": "gifted"},
+      {"item": "Waking Eye", "weight": 6, "min": "gifted"},
+      {"item": "Bright Eye", "weight": 3, "min": "champion"},
+      {"item": "Curious Eye", "weight": 2, "min": "champion"}
+    ],
+    "tier_boost": {"none": 1, "trained": 1.25, "gifted": 1.5, "champion": 2, "legendary": 2.5},
+    "strong_boost": 1.5
+  }
+}

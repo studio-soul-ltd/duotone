@@ -1,0 +1,14 @@
+{
+  "_note": "What the game's pictures are made of (docs/WORLD_EFFECTS.md \"Surfaces\"): a kind, and the names its textures have in the ROM's texture sets. melonDS finds a named texture's picture, texels and colours, and gives every polygon that wears the same picture the kind; the shader has it as DuoPixel.surface (DUO_SURFACE_WATER). At most 15 kinds.",
+  "water": {
+    "textures": [
+      "sea_mizu1", "sea_zanami2", "sea_asase02", "sea_nagare01", "out70_sea1", "in70_sea1", "in82_sea1", "in82_sea2", "in82_mizu1", "h02_umi",
+      "kawa_soko", "kawasoko_isi", "kawa_kage", "kawa_nose.1", "kawa01b", "c13_kawa01", "c13_kawa03", "c13_kawa04",
+      "ike01", "in74_pool01", "sp_marsh", "sp_marsh2", "sp_o11m4", "sp_o11m5", "mizu_sita2", "w_marsh2",
+      "d0_miz", "d0_miz2", "d0_mizgiwa", "d0_mizkado", "in65_miz", "in65_miz3", "in65_mizugiwa",
+      "17water01", "17water02", "17suimen00", "17suimen01",
+      "out58_zan2b", "out58_zan3b", "out58_zan4b", "out58_zan5", "out58_kage01", "out58_ragu03", "out58_ragu04", "out58_ragu05", "out58_ragu06", "out58_ragu07", "out28_asase01",
+      "c01fountain_d", "c03_foun_01", "c07_foun_01", "c36_foun_01", "c15_fount_1", "mizutama01"
+    ]
+  }
+}

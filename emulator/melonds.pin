@@ -2,9 +2,8 @@
 # Plain KEY=value lines; comments only on their own lines.
 URL=https://github.com/studio-soul-ltd/melonDS.git
 UPSTREAM=https://github.com/melonDS-emu/melonDS.git
-# 0.2.2 is a small line beside main: its own public branch, no commit of 0.3.0
-BRANCH=work/battle-screen-022
+BRANCH=duotone-emulator-main
 # upstream melonDS 1.1
 BASE=b86390e4428bf38ce4c1ce0e9ca446d6d25955e8
 # the commit of our fork that Duotone builds
-REV=bb1e70e0fd98cc943adb916cf7d6c1067ae98faa
+REV=2b004c36461bd531bd350f57981ce407d4d5f527

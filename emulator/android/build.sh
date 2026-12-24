@@ -164,6 +164,7 @@ if [ $RELEASE = 1 ]; then
     [ -f "$BUILT/Duotone.bps" ] || { echo "error: $BUILT/Duotone.bps not found: make release first" >&2; exit 1; }
     bash "$ROOT/tools/release/bundle.sh" "$BUNDLE" "$BUILT/Duotone.bps" --platform android
 elif [ -f "$ROOT/build/Duotone.nds" ]; then
+    "$ROOT/.venv/bin/python" "$ROOT/tools/test_rom.py" "$ROOT/build/Duotone.nds"   # (stops at a test ROM: it goes into the app and, with --dev-push, onto the device)
     if [ ! -f "$ROOT/build/Duotone.bps" ] || [ "$ROOT/build/Duotone.nds" -nt "$ROOT/build/Duotone.bps" ]; then
         "$ROOT/.venv/bin/python" "$ROOT/tools/make_patch.py"
     fi

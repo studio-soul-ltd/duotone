@@ -20,6 +20,7 @@ use crate::math::{self, normalize};
 use crate::texture::{self, DsTexture, TexOptions};
 use crate::{Scene, Wrap};
 use nsbmdw::gpu::{self, Cmd, DisplayList};
+use nsbmdw::tex0w::SET_TEXELS_MAX;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -76,11 +77,8 @@ pub const VERTS_WARN: usize = 2048;
 /// The DS draws at most 6,144 vertices a frame.
 pub const VERTS_ERROR: usize = 6144;
 pub const TEX_BYTES_WARN: usize = 64 * 1024;
-/// The largest map texture set measured safe in melonDS (2026-12-02, `tools/debug/models_rom.py
-/// --ladder`: Floccesy Woods' winter set at 270 KB of texels drew everything; at 334 KB the
-/// people's sprites went black, at 398 KB the whole screen; docs/MAP_STUDIO.md "How big a texture
-/// set loads"). The largest vanilla set is 171 KB.
-pub const TEX_BYTES_ERROR: usize = 270 * 1024;
+/// A zone's whole set can't hold more ([`SET_TEXELS_MAX`]), so no model may.
+pub const TEX_BYTES_ERROR: usize = SET_TEXELS_MAX;
 pub const MATERIALS_WARN: usize = 8;
 pub const TEX_SIDE_WARN: u32 = 256;
 

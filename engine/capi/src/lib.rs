@@ -32,6 +32,7 @@ use std::ptr;
 
 use duo_engine::{Battle, Engine, Setup};
 use duo_engine_host::HostData;
+use duo_reader::mon::{PARTY_SIZE, PartyBytes};
 
 // The on-device files (duo_ondevice_*: the first-start screen; docs/ON_DEVICE_FILES.md).
 pub mod ondevice;
@@ -52,6 +53,14 @@ pub use opening::*;
 // shared 252 / 510 rule; docs/POCKET_DIMENSION.md "Built: the EV ceiling").
 pub mod evs;
 pub use evs::*;
+// The currency items' rules (duo_currency_*: may an item be used on a party Pokémon, and what it
+// becomes; docs/CURRENCY_ITEMS.md).
+pub mod currency;
+pub use currency::*;
+// The candies (duo_candy_*: how many EVs an item gives a party Pokémon, or why none;
+// docs/ITEMS.md "The candies").
+pub mod candies;
+pub use candies::*;
 // The Pocket Dimension's island (duo_island_*: the island drawn from the game's own models and
 // the Pokémon's battle pictures read from the ROM's bytes; docs/POCKET_DIMENSION.md).
 pub mod island;
@@ -364,29 +373,37 @@ pub unsafe extern "C" fn duo_string_free(s: *mut c_char) {
 
 // --- the party tier (docs/PARTY_TIER.md) --------------------------------------------------------
 
+/// `count` party records (0-6, 220 bytes each, one after another) at `records`; `None` for bad
+/// arguments (null with a count above 0, a count below 0 or above 6).
+///
+/// # Safety
+/// `records` points to `count * 220` bytes, readable for as long as the result is used (it may be
+/// null when `count` is 0).
+pub(crate) unsafe fn party_records<'a>(records: *const u8, count: c_int) -> Option<&'a [[u8; PARTY_SIZE]]> {
+    let n = usize::try_from(count).ok()?;
+    if n > 6 || (records.is_null() && n > 0) {
+        return None;
+    }
+    if n == 0 {
+        return Some(&[]);
+    }
+    // SAFETY: the caller promises `records` points to `count * 220` readable bytes, and it
+    // isn't null here (checked above).
+    let bytes = unsafe { std::slice::from_raw_parts(records, n * PARTY_SIZE) };
+    // Rust note: `as_chunks` cuts the bytes into arrays of one record each (`.0`: the whole ones).
+    Some(bytes.as_chunks::<PARTY_SIZE>().0)
+}
+
 /// The rule's view of `count` party records at `records` (see [`duo_party_tier`]); `None` for bad
 /// arguments.
 ///
 /// # Safety
 /// As [`duo_party_tier`].
 unsafe fn tier_members(records: *const u8, count: c_int) -> Option<Vec<duo_engine::party_tier::Member>> {
-    use duo_reader::mon::{PARTY_SIZE, PartyBytes};
-    let n = usize::try_from(count).ok()?;
-    if n > 6 || (records.is_null() && n > 0) {
-        return None;
-    }
-    let bytes: &[u8] = if n == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller promises `records` points to `count * 220` readable bytes, and it
-        // isn't null here (checked above).
-        unsafe { std::slice::from_raw_parts(records, n * PARTY_SIZE) }
-    };
-    // Rust note: `as_chunks` cuts the bytes into arrays of one record each (`.0`: the whole ones).
+    // SAFETY: the caller's promises, passed on.
+    let records = unsafe { party_records(records, count) }?;
     Some(
-        bytes
-            .as_chunks::<PARTY_SIZE>()
-            .0
+        records
             .iter()
             .map(|r| PartyBytes::decode(r).map_or_else(|_| Default::default(), |p| p.tier_member()))
             .collect(),
@@ -420,7 +437,7 @@ pub unsafe extern "C" fn duo_party_tier(
 /// screens: the same arguments as [`duo_party_tier`], JSON
 /// `{"tier": "gifted", "tier_word": "Gifted", "tier_index": 2, "own": "gifted", "partner":
 /// "none", "next": "champion", "next_word": "Champion", "own_index": 2, "partner_index": 0,
-/// "next_index": 3, "reach": 1, "min_count": 3, "affixes_off": false}` (the `_index` keys are the
+/// "next_index": 3, "reach": 1, "min_count": 6, "affixes_off": false}` (the `_index` keys are the
 /// tiers' numbers, 0 none … 4 Legendary; `next` / `next_word` / `next_index` null at Legendary or
 /// with affixes off; `reach` = how many of the party's own reach `next`). The screens only show it: they never count a party themselves. Null for bad
 /// arguments. Free with [`duo_string_free`].

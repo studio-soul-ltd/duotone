@@ -2,8 +2,9 @@
 // The in-game effects (src/code/field/field_fx.cpp, effects.cpp, save_lights.cpp; docs/OWN_CODE.md
 // "In-game effects"): what the DS module drew this field frame. The game writes everything; the app
 // only reads (our melonDS's IronObjects: the shaders are on while `frames` moves; the Save bubble's
-// bar reads the save's progress). The polygon IDs (constants) tag our quads and the dark copy for
-// the app's shaders.
+// bar reads the save's progress; IronWorld: the world effects take the frame's camera and the
+// weather from here). The polygon IDs (constants) tag our quads and the dark copy for the app's
+// shaders.
 // Offsets are from the mailbox's start; a layout's own offsets from its start.
 #pragma once
 
@@ -13,9 +14,10 @@ namespace IronMailbox::Effx
 {
 constexpr char Magic[] = "IRONEFFX";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x58464645;   // the magic as two little-endian words
-constexpr uint32_t Version = 2;
-constexpr uint32_t Size = 0x24;
+constexpr uint32_t Version = 3;
+constexpr uint32_t Size = 0x50;
 constexpr uint32_t SizeV1 = 0x1C;   // a version 1 mailbox
+constexpr uint32_t SizeV2 = 0x24;   // a version 2 mailbox
 
 constexpr uint32_t OffMagic = 0x0;
 constexpr uint32_t MagicCount = 8;
@@ -32,6 +34,15 @@ constexpr uint32_t OffSaveLit = 0x1F;   // the ring's lights lit (0-16)
 constexpr uint32_t OffSaveQuads = 0x20;   // the ring's quads drawn this frame (lights, glows, sparkles; 0 while its picture uploads or none could be had)
 constexpr uint32_t OffSaveSparkles = 0x22;   // sparkles drawn this frame (after Saved)
 constexpr uint32_t OffSavePad = 0x23;   // (0)
+constexpr uint32_t OffViewFrames = 0x24;   // +1 every time the field draws its map: camEye / camUp / camTarget are that frame's. Moved since the last buffer swap = the picture swapped in is the field's (a battle, a menu's 3D: it stands still)
+constexpr uint32_t OffCamEye = 0x28;   // the camera the field frame is drawn with: its place (fx32 world units, 65536 a tile). At the 3D flush the game's own camera block holds another one (docs/OWN_CODE.md 'In-game effects')
+constexpr uint32_t CamEyeCount = 3;
+constexpr uint32_t OffCamUp = 0x34;   // its up vector (fx32)
+constexpr uint32_t CamUpCount = 3;
+constexpr uint32_t OffCamTarget = 0x40;   // the point it looks at (fx32 world units)
+constexpr uint32_t CamTargetCount = 3;
+constexpr uint32_t OffWeather = 0x4C;   // the field's weather now (FieldWeather): 0 none, 1 / 4 / 5 / 8 snow, 2 / 6 / 7 rain, 3 / 12 sand, 9-11 / 13 / 14 mist; 0xFFFF not known
+constexpr uint32_t OffViewPad = 0x4E;   // (0)
 
 // EffectsState: `state`. Append-only.
 constexpr uint16_t StateNone = 0;   // this zone has no effects (or the field hasn't drawn yet)

@@ -37,11 +37,16 @@ pub const BATTLE_MON_SPECIES: u32 = 0xC;
 pub const BATTLE_MON_HP: u32 = 0x10;
 
 /// The battle's set-up (`BtlSetup`): +0 the battle type (0 wild, 1 trainer), +4 the rule
-/// (0 single, 1 double, 2 triple, 3 rotation), +0x4C `trainerSetups[1]` (the foe; its +0 is the
-/// trainer's id), +0x78 the bag (614 × (u16 item, u16 count), the save's).
+/// (0 single, 1 double, 2 triple, 3 rotation), +0x48 `trainerSetups[4]` by client (+0x4C the foe,
+/// +0x50 our ally; each one's +0 is the trainer's id), +0x78 the bag
+/// (614 × (u16 item, u16 count), the save's).
 pub const SETUP_TYPE: u32 = 0;
 pub const SETUP_RULE: u32 = 4;
 pub const SETUP_FOE_TRAINER: u32 = 0x4C;
+pub const SETUP_ALLY_TRAINER: u32 = 0x50;
+/// The trainers who stand for the other player: the foe of a VS battle, our ally in a battle
+/// together, and nobody in a player's other battles (src/code/coop/partner.cpp `AllyNate` / `AllyRosa`).
+pub const PARTNER_TRAINERS: [u32; 2] = [360, 363];
 pub const SETUP_BAG: u32 = 0x78;
 
 /// The address in main RAM that `addr` wraps to.

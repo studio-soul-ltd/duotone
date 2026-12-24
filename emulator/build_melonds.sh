@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build our melonDS fork (macOS, or Windows from Git Bash).
+# Build our melonDS fork (macOS, Linux, or Windows from Git Bash).
 # Windows: emulator/windows/build.sh does it (MSYS2's MinGW-w64 UCRT64 gcc + Qt 6, Rust's
 # x86_64-pc-windows-gnu target; emulator/windows/setup.sh installs them once; emulator/README.md
 # "Windows build"): a folder with melonDS.exe and every DLL it needs.
+# Linux: emulator/linux/build.sh, the developer's build only (emulator/README.md "Linux build").
 # Source = our fork studio-soul-ltd/melonDS at the commit in emulator/melonds.pin, cloned by
 # emulator/setup_melonds.sh into third_party/melonDS (gitignored) or $DUOTONE_MELONDS_SRC. The
 # tree is built as it is (a developer's edits count); --release refuses a tree that isn't exactly
@@ -21,6 +22,7 @@ SRC="${DUOTONE_MELONDS_SRC:-third_party/melonDS}"
 JOBS="${DUOTONE_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"   # (Windows: no sysctl; set -e stopped the build)
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) exec bash emulator/windows/build.sh "$@" ;;
+  Linux) exec bash emulator/linux/build.sh "$@" ;;
 esac
 RELEASE=0
 for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done

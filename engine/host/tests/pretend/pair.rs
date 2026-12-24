@@ -19,6 +19,7 @@ pub struct GameMon {
     pub level: u8,
     pub max_hp: u16,
     pub hp: u16,
+    pub item: u16,
     pub ability: u16,
     pub moves: Vec<(u16, u8)>,
     pub gender: u8,
@@ -38,6 +39,7 @@ pub fn mon(id: u8, species: u16, base_hp: u32, level: u8, ability: u16, moves: &
         level,
         max_hp,
         hp: max_hp,
+        item: 0,
         ability,
         moves: moves.iter().map(|&m| (m, 30)).collect(),
         gender: 0,
@@ -51,6 +53,7 @@ impl GameMon {
         b[0xC..0xE].copy_from_slice(&self.species.to_le_bytes());
         b[0xE..0x10].copy_from_slice(&self.max_hp.to_le_bytes());
         b[0x10..0x12].copy_from_slice(&self.hp.to_le_bytes());
+        b[0x12..0x14].copy_from_slice(&self.item.to_le_bytes());
         b[0x16..0x18].copy_from_slice(&self.ability.to_le_bytes());
         b[0x18] = self.level;
         b[0x19] = self.id;
@@ -63,6 +66,7 @@ impl GameMon {
             level: self.level,
             gender: self.gender,
             ability: self.ability,
+            item: self.item,
             moves: self.moves.iter().map(|&(id, pp)| MoveSlot { id, pp, pp_ups: 0 }).collect(),
             ivs: Stats::all(31),
             hp: self.hp,
@@ -152,13 +156,17 @@ pub struct Game {
     pub balls: Vec<Option<(u16, u32)>>,
     /// Items the relay took out of this game's bag (request 3): (item, how many).
     pub taken: Vec<(u16, u32)>,
+    /// Items the relay put in this game's bag (request 3 with the give bit).
+    pub given: Vec<(u16, u32)>,
+    /// The battle's zone the relay publishes (`None` = an older relay).
+    pub zone: Option<u16>,
 }
 
 impl Game {
     /// A battle together: us (client 0, position 0), the foe (client 1, two places), our partner
     /// (client 2, position 2).
     pub fn together(ours: Vec<GameMon>, foes: Vec<GameMon>, partner: Vec<GameMon>, plan: Vec<usize>) -> Self {
-        Game::new(vec![ours, foes, partner], vec![vec![0], vec![1, 3], vec![2]], CLIENTS_TOGETHER, plan)
+        Game::new(vec![ours, foes, partner], vec![vec![0], vec![1, 3], vec![2]], CLIENTS_ALLY, plan)
     }
 
     /// A VS battle: us (client 0, two places), the other player (client 1).
@@ -195,6 +203,8 @@ impl Game {
             levelled: false,
             balls: vec![],
             taken: vec![],
+            given: vec![],
+            zone: None,
         }
     }
 
@@ -221,6 +231,7 @@ impl Game {
             data_max: 3000,
             level_cap: self.level_cap,
             version: self.version,
+            zone: self.zone,
             ..Default::default()
         };
         for c in 0..self.mons.len() {
@@ -276,7 +287,10 @@ impl Game {
                 self.taken.push((item, count));
                 self.wait_seq += 1;
             }
-            Request::GiveItem { .. } => self.wait_seq += 1,
+            Request::GiveItem { item, count } => {
+                self.given.push((item, count));
+                self.wait_seq += 1;
+            }
             end @ Request::End { .. } => self.end = Some(end),
             Request::Detach { .. } => self.detached = true,
         }

@@ -118,6 +118,6 @@
       ]
     }
   ],
-  "build": "v0.2.2",
+  "build": "v0.2.5",
   "platform": "mac"
 }

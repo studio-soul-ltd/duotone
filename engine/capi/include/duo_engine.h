@@ -54,6 +54,37 @@ char* duo_party_tier_json(const uint8_t* records, int count, int partner, int af
 /* The story variable holding the co-op partner's tier (PartnerTier): the screens read it as the
    game does. */
 int duo_partner_tier_var(void);
+/* The currency items (engine/capi/src/currency.rs, docs/CURRENCY_ITEMS.md): the engine keeps the
+ * rules, the app shows ABLE / NOT ABLE and hands the game the new bytes.
+ * duo_currency_job: an item's job (one of the numbers below), 0 = not a currency item.
+ * duo_currency_verdicts: for `count` (0-6) party records, 220 bytes each as in RAM: out[0-5] =
+ *   DUO_CURRENCY_ABLE or why not (past `count`: NO_POKEMON). 0 = answered, -1 = bad arguments.
+ * duo_currency_use: the job on one record: out = its nine new bytes (record 0x43; 0x44-0x47;
+ *   0x64-0x67), the record itself unchanged. ABLE = done, another = not able, -1 = bad arguments or
+ *   the engine isn't loaded yet; out is written only when done. The luck is the save's:
+ *   trainer = its trainer ID | secret ID << 16, uses = how often it has used this job (IRONSAVE
+ *   CurrencyRecord); the same three, the same result. */
+enum {
+    DUO_CURRENCY_REROLL_ONE = 1, DUO_CURRENCY_REROLL_ALL = 2, DUO_CURRENCY_ADD_ONE = 3,
+    DUO_CURRENCY_REMOVE_ONE = 4, DUO_CURRENCY_CHANCE = 5, DUO_CURRENCY_STEP_TRAINED = 6,
+    DUO_CURRENCY_STEP_GIFTED = 7, DUO_CURRENCY_STEP_CHAMPION = 8, DUO_CURRENCY_STEP_LEGENDARY = 9
+};
+enum {
+    DUO_CURRENCY_ABLE = 0,
+    DUO_CURRENCY_NO_POKEMON = 1,    /* an empty slot, or a record that doesn't decode */
+    DUO_CURRENCY_EGG = 2,
+    DUO_CURRENCY_AFFIXES_OFF = 3,   /* the new-game setting */
+    DUO_CURRENCY_PLAIN = 4,         /* no rarity: no affixes to change */
+    DUO_CURRENCY_WRONG_RARITY = 5,  /* a step or the chance item: not the rarity it works on */
+    DUO_CURRENCY_NO_AFFIX = 6,      /* reroll one: it has none */
+    DUO_CURRENCY_FULL = 7,          /* add one: as many as its rarity may have */
+    DUO_CURRENCY_AT_FEWEST = 8,     /* remove one: as few as its rarity must have */
+    DUO_CURRENCY_BROKEN = 9         /* our own data doesn't allow it (the build's checks rule it out) */
+};
+int duo_currency_job(uint16_t item);
+int duo_currency_verdicts(int job, const uint8_t* records, int count, int affixes_off, uint8_t* out /* 6 */);
+int duo_currency_use(const DuoEngine* engine, int job, const uint8_t* record /* 220 */, int affixes_off,
+                     uint32_t trainer, uint16_t uses, uint8_t* out /* 9 */);
 /* The wild Pokemon at a zone for a party tier (JSON: tier, tier_word, dungeon, odds {plain, ...},
    row, find_share, tier_finds, tier_only [{species, form, name, from, from_word, from_index,
    percent, levels (at the tier; null = the party's level), reached}]; a dungeon adds strong_odds,
@@ -188,6 +219,13 @@ int duo_learnable(const uint8_t* personal, size_t personal_len, const uint8_t* l
                   DuoLearnable* out, size_t cap);
 /* the party at addr (u32 capacity 6, u32 count, 220-byte records): out[0..6], the count, -1 = not a party */
 int duo_reader_party(const DuoGameMemory* mem, uint32_t addr, DuoMon* out);
+/* the party of the game whose field's player state is at player_state, as co-op sends it to the partner's game:
+ * its 220-byte records into out (6 * 220 bytes), which version of the party that is into *print (never 0; what a
+ * battle uses or writes back changes it, walking doesn't), how many; -1 = can't be read whole right now (no
+ * party, or the game is just writing it: ask again next frame). duo_party_print: the same number for records
+ * in hand, 0 = not a party's */
+int duo_party_read(const DuoGameMemory* mem, uint32_t player_state, uint8_t* out, uint32_t* print);
+uint32_t duo_party_print(const uint8_t* records, int count);
 /* the party's strongest as a dungeon's strong wild Pokemon measure it: the highest level of those
  * (Eggs don't count), at most the level cap (1-100, 100 none); 0 = nobody, or no cap known */
 int duo_party_strongest(const DuoMon* party, int count, int cap);
@@ -254,6 +292,22 @@ uint16_t duo_ev_stat_max(void);                                    /* 252 */
 uint16_t duo_ev_total_max(void);                                   /* 510 */
 uint16_t duo_ev_ceiling(int badges, int level_cap_off);            /* 0-8 (more = 8); < 0 = not known: 252; level_cap_off != 0 (IRONSAVE settings & 0x0002): 252 */
 uint16_t duo_ev_room(const uint8_t* evs /* 6 */, int stat, uint16_t ceiling);   /* more EVs that stat may take */
+/* The candies (engine/capi/src/candies.rs, docs/ITEMS.md "The candies"): items that give EVs in one
+ * stat; which one and how many is the item's entry in src/items.json, how many fit is the engine's.
+ * duo_candy: 1 = a candy (*stat = DUO_EV_*, *amount = its EVs), 0 = any other item.
+ * duo_candy_gains: for `count` (0-6) party records, 220 bytes each as in RAM, under the player's
+ *   duo_ev_ceiling: gains[i] = the EVs it gives (why[i] DUO_CANDY_ABLE), or 0 and why not. Fills all
+ *   six places. 0 = answered, -1 = not a candy or bad arguments. */
+enum {
+    DUO_CANDY_ABLE = 0,
+    DUO_CANDY_NO_POKEMON = 1,   /* an empty slot, or a record that doesn't decode */
+    DUO_CANDY_EGG = 2,
+    DUO_CANDY_STAT_FULL = 3,    /* 252 in the stat */
+    DUO_CANDY_AT_CEILING = 4,   /* the stat is at the player's EV ceiling */
+    DUO_CANDY_TOTAL_FULL = 5    /* 510 in all */
+};
+int duo_candy(uint16_t item, uint8_t* stat, uint8_t* amount);
+int duo_candy_gains(uint16_t item, const uint8_t* records, int count, uint16_t ceiling, uint8_t* gains /* 6 */, uint8_t* why /* 6 */);
 
 /* Lists as numbers (each entry's numbers one after another): ZONE_TRAINERS (key = zone; trainer
  * ids), AFFIXES, TRAINERS, ENCOUNTER_FILES, ITEMS: 1; ZONES (zone, file), CREDITS / TEST_FORMS /
@@ -327,8 +381,8 @@ typedef struct DuoLinkState {
     uint8_t ending, attached; /* from Game memory (0 without it): the game is in its closing / the
                                  engine plays this battle (poke_con, my_client, style, bag are good) */
     int32_t winner;           /* a VS battle, from our side: 1 won, 0 lost, -1 a draw, -2 not known */
-    /* the shared battle running, lingering or pending here: number (0 none), role (1 host,
-     * 2 guest), kind (0 together, 1 VS) */
+    /* the shared battle running or pending here: number (0 none), role (1 host, 2 guest), kind (0 together,
+     * 1 VS) */
     uint32_t shared_battle, shared_role, shared_kind;
     /* the control port's report of a shared battle */
     uint32_t report_role, report_battle;
@@ -378,7 +432,14 @@ char* duo_link_take_log(DuoLink* link);
 /* The co-op session: the next battle this game asks about is this shared one (forgotten after
  * about 30 s without a battle). */
 void duo_link_set_shared(DuoLink* link, const DuoShared* shared);
-void duo_link_receive(DuoLink* link, const char* body);
+/* One co-op message of battle `battle` from the other game: 1 = dealt with (a partner who
+ * asks for a battle that isn't on here is answered; rooms of two only), 0 = that battle isn't known
+ * here (it may not have started yet): keep it and offer it again. */
+int duo_link_receive(DuoLink* link, uint32_t battle, const char* body);
+/* Shared battle `battle`, which our game was to host, won't start here (the co-op session gave its
+ * start up): the partner's battle ends as ran away, and ours can't start any more. 0 = nothing happens.
+ * (One that already runs: duo_link_partner_event with DUO_ABANDON.) */
+void duo_link_refuse_shared(DuoLink* link, uint32_t battle);
 /* The next co-op message for the other game (0-ended) and its battle's number: its length,
  * 0 = none. Negative = it doesn't fit cap: minus the room it needs (length + 1); it stays queued,
  * so grow out to that and call again. */

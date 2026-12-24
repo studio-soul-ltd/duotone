@@ -40,7 +40,7 @@ constexpr uint32_t AnswersCount = 4;
 constexpr uint32_t OffHostSeq = 0x108;   // = waitSeq, written LAST: the request below is complete
 constexpr uint32_t OffRequest = 0x10C;   // EngineRequest
 constexpr uint32_t OffCmd = 0x110;   // send: the adapter command (1-16), ArrangeCmd or MonsCmd; take item: the item
-constexpr uint32_t OffSize = 0x114;   // send: bytes of data at dataAddr; take item: how many (bit 31 TakeItemGive: add them instead)
+constexpr uint32_t OffSize = 0x114;   // send: bytes of data at dataAddr; take item: how many (bit 31 TakeItemGive: add them instead; with it bit 30 TakeItemCheck: answer ErrNoRoom when the bag is full)
 constexpr uint32_t OffSendMask = 0x118;   // send: to which clients (0 = all)
 constexpr uint32_t OffResult = 0x11C;   // end: the battle's result (EngineResult; goes to MainModule +0x444)
 constexpr uint32_t OffEndFlags = 0x120;   // end: EngineEndFlags
@@ -190,6 +190,7 @@ constexpr uint32_t ErrMask = 4;   // a client not in clientMask
 constexpr uint32_t ErrMons = 5;   // an end Pokemon ID not found
 constexpr uint32_t ErrArrange = 6;   // ArrangeCmd's data refused
 constexpr uint32_t ErrMonsCmd = 7;   // MonsCmd's data refused
+constexpr uint32_t ErrNoRoom = 8;   // TakeItemGive with TakeItemCheck: the bag has no room, nothing was added
 
 // a send the relay carries out itself, no client sees it: data = ArrangeEntry[4]; before the first
 // adapter command only
@@ -250,4 +251,7 @@ constexpr uint32_t CaughtMoreLater = 0x4000;
 constexpr uint32_t CaughtMoreLaterSince = 8;   // the first version that has it
 // request 3's size bit 31: add the items instead of taking them (relays with LevelCapZone)
 constexpr uint32_t TakeItemGive = 0x80000000u;
+// request 3's size bit 30, with TakeItemGive: say so (ErrNoRoom) when the bag has no room. An app
+// that doesn't know the answer doesn't set it; an older relay doesn't look at it
+constexpr uint32_t TakeItemCheck = 0x40000000;
 }   // namespace IronMailbox::Engn

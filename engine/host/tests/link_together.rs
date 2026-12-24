@@ -8,12 +8,17 @@
 //! link never needs one. Needs `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
+use duo_engine::run_effects::Roll;
+use duo_engine_host::Guest;
 use duo_engine_host::host::*;
+use duo_engine_host::link::game::PARTNER_TRAINERS;
 use duo_engine_host::link::{
     EngineState, LINGER_MS, Link, LinkSettings, Mode, PartnerEvent, RESUME_MS, SHARED_WAIT_FRAMES, Shared,
     WAITING_AFTER,
 };
 use duo_engine_host::mailbox::*;
+use duo_engine_host::runs::RunOn;
+use duo_engine_host::wire::Body;
 
 mod pretend;
 use pretend::ds::*;
@@ -69,6 +74,11 @@ impl<'e> Pair<'e> {
             host_sent: Vec::new(),
             guest_sent: Vec::new(),
         };
+        if kind == 0 {
+            // (the partner's character is our ally's trainer: partner.cpp)
+            pair.host_ds.ally = Some(PARTNER_TRAINERS[1]);
+            pair.guest_ds.ally = Some(PARTNER_TRAINERS[0]);
+        }
         pair.host.set_shared(shared(true, kind));
         pair.guest.set_shared(shared(false, kind));
         pair.host_ds.start_battle();
@@ -104,7 +114,7 @@ impl<'e> Pair<'e> {
         while let Some((battle, piece)) = self.host.next_outgoing() {
             self.host_sent.push(battle);
             if !self.down {
-                self.guest.receive(&piece);
+                self.guest.receive(battle, &piece);
             }
         }
     }
@@ -119,7 +129,7 @@ impl<'e> Pair<'e> {
         while let Some((battle, piece)) = self.guest.next_outgoing() {
             self.guest_sent.push(battle);
             if !self.down {
-                self.host.receive(&piece);
+                self.host.receive(battle, &piece);
             }
         }
     }
@@ -223,7 +233,16 @@ fn a_shared_battle_that_starts_while_the_hosts_engine_loads_is_still_shared() {
         pair.frame();
     }
     assert_eq!(pair.host_ds.box32(OFF_ATTACH), ATTACH_YES, "attached, waiting for the engine");
-    assert!(!pair.host.state::<Ds<Game>>(None).on_engine);
+    let s = pair.host.state::<Ds<Game>>(None);
+    assert!(!s.on_engine);
+    assert_eq!((s.shared.battle, s.shared.role, s.shared.kind), (BATTLE, 1, 0), "the co-op session sees it");
+    // (a Guest back from a drop meanwhile gets its battle, not an end)
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frame();
+    assert!(pair.host_sent.is_empty());
+    let report = pair.host.state::<Ds<Game>>(None).report;
+    assert_eq!((report.battle, report.role), (BATTLE, 1), "the control port sees it too");
+    assert!(report.pending && !report.running);
     pair.engine = EngineState::Ready(&engine, &data);
     pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
     let notes = pair.host.take_notes();
@@ -240,7 +259,8 @@ fn a_pending_shared_battle_is_forgotten_after_30_s_without_a_battle() {
     let mut ds =
         Ds::new(Game::versus(vec![tepig(0, 20)], vec![patrat(12, 2)], vec![]), SETUP_WILD, RULE_SINGLE);
     let mut link = Link::new(LinkSettings { seed: Some(11), ..LinkSettings::default() });
-    link.receive("a piece of an older battle");
+    link.set_shared(Shared { battle: BATTLE - 1, ..shared(true, 1) });
+    assert!(link.receive(BATTLE - 1, "a piece of an older battle"));
     link.set_shared(shared(true, 1));
     let s = link.state::<Ds<Game>>(None);
     assert_eq!((s.shared.battle, s.shared.role, s.shared.kind), (BATTLE, 1, 1));
@@ -256,6 +276,7 @@ fn a_pending_shared_battle_is_forgotten_after_30_s_without_a_battle() {
     assert!(
         link.take_notes().contains(&"[engine] shared battle #5 never started here: forgotten".to_owned())
     );
+    assert_eq!(link.next_outgoing(), Some((BATTLE, Body::battle_over(1).to_text())), "its Guest is told");
     // the next battle is an ordinary one
     ds.start_battle();
     ds.frame(&mut link, ready, Mode::Engine);
@@ -295,6 +316,28 @@ fn a_guest_who_left_before_the_battle_asked_is_not_waited_for() {
         pair.engine = EngineState::Ready(&engine, &data);
         pair.frames_until(20_000, |p| over(&p.host_ds));
     }
+}
+
+#[test]
+fn a_battle_called_off_while_the_hosts_engine_loads_ends() {
+    // (card 0pl6wz1d: the partner declines it; the co-op session asks which battle is on first)
+    let (engine, data) = loaded();
+    let mut pair = Pair::together(EngineState::Loading, 9, vec![1; 8]);
+    pair.host_frame();
+    assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, BATTLE);
+    pair.host.partner_event(PartnerEvent::Abandon);
+    assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, 0);
+    pair.engine = EngineState::Ready(&engine, &data);
+    while !over(&pair.host_ds) {
+        pair.host_frame();
+    }
+    assert_eq!(result(&pair.host_ds), RESULT_RAN);
+    // left while it still loads (the battle code gone): no battle of ours is left over
+    let mut pair = Pair::together(EngineState::Loading, 9, vec![1; 8]);
+    pair.host_frame();
+    pair.host_ds.leave_battle();
+    pair.host_frame();
+    assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, 0);
 }
 
 /// A Battle together whose start or first pieces the Guest's dropped connection lost: the Host's
@@ -357,6 +400,275 @@ fn a_guest_still_loading_the_battle_asks_for_it_when_it_is_back() {
     assert!(pair.turns() > 0, "it was played");
 }
 
+/// How far the Guest's game is when its connection drops ([`guest_asks_too_late`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Heard {
+    /// The start only: its game still loads the battle when it asks.
+    Start,
+    /// The start: its battle waits for its first request (the opening screen).
+    Opening,
+    /// The set-up too, but its answer was lost.
+    SetUp,
+}
+
+/// A Battle together whose Host gave its Guest up: the Guest asks for the battle only once the
+/// Host's has ended.
+fn guest_asks_too_late<'e>(engine: EngineState<'e>, heard: Heard, host_on_map: bool) -> Pair<'e> {
+    let mut pair = Pair::together(engine, 4, vec![1, 0]);
+    if heard == Heard::SetUp {
+        while pair.host_sent.is_empty() {
+            pair.host_frame();
+        }
+    }
+    pair.down = true;
+    pair.host.partner_event(PartnerEvent::GuestBack);
+    while !over(&pair.host_ds) {
+        pair.host_frame();
+        if heard != Heard::Start {
+            pair.guest_frame();
+        }
+    }
+    if host_on_map {
+        pair.host_ds.leave_battle();
+        pair.host_frame();
+    }
+    pair.down = false;
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair
+}
+
+#[test]
+fn a_guest_who_asks_after_the_hosts_battle_has_ended_is_told_so() {
+    // (card xh8jo0pz: nobody answered, and the Guest's game stayed on the opening screen for ever)
+    let (engine, data) = loaded();
+    for heard in [Heard::Start, Heard::Opening, Heard::SetUp] {
+        for host_on_map in [false, true] {
+            let mut pair = guest_asks_too_late(EngineState::Ready(&engine, &data), heard, host_on_map);
+            assert_eq!(pair.turns(), 0, "the Host never played");
+            pair.frames_until(600, |p| over(&p.guest_ds));
+            if pair.guest_ds.phase == Phase::Ending {
+                assert_eq!(result(&pair.guest_ds), RESULT_RAN, "{heard:?}, host on the map: {host_on_map}");
+            } else {
+                assert_eq!(pair.guest_ds.phase, Phase::Abandoned, "(the relay ends it as ran away itself)");
+            }
+            assert!(!pair.guest.state::<Ds<Game>>(None).on_engine);
+        }
+    }
+}
+
+/// Both games play `pair`'s battle to its end, but the Guest's connection dies as the Host sends that
+/// end: the Host has it, the Guest still waits for it.
+fn guest_loses_the_end(pair: &mut Pair<'_>) {
+    let mut lost = false;
+    for _ in 0..20_000 {
+        if over(&pair.host_ds) {
+            break;
+        }
+        pair.host_ds.frame(&mut pair.host, pair.engine, Mode::Engine);
+        while let Some((battle, piece)) = pair.host.next_outgoing() {
+            let sent = Body::from_text(&piece).unwrap();
+            lost |= matches!(sent, Body::Request(q) if matches!(q.request, Request::End { .. }));
+            if !lost {
+                pair.guest.receive(battle, &piece);
+            }
+        }
+        pair.guest_frame();
+    }
+    assert!(over(&pair.host_ds) && lost && !over(&pair.guest_ds), "the Guest waits for the end");
+}
+
+/// Where the Host's game is when the Guest is back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum HostIsNow {
+    Closing,
+    OnTheMap,
+    InItsNextBattle,
+}
+
+/// The Host's game goes there.
+fn host_goes_on(pair: &mut Pair<'_>, to: HostIsNow) {
+    if to != HostIsNow::Closing {
+        pair.host_ds.leave_battle();
+        pair.host_frame();
+    }
+    if to == HostIsNow::InItsNextBattle {
+        let own = Game::versus(
+            vec![tepig(0, 14), oshawott(1, 14)],
+            vec![patrat(12, 9), lillipup(13, 9)],
+            vec![1; 8],
+        );
+        let mut ds = Ds::new(own, SETUP_WILD, RULE_DOUBLE);
+        ds.now_ms = pair.host_ds.now_ms;
+        ds.start_battle(); // (twice: each battle has a stamp of its own, and the first one's is taken)
+        ds.start_battle();
+        pair.host_ds = ds;
+        for _ in 0..5 {
+            pair.host_frame();
+        }
+        let s = pair.host.state::<Ds<Game>>(None);
+        assert!(s.hosting && s.shared.battle == 0, "its own battle, not a shared one");
+    }
+}
+
+#[test]
+fn a_guest_who_lost_only_the_hosts_end_gets_it_again() {
+    // (card yi7kasmd: the Host had let its battle go, and the Guest's ended as ran away: not won, no
+    // effort values, no catch)
+    let (engine, data) = loaded();
+    let ready = EngineState::Ready(&engine, &data);
+    // as it ends when nothing is lost
+    let mut whole = Pair::together(ready, 4, vec![1, 0]);
+    whole.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    let want = &whole.guest_ds.clients.end;
+    assert!(
+        matches!(want, Some(Request::End { result: RESULT_WON, mons, rewards, .. })
+            if !mons.is_empty() && !rewards.is_empty()),
+        "it won and earned something: {want:?}"
+    );
+
+    for host_now in [HostIsNow::Closing, HostIsNow::OnTheMap, HostIsNow::InItsNextBattle] {
+        let mut pair = Pair::together(ready, 4, vec![1, 0]);
+        guest_loses_the_end(&mut pair);
+        host_goes_on(&mut pair, host_now);
+        pair.guest.partner_event(PartnerEvent::Resume);
+        pair.frames_until(600, |p| over(&p.guest_ds));
+        assert_eq!(pair.guest_ds.phase, Phase::Ending, "{host_now:?}");
+        assert_eq!(&pair.guest_ds.clients.end, want, "{host_now:?}");
+        assert_eq!(pair.guest.state::<Ds<Game>>(None).winner, 1, "{host_now:?}");
+        let hosting = pair.host.state::<Ds<Game>>(None).hosting;
+        assert_eq!(hosting, host_now == HostIsNow::InItsNextBattle, "the Host's own battle goes on");
+    }
+}
+
+#[test]
+fn a_guest_who_lost_the_end_of_its_catch_gets_it_again() {
+    const MASTER_BALL: u16 = 1;
+    let (engine, data) = loaded();
+    // the Guest throws at the second foe (battle position 3) in turn 1
+    let battle = || {
+        let mut pair = Pair::together(EngineState::Ready(&engine, &data), 3, vec![1, 0]);
+        pair.guest_ds.clients.balls = vec![Some((MASTER_BALL, 3))];
+        pair
+    };
+    let mut whole = battle();
+    whole.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    let want = &whole.guest_ds.clients.end;
+    assert!(
+        matches!(want, Some(Request::End { result: RESULT_CAUGHT, caught_pos: 1, mons, .. })
+            if mons.iter().any(|m| m.id == 13)),
+        "it caught the Lillipup: {want:?}"
+    );
+
+    let mut pair = battle();
+    guest_loses_the_end(&mut pair);
+    host_goes_on(&mut pair, HostIsNow::OnTheMap);
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frames_until(600, |p| over(&p.guest_ds));
+    assert_eq!(&pair.guest_ds.clients.end, want);
+}
+
+#[test]
+fn a_guest_who_lost_the_end_of_a_vs_battle_gets_it_again() {
+    let (engine, data) = loaded();
+    let mut pair = vs_pair(EngineState::Ready(&engine, &data));
+    pair.frames_until(200, |p| p.host.team_preview().status == 1 && p.guest.team_preview().status == 1);
+    pair.guest.send_team_preview(&[0, 1, 2, 3]);
+    pair.host.send_team_preview(&[0, 1, 2, 3]);
+    guest_loses_the_end(&mut pair);
+    host_goes_on(&mut pair, HostIsNow::OnTheMap);
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frames_until(600, |p| over(&p.guest_ds));
+    assert_eq!(pair.guest_ds.phase, Phase::Ending);
+    // (a VS battle ends as "ran" on both, with nothing to write back: the panel shows who won)
+    let Some(Request::End { result, mons, rewards, .. }) = &pair.guest_ds.clients.end else { panic!() };
+    assert!(*result == RESULT_RAN && mons.is_empty() && rewards.is_empty());
+    let (hw, gw) = (pair.host.state::<Ds<Game>>(None).winner, pair.guest.state::<Ds<Game>>(None).winner);
+    assert!(matches!((hw, gw), (1, 0) | (0, 1)), "one won and the other lost: {hw} {gw}");
+}
+
+#[test]
+fn an_end_lost_twice_is_sent_twice() {
+    let (engine, data) = loaded();
+    let mut pair = Pair::together(EngineState::Ready(&engine, &data), 4, vec![1, 0]);
+    guest_loses_the_end(&mut pair);
+    host_goes_on(&mut pair, HostIsNow::OnTheMap);
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.guest_frame();
+    assert!(pair.host.next_outgoing().is_some(), "sent, and lost with the new connection too");
+    while pair.host.next_outgoing().is_some() {}
+    // (the wait counts from when the Guest was last heard)
+    pair.host_ds.now_ms += LINGER_MS - 1_000;
+    pair.host_frame();
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.guest_frame();
+    while pair.host.next_outgoing().is_some() {}
+    pair.host_ds.now_ms += LINGER_MS - 1_000;
+    pair.host_frame();
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frames_until(600, |p| over(&p.guest_ds));
+    assert_eq!(result(&pair.guest_ds), RESULT_WON);
+}
+
+#[test]
+fn a_lost_end_is_not_sent_for_another_battle_of_the_same_number() {
+    // (battle numbers begin again at 1 on every map)
+    let (engine, data) = loaded();
+    let resume = Guest::resume_from_the_start();
+    let after = || {
+        let mut pair = Pair::together(EngineState::Ready(&engine, &data), 4, vec![1, 0]);
+        guest_loses_the_end(&mut pair);
+        host_goes_on(&mut pair, HostIsNow::OnTheMap);
+        pair
+    };
+    // a new one that we don't host after all: ran away, not the old one's end
+    let mut pair = after();
+    pair.host.set_shared(shared(true, 0));
+    pair.host.refuse_shared(BATTLE);
+    assert_eq!(pair.host.next_outgoing(), Some((BATTLE, Body::battle_over(1).to_text())));
+    assert!(pair.host.receive(BATTLE, &resume));
+    assert_eq!(pair.host.next_outgoing(), Some((BATTLE, Body::battle_over(1).to_text())));
+    assert!(pair.host.next_outgoing().is_none());
+    // one the partner hosts (each game counts its own): its pieces are left for it
+    let mut pair = after();
+    assert!(!pair.host.receive(BATTLE, &Body::Result { won: None }.to_text()), "not ours: offered again");
+    pair.host.set_shared(shared(false, 0));
+    assert!(pair.host.receive(BATTLE, &Body::Result { won: None }.to_text()));
+    assert_eq!(pair.host.state::<Ds<Game>>(None).report.inbox, 1);
+}
+
+#[test]
+fn a_lost_end_is_forgotten_130_s_after_the_guest_was_heard() {
+    let (engine, data) = loaded();
+    let mut pair = Pair::together(EngineState::Ready(&engine, &data), 4, vec![1, 0]);
+    guest_loses_the_end(&mut pair);
+    host_goes_on(&mut pair, HostIsNow::OnTheMap);
+    pair.host_ds.now_ms += LINGER_MS;
+    pair.host_frame();
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frames_until(600, |p| over(&p.guest_ds));
+    assert_eq!(pair.guest_ds.phase, Phase::Abandoned, "told that it is over (the relay ends it as ran away)");
+}
+
+#[test]
+fn only_a_resume_is_answered_for_a_battle_that_is_not_ours() {
+    let mut link: Link<'_> = Link::new(LinkSettings::default());
+    // (it may start here yet: the co-op session keeps its pieces)
+    assert!(!link.receive(BATTLE, &Body::Mega { mask: 1 }.to_text()));
+    assert!(!link.receive(BATTLE, "not a piece"));
+    assert_eq!(link.next_outgoing(), None);
+    let resume = Body::Resume { next: 3, answered: 2 }.to_text();
+    assert!(link.receive(BATTLE, &resume));
+    let (battle, answer) = link.next_outgoing().expect("an answer");
+    assert_eq!(battle, BATTLE);
+    let Body::Request(end) = Body::from_text(&answer).unwrap() else { panic!("{answer}") };
+    assert_eq!(end.seq, 3, "the request it asked for");
+    assert!(matches!(end.request, Request::Detach { .. }) && !end.skip);
+    // the battle that is on, or about to be, takes its own
+    link.set_shared(shared(true, 0));
+    assert!(link.receive(BATTLE, &resume));
+    assert_eq!(link.next_outgoing(), None);
+}
+
 #[test]
 fn the_panel_says_waiting_while_the_other_player_chooses() {
     // (IronEngine.cpp `WaitingForPartner`: our relay has waited more than 20 frames for a request)
@@ -384,7 +696,7 @@ fn the_panel_says_waiting_while_the_other_player_chooses() {
     assert!(said > 100, "the Host's panel said so while the Guest chose ({said} frames)");
 }
 
-// --- the late Guest (IronEngine.cpp `hostLinger`, `hostOverFrame`, `LingerMs`) -----------------------
+// --- the late Guest (link/late.rs) -----------------------
 
 /// A Battle together whose Guest drops in turn 1, played until the Host's game has ended alone.
 fn host_ends_alone<'e>(engine: EngineState<'e>) -> Pair<'e> {
@@ -399,39 +711,23 @@ fn host_ends_alone<'e>(engine: EngineState<'e>) -> Pair<'e> {
 }
 
 #[test]
-fn a_host_that_ends_alone_is_kept_until_its_guest_has_caught_up() {
+fn a_battle_the_host_ends_alone_goes_on_for_its_guest() {
     let (engine, data) = loaded();
     let mut pair = host_ends_alone(EngineState::Ready(&engine, &data));
-    // the end request is written, but the Host stays through the game's closing
+    // the end request is written: the Host's own engine is free
     let s = pair.host.state::<Ds<Game>>(None);
-    assert!(s.hosting && s.on_engine, "kept: its Guest is behind");
-    let notes = pair.host.take_notes();
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.ends_with("[\"shared battle #5 ends here; the guest is behind: its host is kept\"]")),
-        "{notes:?}"
-    );
+    assert!(!s.hosting && !s.on_engine);
     let writes = pair.host_ds.writes.len();
     for _ in 0..30 {
         pair.frame();
     }
-    assert_eq!(pair.host_ds.writes.len(), writes, "never stepped: nothing more is written to the game");
+    assert_eq!(pair.host_ds.writes.len(), writes, "nothing more is written to the game");
 
-    // on the map it stays for the Guest: the co-op session still sees the battle, as its host
+    // on the map it is over for the co-op session
     pair.host_ds.leave_battle();
     pair.frame();
     let s = pair.host.state::<Ds<Game>>(None);
-    assert!(s.hosting);
-    assert_eq!((s.shared.battle, s.shared.role, s.shared.kind), (BATTLE, 1, 0));
-    assert!(!s.report.running, "not a running battle any more");
-    let notes = pair.host.take_notes();
-    assert!(
-        notes.iter().any(|n| n.ends_with(
-            "[\"shared battle #5 is over here; the guest hasn't caught up: its host stays for it\"]"
-        )),
-        "{notes:?}"
-    );
+    assert_eq!((s.shared.battle, s.report.running), (0, false));
 
     // the Guest's connection is back: it asks for what it missed and plays to its end
     pair.down = false;
@@ -442,62 +738,42 @@ fn a_host_that_ends_alone_is_kept_until_its_guest_has_caught_up() {
     assert_eq!(pair.guest_ds.phase, Phase::Ending);
     assert_eq!(result(&pair.guest_ds), result(&pair.host_ds), "the same end on both");
     assert_eq!(pair.host_ds.clients.hp_of(2), pair.guest_ds.clients.own_hp());
-    assert!(pair.host_sent.len() > sent_before, "the kept Host sent what the Guest had missed");
+    assert!(pair.host_sent.len() > sent_before, "the Guest was sent what it had missed");
     assert!(pair.host_sent.iter().all(|&b| b == BATTLE), "under the battle's number, on the map too");
-    // caught up: the Host is let go
-    pair.frames_until(100, |p| !p.host.state::<Ds<Game>>(None).hosting);
     let notes = pair.host.take_notes();
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.ends_with("[\"shared battle #5: the guest has caught up: its host is let go\"]")),
-        "{notes:?}"
-    );
-    assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, 0);
+    let rest = "[engine] shared battle #5: over here; its guest is back and gets the rest of it";
+    assert!(notes.iter().any(|n| n == rest), "{notes:?}");
 }
 
 #[test]
-fn a_guest_that_never_comes_back_is_waited_for_130_s() {
+fn a_guest_in_turn_1_catches_up_while_the_host_is_in_its_next_battle() {
+    // (until 2026-12-24 the Host's next battle let the older one go: the Guest's ended as ran away)
     let (engine, data) = loaded();
     let mut pair = host_ends_alone(EngineState::Ready(&engine, &data));
-    pair.host_ds.leave_battle();
-    pair.frame(); // (the wait starts on the map)
-    // the test's clock: just short of 130 s later it is still kept
-    pair.host_ds.now_ms += LINGER_MS - 1_000;
-    pair.frame();
-    assert!(pair.host.state::<Ds<Game>>(None).hosting);
-    pair.host_ds.now_ms += 1_000;
-    pair.frame();
-    let s = pair.host.state::<Ds<Game>>(None);
-    assert!(!s.hosting && s.shared.battle == 0);
-    let notes = pair.host.take_notes();
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.ends_with("[\"shared battle #5: the guest never caught up: its host is let go\"]")),
-        "{notes:?}"
-    );
+    let host_result = result(&pair.host_ds);
+    host_goes_on(&mut pair, HostIsNow::InItsNextBattle);
+    pair.down = false;
+    pair.guest.partner_event(PartnerEvent::Resume);
+    pair.frames_until(20_000, |p| over(&p.guest_ds));
+    assert_eq!(pair.guest_ds.phase, Phase::Ending);
+    assert_eq!(result(&pair.guest_ds), host_result, "the same end on both");
 }
 
 #[test]
-fn a_new_battle_lets_a_kept_host_go() {
+fn a_new_battle_is_not_taken_for_the_shared_one_over_here() {
     let (engine, data) = loaded();
     let mut pair = host_ends_alone(EngineState::Ready(&engine, &data));
     pair.host_ds.leave_battle();
     pair.frame();
-    assert!(pair.host.state::<Ds<Game>>(None).hosting);
     pair.host_ds.start_battle();
     pair.frame();
     let s = pair.host.state::<Ds<Game>>(None);
-    assert_eq!((s.shared.battle, s.report.role), (0, 0), "the old shared battle is gone");
-    // the new battle was judged on its own, as an ordinary one (this Pretend game's three
-    // clients aren't a layout the engine hosts outside a shared battle, so it is refused)
+    assert_eq!((s.shared.battle, s.report.role), (0, 0), "the one over here isn't it");
+    // the new battle was judged on its own, not as the shared one (and refused: the partner stands
+    // in it as our ally, and nobody announced it)
     let notes = pair.host.take_notes();
-    assert!(
-        notes.iter().any(|n| n.starts_with("[engine] not hostable: clients 0b111 with rule 1")),
-        "{notes:?}"
-    );
-    assert!(!s.hosting, "the kept Host was let go");
+    assert!(notes.iter().any(|n| *n == CALLED_OFF), "{notes:?}");
+    assert!(!s.hosting);
 }
 
 // --- leaving (IronEngine.cpp `Abandon`, `HostGone`, `hostFrame`'s kind 3) -----------------------------
@@ -560,11 +836,168 @@ fn a_shared_battle_whose_layout_the_host_cant_take_is_refused() {
     assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, 0, "the pending battle was used up");
 }
 
-// --- VS battles (IronEngine.cpp `hostAsk`, `hostPreview`, `SharedWinner`) ----------------------------
+/// Why the Host's game can't play a shared battle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cant {
+    /// Its engine is still loading after 10 s.
+    StillLoading,
+    /// Its engine didn't load.
+    Failed,
+    /// The battle's layout isn't one the engine takes.
+    Layout,
+}
 
 #[test]
-fn a_vs_battle_shows_the_other_players_name_and_keeps_the_winner() {
+fn a_guest_whose_host_refuses_the_battle_ends_too() {
+    // (review of 2026-12-23, L1: nothing was sent, and the Guest's game stayed on the opening screen
+    // for ever, without any drop)
     let (engine, data) = loaded();
+    for cant in [Cant::StillLoading, Cant::Failed, Cant::Layout] {
+        let state = match cant {
+            Cant::StillLoading => EngineState::Loading,
+            Cant::Failed => EngineState::Failed,
+            Cant::Layout => EngineState::Ready(&engine, &data),
+        };
+        let mut pair = Pair::together(state, 9, vec![]);
+        if cant == Cant::Layout {
+            pair.host_ds.rule = RULE_SINGLE; // (not the double a Battle together is)
+            pair.host_ds.start_battle();
+        }
+        pair.frames_until(2000, |p| over(&p.host_ds) && over(&p.guest_ds));
+        assert_eq!(result(&pair.host_ds), RESULT_RAN, "{cant:?}");
+        assert_eq!(result(&pair.guest_ds), RESULT_RAN, "{cant:?}");
+        assert_eq!(pair.host_sent, [BATTLE], "{cant:?}: told once");
+    }
+}
+
+#[test]
+fn a_guest_whose_host_never_starts_the_battle_ends_too() {
+    // (a VS battle the Host's own game doesn't take in time: the co-op session gives it up,
+    // IronCoop.cpp `battleStarts`)
+    let mut pair = Pair::together(EngineState::Failed, 9, vec![]);
+    pair.host.partner_event(PartnerEvent::Abandon);
+    pair.host.refuse_shared(BATTLE);
+    let (battle, end) = pair.host.next_outgoing().expect("its Guest is told");
+    assert!(pair.guest.receive(battle, &end));
+    while !over(&pair.guest_ds) {
+        pair.guest_frame();
+    }
+    assert_eq!(result(&pair.guest_ds), RESULT_RAN);
+}
+
+#[test]
+fn a_refused_battle_doesnt_start_here_either() {
+    // (re-review of 2026-12-23, N3: refused while it was still to come, the Guest's battle ended and
+    // the Host's started and waited for it for ever)
+    let (engine, data) = loaded();
+    for asked in [false, true] {
+        // (asked: our game's battle is there and waits for the engine)
+        let mut pair = Pair::together(EngineState::Loading, 9, vec![1; 8]);
+        if asked {
+            pair.host_frame();
+        }
+        assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, BATTLE, "asked: {asked}");
+        pair.host.refuse_shared(BATTLE);
+        assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, 0, "asked: {asked}");
+        assert!(pair.host.next_outgoing().is_some_and(|(battle, _)| battle == BATTLE), "asked: {asked}");
+        assert!(pair.host.next_outgoing().is_none(), "asked: {asked}: told once");
+        if asked {
+            pair.engine = EngineState::Ready(&engine, &data);
+            while !over(&pair.host_ds) {
+                pair.host_frame();
+            }
+            assert_eq!(result(&pair.host_ds), RESULT_RAN);
+        }
+    }
+}
+
+#[test]
+fn only_the_refused_battle_is_called_off() {
+    let mut link: Link<'_> = Link::new(LinkSettings::default());
+    link.set_shared(shared(true, 0));
+    link.refuse_shared(0); // (no battle)
+    assert!(link.next_outgoing().is_none(), "nobody is told about battle 0");
+    link.refuse_shared(BATTLE + 1); // (an older one)
+    assert_eq!(link.next_outgoing().map(|(battle, _)| battle), Some(BATTLE + 1));
+    assert_eq!(link.state::<Ds<Game>>(None).shared.battle, BATTLE, "ours is still to come");
+}
+
+// --- VS battles (IronEngine.cpp `hostAsk`, `hostPreview`, `SharedWinner`) ----------------------------
+
+/// A run for two players (docs/DUNGEON_REVAMP.md "Built: run-coop"): the guest's own run, the same
+/// as the host's, greys its Bag under No Medicine; without a run on, or in a VS battle, nothing.
+#[test]
+fn a_guest_s_bag_follows_the_run_both_players_are_in() {
+    let (engine, data) = loaded();
+    let no_medicine = || RunOn { dungeon: 2, roll: Roll::from_codes(&[0x2002, 0, 0, 0]) };
+    for (run, kind, refuses) in [(true, 0, true), (false, 0, false), (true, 1, false)] {
+        let mut pair = Pair::together(EngineState::Ready(&engine, &data), 4, vec![1, 0]);
+        pair.guest.set_shared(shared(false, kind));
+        pair.guest.set_run(run.then(no_medicine));
+        assert!(!pair.guest.state::<Ds<Game>>(None).run_refuses_items, "no battle yet");
+        pair.guest_frame();
+        let s = pair.guest.state::<Ds<Game>>(None);
+        assert!(s.on_engine && !s.hosting);
+        assert_eq!(s.run_refuses_items, refuses, "run {run}, kind {kind}");
+    }
+}
+
+/// The note of an unshared battle with the other player's character in it.
+const CALLED_OFF: &str = "[engine] not hostable: a shared battle that was called off";
+
+/// A shared battle (kind 0 together, 1 VS) called off after this game had built it and before it
+/// asks: it ends as "ran away" with no turn played, whoever hosts it.
+fn called_off_is_not_played(kind: u32, ds: impl Fn() -> Ds<Game>) {
+    let (engine, data) = loaded();
+    for (we_host, event) in [(true, PartnerEvent::Abandon), (false, PartnerEvent::HostGone)] {
+        let mut ds = ds();
+        let what = format!("type {}, we host: {we_host}", ds.battle_type);
+        ds.start_battle();
+        let mut link = Link::new(LinkSettings::default());
+        link.set_shared(shared(we_host, kind));
+        link.partner_event(event);
+        for _ in 0..500 {
+            ds.frame(&mut link, EngineState::Ready(&engine, &data), Mode::Engine);
+            if over(&ds) {
+                break;
+            }
+        }
+        assert!(over(&ds), "{what}");
+        assert_eq!(result(&ds), RESULT_RAN, "{what}");
+        assert_eq!(ds.clients.turn, 0, "{what}: no turn of it was played");
+        let notes = link.take_notes();
+        assert!(notes.iter().any(|n| *n == CALLED_OFF), "{what}: {notes:?}");
+    }
+}
+
+#[test]
+fn a_battle_together_called_off_before_it_asks_is_not_played_beside_the_ai() {
+    // (it would be an ordinary battle with an ally: the partner's team, played by the AI)
+    for (battle_type, partner) in [(SETUP_WILD, PARTNER_TRAINERS[0]), (SETUP_TRAINER, PARTNER_TRAINERS[1])] {
+        called_off_is_not_played(0, || {
+            let foes = vec![patrat(12, 9), lillipup(13, 9)];
+            let game = Game::together(vec![tepig(0, 30)], foes, vec![snivy(6, 30)], vec![]);
+            let mut ds = Ds::new(game, battle_type, RULE_DOUBLE);
+            ds.ally = Some(partner);
+            ds
+        });
+    }
+}
+
+#[test]
+fn a_vs_battle_called_off_before_it_asks_is_not_played_against_the_ai() {
+    // (seen 2026-12-23, coop_join vs-busy: the partner declined it after our game had taken its start,
+    // and our game played it as a battle against a trainer with the partner's team)
+    called_off_is_not_played(1, || {
+        let team = |from: u8| vec![tepig(from, 30), snivy(from + 1, 30)];
+        let mut ds = Ds::new(Game::versus(team(0), team(12), vec![1; 8]), SETUP_TRAINER, RULE_DOUBLE);
+        ds.trainer = Some(PARTNER_TRAINERS[0]);
+        ds
+    });
+}
+
+/// A VS battle about to start: six Pokémon each, all brought to level 50.
+fn vs_pair<'e>(engine: EngineState<'e>) -> Pair<'e> {
     let six = |from: u8, level: u8| {
         vec![
             tepig(from, level),
@@ -582,14 +1015,21 @@ fn a_vs_battle_shows_the_other_players_name_and_keeps_the_winner() {
         p
     };
     let mut pair = Pair::new(
-        EngineState::Ready(&engine, &data),
+        engine,
         Game::versus(six(0, 30), as_foe(six(0, 70)), vec![]),
         Game::versus(six(0, 70), as_foe(six(0, 30)), vec![]),
         SETUP_TRAINER,
         1,
     );
-    pair.host_ds.trainer = Some(7); // (the game's own trainer for a link battle: not the foe here)
+    pair.host_ds.trainer = Some(PARTNER_TRAINERS[1]); // (who stands for the other player: not the foe here)
     pair.host_ds.start_battle();
+    pair
+}
+
+#[test]
+fn a_vs_battle_shows_the_other_players_name_and_keeps_the_winner() {
+    let (engine, data) = loaded();
+    let mut pair = vs_pair(EngineState::Ready(&engine, &data));
     // each game's own team preview screen comes up, titled with the other player's name
     pair.frames_until(200, |p| p.host.team_preview().status == 1 && p.guest.team_preview().status == 1);
     let (hp, gp) = (pair.host.team_preview(), pair.guest.team_preview());

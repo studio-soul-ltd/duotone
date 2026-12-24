@@ -533,19 +533,19 @@ fn a_stat_that_cannot_go_higher() {
     assert!(!out.commands.contains(&c(MESSAGE_STANDARD, &[STD_FAILED])));
 }
 
-#[test]
-fn mega_evolution_sends_the_new_forms_numbers() {
-    // in game (2026-11-29): the stone's message, the sprite changes (4F), then the clients' copy
-    // gets the Mega's stats (13: captured from Power Trick), types (16: Soak), ability (1D)
+/// Our Charizard with its stone against a wild Patrat, both out, a Tepig on the bench.
+fn charizard() -> Translator {
     let mut l = Lookup::default();
     l.add_move("Flamethrower", 53, None);
     l.add_item("Charizardite X", 641);
     l.add_species("Charizard-Mega-X", 6, 1);
+    l.add_species("Charizard", 6, 0);
     let base = duo_engine::party::Stats { hp: 78, atk: 130, def: 111, spe: 100, spa: 130, spd: 85 };
     l.form_data
         .insert((6, 1), FormData { types: [9, 15], base, abilities: vec![181, 0, 0], ..Default::default() });
     let zard = Mon { hp: 138, max_hp: 138, species: 6, level: 50, ..Mon::new("Charizard", 0, &[53]) };
-    let me = Player::new("me", 0, 0, vec![zard], vec![0], false);
+    let tepig = Mon { hp: 21, max_hp: 21, ..Mon::new("Tepig", 1, &[33]) };
+    let me = Player::new("me", 0, 0, vec![zard, tepig], vec![0], false);
     let foe = Player::new(
         "foe",
         1,
@@ -566,7 +566,11 @@ fn mega_evolution_sends_the_new_forms_numbers() {
         ]),
         false,
     );
-    let out = t.translate(
+    t
+}
+
+fn mega_evolves(t: &mut Translator) -> Output {
+    t.translate(
         &lines(&[
             "split|side:0",
             "specieschange|player:me|position:1|name:Charizard|health:138/138|species:Charizard-Mega-X|level:50|gender:M",
@@ -574,7 +578,14 @@ fn mega_evolution_sends_the_new_forms_numbers() {
             "mega|mon:Charizard,me,1|species:Charizard-Mega-X|from:item:Charizardite X",
         ]),
         true,
-    );
+    )
+}
+
+#[test]
+fn mega_evolution_sends_the_new_forms_numbers() {
+    // in game (2026-11-29): the stone's message, the sprite changes (4F), then the clients' copy
+    // gets the Mega's stats (13: captured from Power Trick), types (16: Soak), ability (1D)
+    let out = mega_evolves(&mut charizard());
     assert_eq!(
         out.commands,
         vec![
@@ -594,6 +605,42 @@ fn mega_evolution_sends_the_new_forms_numbers() {
     assert!(out.unmapped.is_empty());
     assert_eq!(out.megas, vec![0]);
     assert_eq!(scq::decode(&scq::encode(&out.commands).unwrap()).unwrap(), out.commands);
+}
+
+#[test]
+fn a_fainted_mega_turns_back_when_it_next_comes_out() {
+    // in game (2026-12-24, Elesa's Ampharos): 4F after the faint read the fallen Mega's freed sprite
+    // and crashed the game
+    let mut t = charizard();
+    mega_evolves(&mut t);
+    let out = t.translate(
+        &lines(&[
+            "split|side:0",
+            "damage|mon:Charizard,me,1|health:0",
+            "x",
+            "faint|mon:Charizard,me,1",
+            "revertmega|mon:Charizard,me,1|species:Charizard|from:Faint",
+        ]),
+        true,
+    );
+    assert_eq!(out.fainted, vec![0]);
+    assert!(!out.commands.iter().any(|c| c.0 == CHANGE_FORM), "{}", scq::show(&out.commands));
+    let out = t.translate(
+        &lines(&[
+            "split|side:0",
+            "switch|player:me|position:1|name:Tepig|health:21/21|species:Tepig|level:5|gender:M",
+            "x",
+        ]),
+        true,
+    );
+    assert!(!out.commands.iter().any(|c| c.0 == CHANGE_FORM), "{}", scq::show(&out.commands));
+    // revived and sent out again: now it has a sprite to change
+    let again =
+        "switch|player:me|position:1|name:Charizard|health:69/138|species:Charizard|level:50|gender:M";
+    let out = t.translate(&lines(&["split|side:0", again, "x"]), true);
+    let at = |id| out.commands.iter().position(|c| c.0 == id);
+    assert!(out.commands.contains(&c(CHANGE_FORM, &[0, 0])), "{}", scq::show(&out.commands));
+    assert!(at(SWITCH_IN_ACT) < at(CHANGE_FORM), "{}", scq::show(&out.commands));
 }
 
 #[test]

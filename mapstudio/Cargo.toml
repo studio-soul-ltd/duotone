@@ -31,3 +31,13 @@ semicolon_if_nothing_returned = "warn"
 manual_let_else = "warn"
 redundant_closure_for_method_calls = "warn"
 map_unwrap_or = "warn"
+
+# Rust note: `[profile.dev.package.x]` builds one crate with optimisation also in a debug build. These
+# make whole areas block by block; without it areagen's tests take minutes (the Rift rooms: 317 s,
+# with it 27, both on a busy Mac).
+[profile.dev.package.areagen]
+opt-level = 2
+[profile.dev.package.mapgen]
+opt-level = 2
+[profile.dev.package.nsbmdw]
+opt-level = 2

@@ -12,6 +12,8 @@
 //!   Pick four: `remote_level50`, the same plan with [`Rule::Versus`]). Nothing with the cap off,
 //!   none known, or after the Champion (cap 100); nothing from a relay older than
 //!   [`LEVEL_SYNC_SINCE`] (its `MonsCmd` meant VS only: its end would copy the synced numbers back).
+//! - **A facility** (`BattleKind::Facility`) may put everyone at its own level (the Subway's 50),
+//!   which the cap must not undo: its foes' highest level counts as the cap when it is higher.
 //! - **Whose:** our own Pokémon (client 0) against our cap; in a battle together also the guest's
 //!   (client 2 on the host's game) against **the guest's own** cap. The screens must show the
 //!   levels from command 1's send-out, so the guest's cap has to be known before any answer of
@@ -50,7 +52,10 @@ impl Host<'_> {
             self.level_sync = Some(plan);
             return;
         }
-        let ours = PlayerCap { level_cap: snap.level_cap, off: snap.level_cap_off };
+        let mut ours = PlayerCap { level_cap: snap.level_cap, off: snap.level_cap_off };
+        if self.facility() && ours.level_cap != 0 {
+            ours.level_cap = ours.level_cap.max(self.top_level(snap, 1));
+        }
         self.sync_client(&mut plan, snap, 0, ours, "our");
         match self.remote_guest_cap() {
             None => {} // (not a battle together)
@@ -65,6 +70,12 @@ impl Host<'_> {
             ),
         }
         self.level_sync = Some(plan);
+    }
+
+    /// The highest level in `client`'s party (0 = none could be read).
+    fn top_level(&self, snap: &Snapshot, client: usize) -> u32 {
+        let levels = snap.mons[client].iter().filter_map(|b| self.read_mon(b).ok());
+        levels.map(|r| u32::from(r.mon.level)).max().unwrap_or(0)
     }
 
     /// Adds `client`'s Pokémon above `cap` (its player's) to `plan`, each at the cap.

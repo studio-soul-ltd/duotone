@@ -27,9 +27,7 @@
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::{
-    ARRANGE_CMD, ARRANGE_CMD_SINCE, Host, PICK_FOUR, Purpose, Read, Request, SETUP_TRAINER, Snapshot,
-};
+use super::{ARRANGE_CMD, ARRANGE_CMD_SINCE, BattleKind, Host, PICK_FOUR, Purpose, Read, Request, Snapshot};
 
 /// The team preview's state, from the battle's first wait until the set-up's answers.
 pub(super) struct PickState {
@@ -92,10 +90,9 @@ impl Host<'_> {
     /// [`Host::set_pick_four`]. The table's level, not Challenge Mode's (a Gym trainer one level
     /// up plays like a Leader but doesn't pick four).
     pub fn pick_four(&self) -> bool {
-        let shape = self.setup.battle_type == SETUP_TRAINER && self.seats.len() == 2 && self.setup.rule <= 1;
+        let shape = self.kind == BattleKind::Trainer && self.seats.len() == 2 && self.setup.rule <= 1;
         let leader = self
-            .setup
-            .foe_trainer
+            .table_trainer()
             .is_some_and(|t| crate::ai_levels::for_trainer(t).0 == duo_engine::ai::Level::Leader);
         shape && self.setup.pick_four.unwrap_or(leader)
     }

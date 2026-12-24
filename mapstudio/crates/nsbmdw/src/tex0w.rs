@@ -34,6 +34,12 @@ use crate::bytes::{put_u16, put_u32, slice, u16_at, u32_at};
 use crate::dict::{Dict, Entry, Name};
 use crate::{Error, Result};
 
+/// The largest map texture set measured safe in melonDS (2026-12-02, `tools/debug/models_rom.py
+/// --ladder`: Floccesy Woods' winter set at 270 KB of texels drew everything; at 334 KB the
+/// people's sprites went black, at 398 KB the whole screen; docs/MAP_STUDIO.md "How big a texture
+/// set loads"). The largest vanilla set is 171 KB.
+pub const SET_TEXELS_MAX: usize = 270 * 1024;
+
 /// A TEX0 section in parts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tex0 {
@@ -91,6 +97,19 @@ impl NewTexture {
             _ => 0,
         };
         (self.width() * self.height()) as usize * bpp / 8
+    }
+    /// Makes every texel fully see-through (the GPU draws nothing where it's bound), its name, size
+    /// and palette as they were. Only the formats whose texels hold their own alpha (1 and 6).
+    pub fn clear(&mut self) -> Result<()> {
+        if !matches!(self.format(), 1 | 6) {
+            return Err(Error::Format(format!(
+                "texture {:?}: format {} has no alpha of its own, so it can't be cleared",
+                self.name,
+                self.format()
+            )));
+        }
+        self.texels.fill(0);
+        Ok(())
     }
 }
 
@@ -232,6 +251,45 @@ impl Tex0 {
     /// Texel + palette bytes: what the set takes in texture / palette VRAM.
     pub fn vram_bytes(&self) -> (usize, usize) {
         (self.texels.len() + self.texels_4x4.len() + self.info_4x4.len(), self.palette_block.len())
+    }
+
+    /// The texture `name` as [`Tex0::add`] takes it, texels and palette byte for byte: how a
+    /// texture goes from one set to another. `palette` is the palette the material binds with it
+    /// (`None` for a direct-colour texture). A set doesn't store how many colours a palette has:
+    /// it is read up to the next palette, at most what the format can index.
+    pub fn texture(&self, name: &Name, palette: Option<&Name>) -> Result<NewTexture> {
+        let lacks =
+            |what: &str, n: &Name| Error::Format(format!("the texture set has no {what} {:?}", n.text()));
+        let entry =
+            self.textures.entries.iter().find(|e| e.name == *name).ok_or_else(|| lacks("texture", name))?;
+        let params = u32_at(&entry.data, 0)?;
+        let mut t =
+            NewTexture { name: name.text(), params: params & 0xFFFF_0000, texels: Vec::new(), palette: None };
+        let most_colours = match t.format() {
+            1 => 32,
+            2 => 4,
+            3 => 16,
+            4 => 256,
+            6 => 8,
+            7 => 0,
+            f => return Err(Error::Format(format!("texture {:?}: format {f} can't be taken out", t.name))),
+        };
+        t.texels = slice(&self.texels, ((params & 0xFFFF) as usize) << 3, t.texel_bytes())?.to_vec();
+        if most_colours > 0 {
+            let pn = palette
+                .ok_or_else(|| Error::Format(format!("texture {:?} needs a palette's name", t.name)))?;
+            let start = |e: &Entry| u16_at(&e.data, 0).map(|v| (v as usize) << 3);
+            let entry =
+                self.palettes.entries.iter().find(|e| e.name == *pn).ok_or_else(|| lacks("palette", pn))?;
+            let at = start(entry)?;
+            // Rust note: collecting `Result`s stops at the first error; `?` then hands it on.
+            let starts = self.palettes.entries.iter().map(start).collect::<Result<Vec<_>>>()?;
+            let next = starts.into_iter().filter(|&s| s > at).min().unwrap_or(self.palette_block.len());
+            let bytes = slice(&self.palette_block, at, (next - at).min(most_colours * 2))?;
+            let colours = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+            t.palette = Some((pn.text(), colours));
+        }
+        Ok(t)
     }
 
     /// Appends `t` (its texels after the old ones, its palette after the old palettes). A
@@ -415,6 +473,44 @@ mod tests {
         // a palette with the same name and colours is shared
         s.add(&tex("four2", 2, Some(("four_pl", 4)))).unwrap();
         assert_eq!(s.palettes.entries.len(), snap.palettes.entries.len());
+    }
+
+    /// A texture taken out of a set and put into another is the same texture, its palette no
+    /// longer than it was; a missing one is named.
+    #[test]
+    fn a_texture_moves_between_sets_unchanged() {
+        let four = tex("four", 2, Some(("four_pl", 4)));
+        let sixteen = tex("sixteen", 3, Some(("sixteen_pl", 16)));
+        let alpha = tex("alpha", 6, Some(("alpha_pl", 8)));
+        let direct = tex("direct", 7, None);
+        let mut s = Tex0::new();
+        for t in [&four, &sixteen, &alpha, &direct] {
+            s.add(t).unwrap();
+        }
+        for t in [&sixteen, &alpha, &direct] {
+            let palette = t.palette.as_ref().map(|(n, _)| Name::new(n));
+            let got = s.texture(&Name::new(&t.name), palette.as_ref()).unwrap();
+            // (a set's entry doesn't hold the repeat bits 16-19: the material's own do)
+            assert_eq!(got.params & 0xFFF0_0000, t.params & 0xFFF0_0000);
+            assert_eq!((&got.texels, &got.palette), (&t.texels, &t.palette));
+        }
+        // four colours take 8 bytes and the next palette starts on 16: no more than four come out
+        let got = s.texture(&Name::new("four"), Some(&Name::new("four_pl"))).unwrap();
+        assert_eq!(got.palette, four.palette);
+        let missing = s.texture(&Name::new("none"), None).unwrap_err();
+        assert!(missing.to_string().contains("no texture \"none\""), "{missing}");
+        assert!(s.texture(&Name::new("four"), None).is_err(), "no palette named");
+        assert!(s.texture(&Name::new("four"), Some(&Name::new("x_pl"))).is_err());
+    }
+
+    #[test]
+    fn a_cleared_texture_keeps_its_size_and_palette() {
+        let mut haze = NewTexture { texels: vec![0x58; 64], ..tex("haze", 6, Some(("haze_pl", 8))) };
+        let before = haze.clone();
+        haze.clear().unwrap();
+        assert!(haze.texels.iter().all(|t| *t == 0));
+        assert_eq!(NewTexture { texels: before.texels.clone(), ..haze }, before);
+        assert!(tex("solid", 3, Some(("solid_pl", 16))).clear().is_err());
     }
 
     #[test]

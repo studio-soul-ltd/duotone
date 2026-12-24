@@ -34,9 +34,10 @@
 //!   `unwrap`s only fail after another panic.
 
 use crate::lan::{self, Finder, Host};
-use crate::{Client, Peer};
+use crate::{run, Client, Peer};
 use coop_protocol::{
-    BattleKind, Facing, Gait, PlayerState, Roller, RoomSettings, LAN_PORT, MAX_PARTY, PARTY_POKEMON_BYTES,
+    BattleKind, Facing, Gait, PlayerState, Roller, RoomSettings, RunId, RunOn, RunSync, LAN_PORT, MAX_PARTY,
+    PARTY_POKEMON_BYTES,
 };
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
@@ -512,8 +513,8 @@ pub unsafe extern "C" fn coop_send_busy(client: *const Client, busy: c_int) -> c
     client.send_busy(busy != 0).is_ok() as c_int
 }
 
-/// 1 if other player number `index` said their game can't join a battle together now, else 0
-/// (also when there's no such player).
+/// 1 if other player number `index` can't join a battle together now: their game said so, or their
+/// dungeon run isn't ours (`Client::runs_apart`). Else 0 (also when there's no such player).
 ///
 /// # Safety
 /// `client` as for `coop_send_state`.
@@ -525,7 +526,8 @@ pub unsafe extern "C" fn coop_peer_busy(client: *const Client, index: c_int) -> 
     };
     // Rust note: `is_some_and` asks a question of the value inside an `Option` (false for None).
     let peers = client.peers();
-    usize::try_from(index).ok().and_then(|i| peers.get(i)).is_some_and(|p| p.busy) as c_int
+    usize::try_from(index).ok().and_then(|i| peers.get(i)).is_some_and(|p| p.busy || client.runs_apart(p.id))
+        as c_int
 }
 
 /// Protocol 20 (docs/MOVES_SCREEN.md "Co-op"): our own Pokemon's move offer in a battle together,
@@ -629,7 +631,8 @@ pub unsafe extern "C" fn coop_peer_lesson(client: *const Client, index: c_int) -
 /// player at a time"), once a frame: `held` = the dungeon (zone) our game holds, 0 none; `inside`
 /// 1 = we're in it; `ask_zone` / `ask_id` = what the game asks to go into now (0 = nothing).
 /// Returns the answer: 0 wait, 1 go in, 2 refused (the other player is inside or got there
-/// first), 3 no answer (try again). With no client: 1 for an ask, else 0.
+/// first), 3 no answer (try again), 4 ask the player whether to join the partner's run (a yes asks
+/// again with 0x8000 added to `ask_zone`). With no client: 1 for an ask, else 0.
 ///
 /// # Safety
 /// `client` as for `coop_send_state` (null is allowed).
@@ -646,6 +649,93 @@ pub unsafe extern "C" fn coop_dungeon_frame(
         return (ask_zone != 0) as c_int;
     };
     c_int::from(client.dungeon_frame(held, inside != 0, ask_zone, ask_id))
+}
+
+/// Our dungeon run as the game's IRONRUNS mailbox and record 4 say it (src/mailboxes/IRONRUNS.json).
+/// Same fields as `CoopRunHere` in include/coop.h.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CoopRunHere {
+    /// The run that is on: its name (a joined run's first player's owner and number, else our own).
+    pub owner: u32,
+    pub number: u32,
+    /// Its roll, when `rolled`.
+    pub roll: [u16; 4],
+    /// Its dungeon's id; 0 = no run is on.
+    pub dungeon: u16,
+    /// 1 = we joined it.
+    pub joined: u8,
+    pub rolled: u8,
+}
+
+/// What to do about the partner's run ([`run::Orders`]). Same fields as `CoopRunOrders` in
+/// include/coop.h; all 0 = nothing.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CoopRunOrders {
+    /// The next run started in dungeon `join_dungeon` (0 = none) joins this one.
+    pub join_owner: u32,
+    pub join_number: u32,
+    pub join_dungeon: u16,
+    /// We have no run, but fight beside a partner who has one in this dungeon (0 = no).
+    pub help_dungeon: u16,
+    /// ... and its roll.
+    pub help_roll: [u16; 4],
+    /// When `rolled`: the shared run's roll, for our game to take.
+    pub roll: [u16; 4],
+    pub rolled: u8,
+    pub pad: [u8; 3],
+}
+
+impl CoopRunHere {
+    fn to_sync(self) -> RunSync {
+        let on = (self.dungeon != 0).then_some(RunOn {
+            dungeon: self.dungeon,
+            run: RunId { owner: self.owner, number: self.number },
+            joined: self.joined != 0,
+            roll: (self.rolled != 0).then_some(self.roll),
+        });
+        RunSync { on }
+    }
+}
+
+impl From<run::Orders> for CoopRunOrders {
+    fn from(o: run::Orders) -> Self {
+        let (join_dungeon, join) = o.join.unwrap_or_default();
+        let (help_dungeon, help_roll) = o.helping.unwrap_or_default();
+        CoopRunOrders {
+            join_owner: join.owner,
+            join_number: join.number,
+            join_dungeon,
+            help_dungeon,
+            help_roll,
+            roll: o.roll.unwrap_or_default(),
+            rolled: o.roll.is_some().into(),
+            pad: [0; 3],
+        }
+    }
+}
+
+/// One dungeon run for two players (`Client::run_frame`, docs/DUNGEON_REVAMP.md "Built: run-coop"),
+/// once a frame, also in battles and menus: `here` = our game's run, NULL = our game has no dungeon
+/// runs (then nobody can join ours). Fills `out` and returns 1; with no client 0, and `out` all 0.
+///
+/// # Safety
+/// `client` as for `coop_send_state` (null is allowed); `here` must be NULL or point to a
+/// `CoopRunHere`, `out` NULL or to a writable `CoopRunOrders`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_run_frame(
+    client: *const Client,
+    here: *const CoopRunHere,
+    out: *mut CoopRunOrders,
+) -> c_int {
+    // SAFETY: as documented above.
+    let (client, here, out) = unsafe { (client.as_ref(), here.as_ref(), out.as_mut()) };
+    let orders = client.map(|c| c.run_frame(here.map(|h| h.to_sync())));
+    if let Some(out) = out {
+        *out = orders.unwrap_or_default().into();
+    }
+    orders.is_some() as c_int
 }
 
 /// Moves the other players on to their next step if its turn has come (`Client::play_states`):
@@ -695,7 +785,8 @@ pub unsafe extern "C" fn coop_peer_smoothing_ms(client: *const Client, index: c_
         .map_or(-1, |ms| ms as c_int)
 }
 
-/// A battle start's details besides the Pokemon, as C sees them (`coop_take_engine_start`).
+/// A battle start's details besides the Pokemon, as C sees them (`coop_send_engine_start`,
+/// `coop_take_engine_start`).
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CoopBattleStart {
@@ -706,31 +797,31 @@ pub struct CoopBattleStart {
     pub level50: u8,
     /// a trainer battle's trainer ID (0 otherwise)
     pub trainer: u16,
+    /// which version of the guest's party the host's game built it with (the engine library's
+    /// `duo_party_print`; 0 = not said)
+    pub guest_party: u32,
 }
 
-/// Tells the others a battle together or a VS battle starts here, on our battle engine: its
-/// number, its kind (0 = both players vs wild Pokemon, 1 = vs a lone trainer, 2 = VS) and
-/// `count` foe Pokemon, 220 bytes each, one after another in `foes` (1-2 wild ones, or the
-/// trainer's whole team; none for VS), `trainer` = the trainer's ID (trainer battles only) and
-/// `level50` (VS). Returns 1 if sent, else 0.
+/// Tells the others a battle together or a VS battle starts here, on our battle engine: `start`,
+/// and its `count` foe Pokemon, 220 bytes each, one after another in `foes` (1-2 wild ones, or the
+/// trainer's whole team; none for VS). `trainer` only counts for a trainer battle, `level50` and
+/// `guest_party` (0 there) for VS. Returns 1 if sent, else 0.
 ///
 /// # Safety
-/// `client` as for `coop_send_state`; `foes` must be NULL or point to `count * 220` readable bytes.
+/// `client` as for `coop_send_state`; `start` must be NULL or readable; `foes` must be NULL or point
+/// to `count * 220` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn coop_send_engine_start(
     client: *const Client,
-    battle: u32,
-    kind: u8,
+    start: *const CoopBattleStart,
     foes: *const u8,
     count: c_int,
-    trainer: u16,
-    level50: c_int,
 ) -> c_int {
     // SAFETY: as documented above.
-    let Some(client) = (unsafe { client.as_ref() }) else {
+    let (Some(client), Some(start)) = (unsafe { (client.as_ref(), start.as_ref()) }) else {
         return 0;
     };
-    let Some(kind) = BattleKind::from_game(kind) else {
+    let Some(kind) = BattleKind::from_game(start.kind) else {
         return 0;
     };
     let count = if foes.is_null() { 0 } else { count.clamp(0, MAX_PARTY as c_int) as usize };
@@ -741,8 +832,10 @@ pub unsafe extern "C" fn coop_send_engine_start(
         let bytes = unsafe { std::slice::from_raw_parts(foes, count * PARTY_POKEMON_BYTES) };
         bytes.chunks(PARTY_POKEMON_BYTES).map(<[u8]>::to_vec).collect()
     };
-    let trainer = if kind == BattleKind::TrainerTag { trainer } else { 0 };
-    client.send_battle_start(battle, kind, &pokemon, trainer, level50 != 0).is_ok() as c_int
+    let trainer = if kind == BattleKind::TrainerTag { start.trainer } else { 0 };
+    let level50 = start.level50 != 0;
+    client.send_battle_start(start.battle, kind, &pokemon, trainer, level50, start.guest_party).is_ok()
+        as c_int
 }
 
 /// Takes the battle start waiting for us: its number, kind, trainer and level 50 into `*out`, the
@@ -781,6 +874,7 @@ pub unsafe extern "C" fn coop_take_engine_start(
             kind: start.kind as u8,
             level50: start.level50 as u8,
             trainer: start.trainer,
+            guest_party: start.guest_party,
         };
     }
     copied as c_int

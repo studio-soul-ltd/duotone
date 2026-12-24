@@ -34,6 +34,7 @@ pub mod dungeon;
 pub mod ffi;
 pub mod lan;
 mod playout;
+pub mod run;
 pub mod together;
 
 pub use playout::Playout;
@@ -41,8 +42,8 @@ pub use together::{together_route, TogetherRoute};
 
 use coop_protocol::{
     from_hex, read_message, to_hex, write_message, BattleKind, Learning, Lesson, Message, PlayerState,
-    RoomRequest, RoomSettings, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE,
-    SILENCE_TIMEOUT,
+    RoomRequest, RoomSettings, RunSync, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION,
+    RESUME_GRACE, SILENCE_TIMEOUT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader};
@@ -170,6 +171,11 @@ struct Shared {
     rtt_ms: Option<u32>,
     /// One player per dungeon (protocol 18, `dungeon.rs`): our claim and everyone else's.
     gate: dungeon::Gate,
+    /// One dungeon run for two players (`run.rs`): our run and the partner's.
+    run: run::SharedRun,
+    /// What our last `engine` message said (on, level cap, level cap off), once one was sent: it is
+    /// said again when our game turns out to have dungeon runs.
+    engine_sent: Option<(bool, u8, bool)>,
     /// Protocol 20: our own Pokemon's move offer in a battle together, carried by every `busy` we
     /// send (`None` = not choosing).
     learning: Option<Learning>,
@@ -190,6 +196,8 @@ pub struct BattleStart {
     pub trainer: u16,
     /// A VS battle at level 50.
     pub level50: bool,
+    /// Which version of our party their game built it with (0 = not said).
+    pub guest_party: u32,
 }
 
 /// At most this many chats wait to be picked up; older ones are dropped.
@@ -265,6 +273,7 @@ impl Client {
             name: name.to_string(),
             room: opened.room.clone(),
             token: opened.token,
+            host: opened.host,
             writer: Arc::clone(&writer),
             stop: Arc::clone(&stop),
         };
@@ -382,7 +391,8 @@ impl Client {
     /// Tells the other players a battle together (or a VS battle) has started here on our battle
     /// engine: the Pokemon we fight (220 bytes each: 1-2 wild ones, or a lone trainer's whole
     /// team), the trainer's ID for a trainer battle (else 0), and for a VS battle (kind `Versus`,
-    /// no foes) whether it's at level 50. Anything the kind doesn't allow is an error.
+    /// no foes) whether it's at level 50. `guest_party`: which version of the other player's party
+    /// our game built it with (0 = not said; a VS battle). Anything the kind doesn't allow is an error.
     pub fn send_battle_start(
         &self,
         battle: u32,
@@ -390,13 +400,14 @@ impl Client {
         foes: &[Vec<u8>],
         trainer: u16,
         level50: bool,
+        guest_party: u32,
     ) -> io::Result<()> {
         if !kind.start_ok(foes.len(), trainer) || foes.iter().any(|p| p.len() != PARTY_POKEMON_BYTES) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a battle start this kind allows"));
         }
         let foes = foes.iter().map(|p| to_hex(p)).collect();
-        let message =
-            Message::BattleStart { player_id: self.player_id, battle, kind, foes, trainer, level50 };
+        let player_id = self.player_id;
+        let message = Message::BattleStart { player_id, battle, kind, foes, trainer, level50, guest_party };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
     }
@@ -405,6 +416,11 @@ impl Client {
     /// and our level cap now (protocol 22: `level_cap` 1-100, 0 = not known; `level_cap_off` the
     /// new-game setting). Send it again when any of them changes.
     pub fn send_engine_on(&self, on: bool, level_cap: u8, level_cap_off: bool) -> io::Result<()> {
+        let runs = {
+            let mut s = self.shared.lock().unwrap();
+            s.engine_sent = Some((on, level_cap, level_cap_off));
+            s.run.active()
+        };
         // (protocol 16: our game always takes panel numbers in a shared battle; 17: and affixes)
         let message = Message::Engine {
             player_id: self.player_id,
@@ -413,6 +429,7 @@ impl Client {
             affixes: true,
             level_cap,
             level_cap_off,
+            runs,
         };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
@@ -506,8 +523,9 @@ impl Client {
     /// One player per dungeon (protocol 18; `dungeon.rs`, docs/COOP.md "Dungeons: one player at a
     /// time"), once a frame: `held` = the dungeon (zone) our game holds (0 none), `inside` = we're
     /// in it, `ask_zone` / `ask_id` = what the game asks to go into now (0 = nothing). Returns the
-    /// answer (`dungeon::Answer` as a number: 0 wait, 1 go, 2 refused, 3 no answer) and sends our
-    /// claim when it changed or someone needs to hear it.
+    /// answer (`dungeon::Answer` as a number: 0 wait, 1 go, 2 refused, 3 no answer, 4 join?) and
+    /// sends our claim when it changed or someone needs to hear it. An `ask_zone` with
+    /// [`dungeon::JOIN_ASK`] added asks to join the partner's run there.
     pub fn dungeon_frame(&self, held: u16, inside: bool, ask_zone: u16, ask_id: u32) -> u16 {
         let now = self.started.elapsed().as_millis() as u64;
         let (answer, send) = {
@@ -516,9 +534,15 @@ impl Client {
             let others: Vec<dungeon::OtherNow> = s
                 .peers
                 .iter()
-                .map(|p| dungeon::OtherNow { id: p.id, zone: p.state.as_ref().map_or(0, |st| st.zone) })
+                .map(|p| dungeon::OtherNow {
+                    id: p.id,
+                    zone: p.state.as_ref().map_or(0, |st| st.zone),
+                    shares: s.run.both_know(p.id),
+                    has_run: s.run.has_run(p.id),
+                })
                 .collect();
-            s.gate.frame(dungeon::Here { held, inside, ask_zone, ask_id }, self.player_id, &others, now)
+            let here = dungeon::Here { held, inside, ask_zone, ask_id };
+            s.gate.frame(here, self.player_id, &others, now)
         }; // the lock ends here: writing to the network never happens while holding it
         if let Some(claim) = send {
             let (learning, lesson) = {
@@ -537,6 +561,35 @@ impl Client {
             let _ = write_message(&mut *writer, &message);
         }
         answer as u16
+    }
+
+    /// One dungeon run for two players (`run.rs`), once a frame, also in battles and menus: `mine` =
+    /// our game's run as it is now, `None` = our game has no dungeon runs. Returns what our game and
+    /// engine should do about the partner's, and tells them ours when it changed or they need it.
+    pub fn run_frame(&self, mine: Option<RunSync>) -> run::Orders {
+        let (orders, send, again) = {
+            let mut s = self.shared.lock().unwrap();
+            let s = &mut *s; // split borrows, as in `play_states`
+            let had = s.run.active();
+            let (orders, send) = s.run.frame(mine, self.player_id, s.gate.place());
+            (orders, send, s.engine_sent.filter(|_| had != s.run.active()))
+        };
+        // (our partner sends us theirs only once we said that we read it)
+        if let Some((on, level_cap, level_cap_off)) = again {
+            let _ = self.send_engine_on(on, level_cap, level_cap_off);
+        }
+        if let Some(run) = send {
+            let mut writer = self.writer.lock().unwrap();
+            // a failed write is the connection going: once back, everyone hears it afresh
+            let _ = write_message(&mut *writer, &Message::RunSync { player_id: self.player_id, run });
+        }
+        orders
+    }
+
+    /// Whether player `id` is in the dungeon we are in, on another run than ours: two Rolls, so no
+    /// battle is one for both ([`run::SharedRun::apart`]).
+    pub fn runs_apart(&self, id: u8) -> bool {
+        self.shared.lock().unwrap().run.apart(id)
     }
 
     /// Our dungeon claim as the others hear it (tests, the debug report).
@@ -726,6 +779,8 @@ struct Comeback {
     room: String,
     /// The secret from our welcome.
     token: String,
+    /// We created the room: its settings are ours, and the relay is told them again when we're back.
+    host: bool,
     /// Where the new connection goes, so every send uses it.
     writer: Arc<Mutex<TcpStream>>,
     stop: Arc<AtomicBool>,
@@ -741,7 +796,7 @@ fn reader_thread(
     comeback: Comeback,
 ) {
     loop {
-        read_loop(&mut reader, &shared, started);
+        read_loop(&mut reader, &shared, started, comeback.host);
         if comeback.stop.load(Ordering::SeqCst) || shared.lock().unwrap().closed.is_some() {
             break;
         }
@@ -752,6 +807,7 @@ fn reader_thread(
             s.peers.clear();
             s.playouts.clear();
             s.away.clear();
+            s.run.alone();
         }
         match rejoin(&comeback, &shared) {
             Some(new_reader) => {
@@ -786,6 +842,14 @@ fn rejoin(c: &Comeback, shared: &Mutex<Shared>) -> Option<BufReader<TcpStream>> 
                     return None;
                 }
                 *writer = opened.writer;
+                // A change made while we were away never reached the relay (`send_settings` keeps it
+                // before it waits for the writer, so none falls between the two). A failed write
+                // means this connection is gone too: the reader notices and we come back again.
+                let settings = shared.lock().unwrap().settings.filter(|_| c.host);
+                if let Some(settings) = settings {
+                    let message = Message::Settings { player_id: opened.player_id, settings };
+                    let _ = write_message(&mut *writer, &message);
+                }
                 return Some(opened.reader);
             }
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
@@ -809,7 +873,7 @@ fn rejoin(c: &Comeback, shared: &Mutex<Shared>) -> Option<BufReader<TcpStream>> 
 }
 
 /// Applies every message from the relay to `shared`, until the connection ends.
-fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started: Instant) {
+fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started: Instant, host: bool) {
     // Rust note: `Ok(Some(m))` is a pattern inside a pattern: the loop runs while reading
     // succeeded *and* returned a message; an error or the end of the stream stops it.
     while let Ok(Some(message)) = read_message(reader) {
@@ -836,6 +900,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 });
                 s.playouts.remove(&player_id);
                 s.gate.joined(player_id); // they hear our dungeon claim afresh
+                s.run.left(player_id); // (until their `engine` says they read our run)
             }
             Message::PeerLeft { player_id, away } => {
                 // Rust note: `position` finds the index of the first item that passes the test.
@@ -850,6 +915,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 }
                 s.playouts.remove(&player_id);
                 s.gate.left(player_id); // gone or away: their dungeon is open again
+                s.run.left(player_id);
             }
             Message::State { player_id, state, time } => {
                 let now = started.elapsed().as_millis() as u64;
@@ -889,7 +955,10 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 }
                 s.chats.push_back(Chat { from: player_id, name, text });
             }
-            Message::Settings { settings, .. } => s.settings = Some(settings),
+            // (the host's own are the room's: after a drop the relay sends back the ones it had,
+            // older than a change made meanwhile)
+            Message::Settings { settings, .. } if !host => s.settings = Some(settings),
+            Message::Settings { .. } => {}
             Message::BattleDecline { battle, .. } => s.battle_decline = Some(battle),
             Message::RoomClosed { reason } => s.closed = Some(reason),
             Message::Busy { player_id, busy, dungeon, learning, lesson } => {
@@ -906,18 +975,19 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     }
                 }
             }
-            Message::BattleStart { player_id, battle, kind, foes, trainer, level50 } => {
+            Message::BattleStart { player_id, battle, kind, foes, trainer, level50, guest_party } => {
                 let foes: Vec<Vec<u8>> = foes
                     .iter()
                     .filter_map(|p| from_hex(p))
                     .filter(|b| b.len() == PARTY_POKEMON_BYTES)
                     .collect();
                 if kind.start_ok(foes.len(), trainer) {
+                    let from = player_id;
                     s.battle_start =
-                        Some(BattleStart { from: player_id, battle, kind, foes, trainer, level50 });
+                        Some(BattleStart { from, battle, kind, foes, trainer, level50, guest_party });
                 }
             }
-            Message::Engine { player_id, on, panel, affixes, level_cap, level_cap_off } => {
+            Message::Engine { player_id, on, panel, affixes, level_cap, level_cap_off, runs } => {
                 if let Some(peer) = s.peers.iter_mut().find(|p| p.id == player_id) {
                     peer.engine = on;
                     peer.engine_said = true;
@@ -925,6 +995,12 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     peer.engine_affixes = affixes;
                     peer.level_cap = level_cap;
                     peer.level_cap_off = level_cap_off;
+                    s.run.reads(player_id, runs);
+                }
+            }
+            Message::RunSync { player_id, run } => {
+                if s.peers.iter().any(|p| p.id == player_id) {
+                    s.run.heard(player_id, run);
                 }
             }
             Message::EngineBattle { player_id, battle, body } => {

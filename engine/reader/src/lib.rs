@@ -12,6 +12,7 @@
 //!          affixes, banked EXP) and Mon (everything a screen shows)
 //! battle   the battle's own copy of a Pokémon (BattleMon)
 //! save     where the Pokémon are: a party, the save's data in RAM (boxes, badges, Pokédex)
+//! shared_party  the party as co-op sends it, and which version of it that is
 //! heap     the game's heap blocks, found by name (its screens, the battle's set-up)
 //! mailbox  a module's mailbox found in main RAM (every live copy; the links' one finder)
 //! growth   a box Pokémon's level and stats (Gen 5's formulas)
@@ -31,5 +32,6 @@ pub mod mailbox;
 pub mod memory;
 pub mod mon;
 pub mod save;
+pub mod shared_party;
 pub mod store;
 pub mod tables;

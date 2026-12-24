@@ -86,6 +86,28 @@ fn a_wild_battle_together_on_both_games() {
     assert!(host.finished() && guest.finished());
 }
 
+/// Currency items (690–698) held by both players' and the wild Pokémon: the battle runs on both
+/// games and each game's own Pokémon still hold theirs.
+#[test]
+fn currency_items_held_in_a_battle_together_stay_held() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
+    let mut guest = Guest::new();
+    let hosts = |from: u8| vec![GameMon { item: 690, ..tepig(from, 20) }, cottonee(from + 1, 20)];
+    let guests = |from: u8| vec![GameMon { item: 698, ..snivy(from, 20) }, oshawott(from + 1, 20)];
+    let wild = || vec![GameMon { item: 694, ..patrat(12, 4) }, lillipup(13, 4)];
+    let mut hg = Game::together(hosts(0), wild(), guests(6), vec![0]);
+    let mut gg = Game::together(guests(0), wild(), hosts(6), vec![0]);
+    run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, _, _| {});
+    let log = host.take_log().join("\n");
+    let items = |mons: Vec<EndMon>| mons.iter().map(|m| (m.id, m.item)).collect::<Vec<_>>();
+    let ((hr, _, hm), (gr, _, gm)) = (end_of(&hg), end_of(&gg));
+    assert_eq!((hr, gr), (RESULT_WON, RESULT_WON), "{log}");
+    assert_eq!(items(hm), [(0, 690), (1, 0)], "the host's\n{log}");
+    assert_eq!(items(gm), [(0, 698), (1, 0)], "the partner's\n{log}");
+}
+
 #[test]
 fn both_players_choose_at_once_whoever_is_slower() {
     // Reported 2026-12-06 (cards 0puck7wn, 4jh754cm): in a battle together the host's move menu
@@ -387,9 +409,8 @@ fn the_host_drops_and_rejoins() {
 #[test]
 fn the_host_finishes_alone_during_its_drop_and_the_guest_catches_up() {
     // The host's connection drops and its battle ends before it is back (2026-12-02, Kanban
-    // ad9z5fr1: in fast test windows the host won in the 20 s cut). The host is kept after its end
-    // while `guest_behind` (melonDS IronEngine "linger"): the guest's late resume still gets
-    // everything up to its own end, and then the host may go.
+    // ad9z5fr1: in fast test windows the host won in the 20 s cut). The guest's late resume still
+    // gets everything up to its own end (in the app from what the link keeps: link/late.rs).
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
@@ -411,7 +432,7 @@ fn the_host_finishes_alone_during_its_drop_and_the_guest_catches_up() {
         }
         if dropped && !back && host.winner().is_some() {
             // the host's battle is over; its guest is still at turn 1
-            behind_at_end = host.guest_behind();
+            behind_at_end = !guest.finished();
             net.down = false;
             guest.resume();
             back = true;
@@ -419,7 +440,6 @@ fn the_host_finishes_alone_during_its_drop_and_the_guest_catches_up() {
     });
     let log = host.take_log().join("\n");
     assert!(dropped && back && behind_at_end, "the guest was behind at the host's end: {log}");
-    assert!(!host.guest_behind(), "the guest caught up: {log}");
     let (hr, _, _) = end_of(&hg);
     let (gr, _, _) = end_of(&gg);
     assert_eq!(hr, gr, "both games end the same: {log}");
@@ -764,7 +784,7 @@ fn the_guest_gets_the_affix_view_and_the_wild_rolls() {
             .is_plain()
         })
         .unwrap();
-    let mut setup = HostSetup::new(SETUP_WILD, RULE_DOUBLE, CLIENTS_TOGETHER);
+    let mut setup = HostSetup::new(SETUP_WILD, RULE_DOUBLE, CLIENTS_ALLY);
     setup.seed = Some(seed);
     let mut host = Host::new_remote(
         &engine,

@@ -382,6 +382,7 @@ constexpr uint16_t LeaveParty = 1;
 constexpr uint16_t LeaveApp = 2;
 constexpr uint16_t LeaveMap = 3;
 constexpr uint16_t LeaveIsland = 4;   // the Bag's door for our own map uses: our Bag ends and the map's item use opens the PC's screen (100) with PcData.mode = PcModeDoor. The game sends it no more since the Bag's door was removed (Playwright, 2026-12-17: the Pocket Key opens from a PC); kept for the app and for the next item that opens from the Bag (docs/POCKET_DIMENSION.md "The Bag's door, removed")
+constexpr uint16_t LeaveMonUse = 5;   // an item used on a Pokemon by a rule of ours (a currency item, docs/CURRENCY_ITEMS.md; a candy, docs/ITEMS.md): our party screen picks (CmdBagPick), nothing of the game's opens. An app without it sends Use again with 1: the item's bag_use line, nothing taken
 
 // ShopCommand: The shop's commands (on part 2).
 constexpr uint16_t CmdShopBuy = 0x14;
@@ -409,6 +410,8 @@ constexpr uint16_t CmdPartyLeave = 0x23;   // args: slot, code (1 summary, 11-21
 constexpr uint16_t CmdPartyShare = 0x24;   // args: from slot, to slot (Milk Drink / Soft-Boiled)
 constexpr uint16_t CmdPartyPick = 0x25;   // a pick from the Bag: args: slot, 1 = swap (Give)
 constexpr uint16_t CmdPartyFly = 0x26;   // Fly to a place our Town Map chose: args: slot, row (a/0/8/5 #0)
+constexpr uint16_t CmdPartyCurrency = 0x27;   // a currency item's pick, rolled by the app (duo_currency_use): args: slot | the new rarity byte << 8 | the job (DUO_CURRENCY_*) << 16, the 4 prefix ids, the 4 suffix ids (a byte each, as they lie in the record). The game writes them, counts the use (record 6 of our save block) and takes one of the pick's item
+constexpr uint16_t CmdPartyEvs = 0x2A;   // a candy's pick (duo_candy_gains): args: slot | the stat (0-5: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def) << 8 | its new EVs << 16. The game writes them, works the stats out again and takes one of the pick's item
 
 // PartyRefusal: The party's refusals.
 constexpr uint16_t WhyPartySlot = 0x1E;   // no Pokemon in that slot
@@ -423,6 +426,7 @@ constexpr uint8_t PickGive = 1;
 constexpr uint8_t PickUse = 2;
 constexpr uint8_t PickTeach = 3;
 constexpr uint8_t PickEvolve = 4;
+constexpr uint8_t PickMonUse = 5;   // an item used by a rule of ours: a currency item (CmdPartyCurrency) or a candy (CmdPartyEvs); the app knows which from the item
 
 // PartyResult: PartyData.result.
 constexpr uint16_t PResultNone = 0;

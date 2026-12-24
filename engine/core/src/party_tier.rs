@@ -104,7 +104,7 @@ pub fn tier_of(members: &[Member], min_count: u8, partner: Tier, affixes_off: bo
     progress_of(members, min_count, partner, affixes_off).tier
 }
 
-/// Where a party stands on the tiers (what the party screen shows: "Gifted", "1 / 3 Champion").
+/// Where a party stands on the tiers (what the party screen shows: "Gifted", "1 / 6 Champion").
 /// [`progress_of`] makes it; the screens only show it (they never count a party themselves).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
@@ -128,7 +128,7 @@ impl Progress {
     /// As the screens read it (capi `duo_party_tier_json`): `{"tier": "gifted", "tier_word":
     /// "Gifted", "tier_index": 2, "own": "gifted", "partner": "none", "next": "champion",
     /// "next_word": "Champion", "own_index": 2, "partner_index": 0, "next_index": 3, "reach": 1,
-    /// "min_count": 3, "affixes_off": false}` (`next` / `next_word` / `next_index` null at
+    /// "min_count": 6, "affixes_off": false}` (`next` / `next_word` / `next_index` null at
     /// Legendary or with affixes off; the `_index` numbers are the tiers' 0 none … 4 Legendary).
     pub fn to_json(&self) -> Value {
         serde_json::json!({

@@ -115,10 +115,10 @@ fn a_battle_start_reaches_the_partner() {
     // three wild Pokemon, or a short one, are refused before they're sent
     // (Rust note: `vec![x; 3]` clones x three times; an array `[x; 3]` would need `Copy`, which a
     // Vec isn't: it owns heap memory, so copying it must be an explicit `clone`)
-    assert!(host.send_battle_start(1, BattleKind::WildTag, &vec![vec![0u8; 220]; 3], 0, false).is_err());
-    assert!(host.send_battle_start(1, BattleKind::WildTag, &[vec![0u8; 10]], 0, false).is_err());
+    assert!(host.send_battle_start(1, BattleKind::WildTag, &vec![vec![0u8; 220]; 3], 0, false, 0).is_err());
+    assert!(host.send_battle_start(1, BattleKind::WildTag, &[vec![0u8; 10]], 0, false, 0).is_err());
     let wild = vec![vec![1u8; 220], vec![2u8; 220]];
-    host.send_battle_start(4, BattleKind::WildTag, &wild, 0, false).unwrap();
+    host.send_battle_start(4, BattleKind::WildTag, &wild, 0, false, 0xBEEF).unwrap();
     let mut got = None;
     wait_for("the partner to get the start", || {
         got = partner.take_battle_start();
@@ -127,12 +127,15 @@ fn a_battle_start_reaches_the_partner() {
     let got = got.unwrap();
     assert_eq!((got.from, got.battle, got.kind), (host.player_id(), 4, BattleKind::WildTag));
     assert_eq!(got.foes, wild);
+    assert_eq!(got.guest_party, 0xBEEF, "the version of the partner's party it was built with");
     assert!(partner.take_battle_start().is_none(), "each start is handed out once");
 
     // a trainer battle: a lone trainer's whole team (four) and its ID (never 0)
-    assert!(host.send_battle_start(5, BattleKind::TrainerTag, &vec![vec![0u8; 220]; 4], 0, false).is_err());
+    assert!(host
+        .send_battle_start(5, BattleKind::TrainerTag, &vec![vec![0u8; 220]; 4], 0, false, 0)
+        .is_err());
     let team: Vec<Vec<u8>> = (1..=4u8).map(|k| vec![k; 220]).collect();
-    host.send_battle_start(5, BattleKind::TrainerTag, &team, 171, false).unwrap();
+    host.send_battle_start(5, BattleKind::TrainerTag, &team, 171, false, 0).unwrap();
     let mut got = None;
     wait_for("the partner to get the trainer battle", || {
         got = partner.take_battle_start();
@@ -373,7 +376,7 @@ fn the_c_structs_have_the_layout_the_header_says() {
     // largest field's). If they change, the header and src/ffi.rs no longer agree.
     //   CoopState: zone 0, x 2, z 4, model 6, height 8, facing 12, gait 13, (2 bytes padding) = 16
     //   CoopPeer:  id 0, has_state 1, (2 padding), state 4..20, name 20..52 = 52
-    //   CoopBattleStart: battle 0, kind 4, level50 5, trainer 6 = 8
+    //   CoopBattleStart: battle 0, kind 4, level50 5, trainer 6, guest_party 8 = 12
     assert_eq!(size_of::<CoopState>(), 16);
     assert_eq!(offset_of!(CoopState, model), 6);
     assert_eq!(offset_of!(CoopState, height), 8);
@@ -381,9 +384,10 @@ fn the_c_structs_have_the_layout_the_header_says() {
     assert_eq!(size_of::<CoopPeer>(), 52);
     assert_eq!(offset_of!(CoopPeer, state), 4);
     assert_eq!(offset_of!(CoopPeer, name), 20);
-    assert_eq!(size_of::<CoopBattleStart>(), 8);
+    assert_eq!(size_of::<CoopBattleStart>(), 12);
     assert_eq!(offset_of!(CoopBattleStart, level50), 5);
     assert_eq!(offset_of!(CoopBattleStart, trainer), 6);
+    assert_eq!(offset_of!(CoopBattleStart, guest_party), 8);
     //   CoopLanGame: address 0..64, name 64..96, room 96..104, version 104, age_ms 108, players 112,
     //                max_players 113, compatible 114, pad 115 = 116
     use coop_client::ffi::CoopLanGame;
@@ -391,6 +395,106 @@ fn the_c_structs_have_the_layout_the_header_says() {
     assert_eq!(offset_of!(CoopLanGame, room), 96);
     assert_eq!(offset_of!(CoopLanGame, version), 104);
     assert_eq!(offset_of!(CoopLanGame, compatible), 114);
+    //   CoopRunHere: owner 0, number 4, roll 8..16, dungeon 16, joined 18, rolled 19 = 20
+    //   CoopRunOrders: join_owner 0, join_number 4, join_dungeon 8, help_dungeon 10,
+    //                  help_roll 12..20, roll 20..28, rolled 28, pad 29..32 = 32
+    use coop_client::ffi::{CoopRunHere, CoopRunOrders};
+    assert_eq!(size_of::<CoopRunHere>(), 20);
+    assert_eq!(offset_of!(CoopRunHere, dungeon), 16);
+    assert_eq!(size_of::<CoopRunOrders>(), 32);
+    assert_eq!(offset_of!(CoopRunOrders, help_dungeon), 10);
+    assert_eq!(offset_of!(CoopRunOrders, help_roll), 12);
+    assert_eq!(offset_of!(CoopRunOrders, roll), 20);
+    assert_eq!(offset_of!(CoopRunOrders, rolled), 28);
+}
+
+// --- one dungeon run for two players (client/src/run.rs) --------------------------------------
+
+/// A run that is on in dungeon 1, as the game would say it.
+fn run_on(owner: u32, number: u32, joined: bool) -> Option<coop_protocol::RunSync> {
+    use coop_protocol::{RunId, RunOn, RunSync};
+    let on = Some(RunOn { dungeon: 1, run: RunId { owner, number }, joined, roll: None });
+    Some(RunSync { on })
+}
+
+#[test]
+fn a_run_is_joined_and_shared_across_a_real_relay() {
+    use coop_protocol::{RunId, RunSync};
+    const WOODS: u16 = 220;
+    const JOIN: u16 = coop_client::dungeon::JOIN_ASK;
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    // one says it before its game shows its runs, the other after: both are heard
+    nate.send_engine_on(true, 20, false).unwrap();
+    nate.run_frame(run_on(100, 5, false));
+    rosa.run_frame(Some(RunSync::default()));
+    rosa.send_engine_on(true, 20, false).unwrap();
+
+    nate.dungeon_frame(WOODS, true, 0, 0);
+    wait_for("Rosa to be asked whether she joins", || {
+        nate.dungeon_frame(WOODS, true, 0, 0);
+        nate.run_frame(run_on(100, 5, false));
+        rosa.run_frame(Some(RunSync::default()));
+        // (a new number each time: a new ask)
+        static ASK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        let ask = ASK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        rosa.dungeon_frame(0, false, WOODS, ask) == 4
+    });
+    assert_eq!(rosa.dungeon_frame(0, false, WOODS | JOIN, 9999), 1);
+    let orders = rosa.run_frame(Some(RunSync::default()));
+    assert_eq!(orders.join, Some((1, RunId { owner: 100, number: 5 })));
+
+    // both in it. Rosa's connection drops; Nate blacks out and goes in again meanwhile, on a new
+    // run. Once she is back they are two runs: hers stands, and they fight apart
+    let hers = run_on(100, 5, true);
+    rosa.dungeon_frame(WOODS, true, 0, 0);
+    rosa.run_frame(hers);
+    assert!(!rosa.runs_apart(nate.player_id()));
+    rosa.break_connection_for_test();
+    let new = run_on(100, 6, false);
+    wait_for("Rosa to hear of Nate's new run", || {
+        // (as the emulator does for every arrival)
+        let _ = nate.send_engine_on(true, 20, false);
+        let _ = rosa.send_engine_on(true, 20, false); // (fails until she is back)
+        nate.run_frame(new);
+        rosa.run_frame(hers);
+        rosa.runs_apart(nate.player_id())
+    });
+}
+
+#[test]
+fn a_game_from_before_the_runs_never_gets_one_and_stays_connected() {
+    use coop_protocol::{read_message, write_message, Message, RoomRequest, RunSync};
+    use std::io::{BufReader, Write};
+    use std::net::TcpStream;
+    // both ends by hand, so that the sender breaks the rule and sends a run to a game that never
+    // said it reads them: the relay keeps it back
+    let address = start_relay(2);
+    let open = |version: u32, name: &str, room: RoomRequest| {
+        let mut stream = TcpStream::connect(&address).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        write_message(&mut stream, &Message::Hello { version, name: name.into(), room }).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let welcome = read_message(&mut reader).unwrap().unwrap();
+        let Message::Welcome { room, .. } = welcome else { panic!("not let in: {welcome:?}") };
+        (stream, reader, room)
+    };
+    let (mut nate, mut to_nate, code) = open(coop_protocol::PROTOCOL_VERSION, "Nate", RoomRequest::Create);
+    // 0.2.0's own words: protocol 22, and no `runs` in its engine message
+    let (mut old, mut to_old, _) = open(22, "Old", RoomRequest::Join { code });
+    old.write_all(b"{\"type\":\"engine\",\"player_id\":1,\"on\":true,\"panel\":true,\"level_cap\":20}\n")
+        .unwrap();
+    while !matches!(read_message(&mut to_nate).unwrap().unwrap(), Message::Engine { runs: false, .. }) {}
+    write_message(&mut nate, &Message::RunSync { player_id: 0, run: RunSync::default() }).unwrap();
+    write_message(&mut nate, &Message::Chat { player_id: 0, text: "after".into() }).unwrap();
+    loop {
+        match read_message(&mut to_old).unwrap().expect("still connected") {
+            Message::RunSync { .. } => panic!("a message 0.2.0 doesn't know"),
+            Message::Chat { .. } => break,
+            _ => {}
+        }
+    }
 }
 
 // --- coming back, and slow players (protocol 14) ---------------------------------------------
@@ -416,6 +520,28 @@ fn every_new_connection_in_the_room_is_an_arrival_for_the_others() {
     rosa.break_connection_for_test();
     wait_for("Rosa's return, told to both", || nate.arrivals() == 2 && rosa.arrivals() == 2);
     assert!(nate.peers().iter().any(|p| p.name == "Rosa"));
+}
+
+#[test]
+fn settings_changed_during_the_hosts_drop_reach_the_partner() {
+    // (card 0pl6wz1d: the relay never heard of the change, and gave the host its old ones back)
+    use coop_protocol::{Roller, RoomSettings};
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    let before = RoomSettings { wild_roller: Roller::Partner, ..RoomSettings::default() };
+    nate.send_settings(before).unwrap();
+    wait_for("Rosa to get the settings", || rosa.settings() == before);
+
+    nate.break_connection_for_test();
+    let after = RoomSettings { wild_together: false, wild_roller: Roller::Either, ..RoomSettings::default() };
+    let _ = nate.send_settings(after); // (its connection is gone: the message is lost)
+    wait_for("Rosa to get the change", || rosa.settings() == after);
+    wait_for("Nate to be back", || !nate.is_reconnecting() && nate.arrivals() == 2);
+    // (what the relay sent him on his return comes before this chat's answer)
+    rosa.send_chat("changed").unwrap();
+    wait_for("Nate to hear Rosa", || !nate.take_chats().is_empty());
+    assert_eq!(nate.settings(), after, "his own change stands");
 }
 
 /// A "game" speaking the protocol by hand: sends a hello with this room request (JSON) and
@@ -594,7 +720,7 @@ fn engine_battle_pieces_arrive_in_order_and_whole() {
     assert_eq!(answer.map(|a| (a.battle, a.yes)), Some((4, true)));
 
     // a VS start carries no foes and travels only on the engine
-    nate.send_battle_start(4, coop_protocol::BattleKind::Versus, &[], 0, true).unwrap();
+    nate.send_battle_start(4, coop_protocol::BattleKind::Versus, &[], 0, true, 0).unwrap();
     let mut start = None;
     wait_for("the VS start", || {
         start = rosa.take_battle_start();
@@ -603,7 +729,7 @@ fn engine_battle_pieces_arrive_in_order_and_whole() {
     let start = start.unwrap();
     assert!(start.level50 && start.foes.is_empty());
     assert!(nate
-        .send_battle_start(5, coop_protocol::BattleKind::Versus, &[vec![0u8; 220]], 0, true)
+        .send_battle_start(5, coop_protocol::BattleKind::Versus, &[vec![0u8; 220]], 0, true, 0)
         .is_err());
 }
 

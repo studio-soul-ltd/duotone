@@ -9,12 +9,14 @@
   "article / plural: 'a' or 'an' and the plural name, for the game's messages (\"You obtained an Absolite!\").",
   "description: up to 3 lines (\\n) of about 38 letters.",
   "mega / primal: the Pokemon and form (src/species) the item is for; the battle engine decides what it does.",
-  "icon: drawn by the build (tools/items.py, our own pictures): shape mega_stone / orb (two colours), key_stone, or pocket_key / time_shard / space_shard (the Pocket Key: bow in the first colour, shaft in the second; the shards are its two halves, split along a jagged seam).",
+  "icon: drawn by the build (tools/items.py, our own pictures): shape mega_stone / orb (two colours), key_stone, or pocket_key / time_shard / space_shard (the Pocket Key: bow in the first colour, shaft in the second; the shards are its two halves, split along a jagged seam). unown: a currency item's placeholder, the menu icon of the Unown of `letter` (A-Z, ! or ?), cut from the base ROM by the build and never kept in a file of ours, its colours replaced (colors: dark, light).",
+  "currency: what a currency item does to a Pokemon's affixes (docs/CURRENCY_ITEMS.md): reroll_one, reroll_all, add_one, remove_one, chance, step_trained, step_gifted, step_champion or step_legendary (engine/core/src/currency.rs). Such an item is in the items pocket, has price 0 (no shop buys or sells it, the dev room's neither), and a bag_use, said by a Bag that can't use it on a Pokemon. The words are DRAFT for Playwright.",
+  "evs: a candy (docs/ITEMS.md 'The candies'): {stat, amount}: gives a party Pokemon that many EVs in hp, atk, def, spe, spa or spd (the engine's rule: engine/host/src/candies.rs). In the items pocket, price 0, with a bag_use, as a currency item. {amount} in its description becomes the number. Its icon: shape drop (small), wrapped_candy (regular) or candy_bar (large), one colour (tools/candy_icons.py). Names, amounts and words are DRAFT for Playwright.",
   "changed: items the game already has (by id; the name is only checked) that we make into something else:",
   "the Red / Blue Orb were key items left over from older games, now held items for Primal Reversion.",
   "Their pocket, price and description change; the icon stays the game's.",
   "tools/items.py writes the item data, names, descriptions and icons; src/code/items raises the game's limits.",
-  "bag_use: what the bag says when the item is Used (a key item: the build sets its field-use byte so the bag offers Use). One message (bag text = system text 6, appended); the game's own Bag shows it from src/code/items/items.cpp BagUse_Item, our Bag (the app's) from src/code/menu/bag_screen.h.",
+  "bag_use: what the bag says when the item is Used (a key item, a currency item or a candy: the build sets its field-use byte so the bag offers Use). One message (bag text = system text 6, appended); the game's own Bag shows it from src/code/items/items.cpp BagUse_Item, our Bag (the app's) from src/code/menu/bag_screen.h.",
   "join: {with, makes, message}: Using this item while the bag also holds `with` removes one of each, gives one `makes` and shows `message` (both items need bag_use: it's said when `with` is missing). The Time / Space Shards -> the Pocket Key. Same message rules as bag_use.",
   "map_use: {opens, from, refused}: the item opens something on the map. opens = what: pocket_door (the Pocket Key: the island, docs/POCKET_DIMENSION.md 'Built: the broken PC'). from = where it opens from: pc (a PC used while the Bag holds the item opens as the door: src/code/menu/pc_screen.h). refused = what our Bag says when the item is Used there: it doesn't open from the Bag, the line points to where it does (Playwright, 2026-12-17: the Pocket Key opens only from a PC). Same message rules as bag_use. Nothing else is taken (tools/items.py). The Bag's own door (from bag, with refused_zones) was removed on 2026-12-17 until an item needs it: docs/POCKET_DIMENSION.md 'The Bag's door, removed'. Needs bag_use: the game's own Bag (no app to draw the island) still says that, and so does ours in a build where the opened thing's build switch is off (codebuild/src/headers.rs MAP_USES: pocket_door belongs to pocket_store; the row is left out of kMapUseItems, so no PC is the door either)."
  ],
@@ -1034,6 +1036,510 @@
     "colors": [
      "#5878E0",
      "#E070B8"
+    ]
+   }
+  },
+  {
+   "name": "Ragged Tooth",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Ragged Teeth",
+   "description": "A ragged tooth an Unown shed.\nOne random affix of a Pokémon\nbecomes a new one.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "reroll_one",
+   "icon": {
+    "shape": "unown",
+    "letter": "R",
+    "colors": [
+     "#6A6458",
+     "#F0E8D0"
+    ]
+   }
+  },
+  {
+   "name": "Whole Skin",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Whole Skins",
+   "description": "A whole skin an Unown shed.\nEvery affix of a Pokémon is\nrolled again.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "reroll_all",
+   "icon": {
+    "shape": "unown",
+    "letter": "W",
+    "colors": [
+     "#5A4A78",
+     "#CDB8F0"
+    ]
+   }
+  },
+  {
+   "name": "Antler",
+   "pocket": "items",
+   "price": 0,
+   "article": "an",
+   "plural": "Antlers",
+   "description": "An antler an Unown shed.\nA Pokémon with room for it gains\none random affix.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "add_one",
+   "icon": {
+    "shape": "unown",
+    "letter": "A",
+    "colors": [
+     "#6E4A28",
+     "#E8B878"
+    ]
+   }
+  },
+  {
+   "name": "Crossed Spine",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Crossed Spines",
+   "description": "A crossed spine an Unown shed.\nOne random affix of a Pokémon\nis taken away.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "remove_one",
+   "icon": {
+    "shape": "unown",
+    "letter": "X",
+    "colors": [
+     "#6E2C30",
+     "#F08C80"
+    ]
+   }
+  },
+  {
+   "name": "Curious Eye",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Curious Eyes",
+   "description": "An eye an Unown shed. It looks at\na Trained Pokémon and makes it\nGifted, or something rarer still.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "chance",
+   "icon": {
+    "shape": "unown",
+    "letter": "?",
+    "colors": [
+     "#28606A",
+     "#9CF0F0"
+    ]
+   }
+  },
+  {
+   "name": "Dim Eye",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Dim Eyes",
+   "description": "An eye an Unown shed, almost shut.\nA Pokémon with no rarity\nbecomes Trained.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "step_trained",
+   "icon": {
+    "shape": "unown",
+    "letter": "E",
+    "colors": [
+     "#396245",
+     "#7FD99A"
+    ]
+   }
+  },
+  {
+   "name": "Waking Eye",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Waking Eyes",
+   "description": "An eye an Unown shed, half open.\nA Trained Pokémon becomes\nGifted.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "step_gifted",
+   "icon": {
+    "shape": "unown",
+    "letter": "E",
+    "colors": [
+     "#324C73",
+     "#6EA8FF"
+    ]
+   }
+  },
+  {
+   "name": "Bright Eye",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Bright Eyes",
+   "description": "An eye an Unown shed, wide open.\nA Gifted Pokémon becomes a\nChampion.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "step_champion",
+   "icon": {
+    "shape": "unown",
+    "letter": "E",
+    "colors": [
+     "#73374C",
+     "#FF7AA8"
+    ]
+   }
+  },
+  {
+   "name": "Burning Eye",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Burning Eyes",
+   "description": "An eye an Unown shed, still hot.\nA Champion Pokémon becomes\nLegendary.",
+   "bag_use": "The piece stirs,\nbut nothing happens.",
+   "currency": "step_legendary",
+   "icon": {
+    "shape": "unown",
+    "letter": "E",
+    "colors": [
+     "#735932",
+     "#FFC66E"
+    ]
+   }
+  },
+  {
+   "name": "Bitter Drop",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Bitter Drops",
+   "description": "A small, bitter candy.\nA Pokémon gains up to {amount} EVs\nin HP.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "hp",
+    "amount": 4
+   },
+   "icon": {
+    "shape": "drop",
+    "colors": [
+     "#8A5636"
+    ]
+   }
+  },
+  {
+   "name": "Bitter Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Bitter Candies",
+   "description": "A wrapped, bitter candy.\nA Pokémon gains up to {amount} EVs\nin HP.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "hp",
+    "amount": 12
+   },
+   "icon": {
+    "shape": "wrapped_candy",
+    "colors": [
+     "#8A5636"
+    ]
+   }
+  },
+  {
+   "name": "Bitter Bar",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Bitter Bars",
+   "description": "A big bar of bitter candy.\nA Pokémon gains up to {amount} EVs\nin HP.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "hp",
+    "amount": 32
+   },
+   "icon": {
+    "shape": "candy_bar",
+    "colors": [
+     "#8A5636"
+    ]
+   }
+  },
+  {
+   "name": "Salty Drop",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Salty Drops",
+   "description": "A small, salty candy.\nA Pokémon gains up to {amount} EVs\nin Attack.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "atk",
+    "amount": 4
+   },
+   "icon": {
+    "shape": "drop",
+    "colors": [
+     "#8CB4EC"
+    ]
+   }
+  },
+  {
+   "name": "Salty Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Salty Candies",
+   "description": "A wrapped, salty candy.\nA Pokémon gains up to {amount} EVs\nin Attack.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "atk",
+    "amount": 12
+   },
+   "icon": {
+    "shape": "wrapped_candy",
+    "colors": [
+     "#8CB4EC"
+    ]
+   }
+  },
+  {
+   "name": "Salty Bar",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Salty Bars",
+   "description": "A big bar of salty candy.\nA Pokémon gains up to {amount} EVs\nin Attack.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "atk",
+    "amount": 32
+   },
+   "icon": {
+    "shape": "candy_bar",
+    "colors": [
+     "#8CB4EC"
+    ]
+   }
+  },
+  {
+   "name": "Sour Drop",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Sour Drops",
+   "description": "A small, sour candy.\nA Pokémon gains up to {amount} EVs\nin Defense.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "def",
+    "amount": 4
+   },
+   "icon": {
+    "shape": "drop",
+    "colors": [
+     "#F0D43C"
+    ]
+   }
+  },
+  {
+   "name": "Sour Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Sour Candies",
+   "description": "A wrapped, sour candy.\nA Pokémon gains up to {amount} EVs\nin Defense.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "def",
+    "amount": 12
+   },
+   "icon": {
+    "shape": "wrapped_candy",
+    "colors": [
+     "#F0D43C"
+    ]
+   }
+  },
+  {
+   "name": "Sour Bar",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Sour Bars",
+   "description": "A big bar of sour candy.\nA Pokémon gains up to {amount} EVs\nin Defense.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "def",
+    "amount": 32
+   },
+   "icon": {
+    "shape": "candy_bar",
+    "colors": [
+     "#F0D43C"
+    ]
+   }
+  },
+  {
+   "name": "Spicy Drop",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Spicy Drops",
+   "description": "A small, spicy candy.\nA Pokémon gains up to {amount} EVs\nin Sp. Atk.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spa",
+    "amount": 4
+   },
+   "icon": {
+    "shape": "drop",
+    "colors": [
+     "#E4483A"
+    ]
+   }
+  },
+  {
+   "name": "Spicy Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Spicy Candies",
+   "description": "A wrapped, spicy candy.\nA Pokémon gains up to {amount} EVs\nin Sp. Atk.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spa",
+    "amount": 12
+   },
+   "icon": {
+    "shape": "wrapped_candy",
+    "colors": [
+     "#E4483A"
+    ]
+   }
+  },
+  {
+   "name": "Spicy Bar",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Spicy Bars",
+   "description": "A big bar of spicy candy.\nA Pokémon gains up to {amount} EVs\nin Sp. Atk.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spa",
+    "amount": 32
+   },
+   "icon": {
+    "shape": "candy_bar",
+    "colors": [
+     "#E4483A"
+    ]
+   }
+  },
+  {
+   "name": "Sweet Drop",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Sweet Drops",
+   "description": "A small, sweet candy.\nA Pokémon gains up to {amount} EVs\nin Sp. Def.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spd",
+    "amount": 4
+   },
+   "icon": {
+    "shape": "drop",
+    "colors": [
+     "#F28CC4"
+    ]
+   }
+  },
+  {
+   "name": "Sweet Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Sweet Candies",
+   "description": "A wrapped, sweet candy.\nA Pokémon gains up to {amount} EVs\nin Sp. Def.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spd",
+    "amount": 12
+   },
+   "icon": {
+    "shape": "wrapped_candy",
+    "colors": [
+     "#F28CC4"
+    ]
+   }
+  },
+  {
+   "name": "Sweet Bar",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Sweet Bars",
+   "description": "A big bar of sweet candy.\nA Pokémon gains up to {amount} EVs\nin Sp. Def.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spd",
+    "amount": 32
+   },
+   "icon": {
+    "shape": "candy_bar",
+    "colors": [
+     "#F28CC4"
+    ]
+   }
+  },
+  {
+   "name": "Minty Drop",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Minty Drops",
+   "description": "A small, minty candy.\nA Pokémon gains up to {amount} EVs\nin Speed.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spe",
+    "amount": 4
+   },
+   "icon": {
+    "shape": "drop",
+    "colors": [
+     "#48CCA0"
+    ]
+   }
+  },
+  {
+   "name": "Minty Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Minty Candies",
+   "description": "A wrapped, minty candy.\nA Pokémon gains up to {amount} EVs\nin Speed.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spe",
+    "amount": 12
+   },
+   "icon": {
+    "shape": "wrapped_candy",
+    "colors": [
+     "#48CCA0"
+    ]
+   }
+  },
+  {
+   "name": "Minty Bar",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Minty Bars",
+   "description": "A big bar of minty candy.\nA Pokémon gains up to {amount} EVs\nin Speed.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "evs": {
+    "stat": "spe",
+    "amount": 32
+   },
+   "icon": {
+    "shape": "candy_bar",
+    "colors": [
+     "#48CCA0"
     ]
    }
   }

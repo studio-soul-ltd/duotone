@@ -13,10 +13,8 @@
 //!   14), not "from a patch"; so the build (src/events/zz_areas.py `check_hand_sets`) refuses a
 //!   set for a species the area's ordinary lists can draw, and the sets stay the patches' in
 //!   practice;
-//! - `loot`: what a wild Pokémon defeated there drops: per rarity a number of `rolls`, each a
-//!   `chance` in percent; each drop an item picked by `weight` among the `items` whose `min`
-//!   rarity the Pokémon has. The translator says it ("The wild Bronzor dropped its Hard
-//!   Stone!", our set message `loot_drop`) and the host has the relay put it in the bag.
+//! - `loot`: what a wild Pokémon defeated there drops, besides the affix items every wild Pokémon
+//!   may drop ([`crate::loot`]).
 //!
 //! Strong wild Pokémon (docs/GAME_FACTS.md "Wild levels": the game makes them in a dungeon,
 //! src/code/field/wild_levels.cpp, and says so through relay `levelCap` bit 14) roll their rarity
@@ -26,14 +24,13 @@
 //! The relay tells the host the battle's zone (mailbox `levelCap` bits 16-27, bit 13 =
 //! [`crate::mailbox::LEVEL_CAP_ZONE`]).
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
-use duo_engine::affixes::Dice;
 use duo_engine::party_tier::{self, Odds, Row, Tier};
 use serde_json::Value;
 
+use crate::loot::Loot;
 use crate::tier_lists::{self, TierLists};
 
 /// Every area file as one JSON array (written by build.rs).
@@ -149,34 +146,6 @@ impl WildSet {
     }
 }
 
-/// What its wild Pokémon drop.
-#[derive(Debug, Clone)]
-pub struct Loot {
-    /// Per rarity (0 plain … 4 Legendary): (chance per roll in percent, rolls).
-    pub drops: [(f64, u32); 5],
-    pub items: Vec<LootItem>,
-}
-
-/// One item a dungeon's Pokémon may drop.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LootItem {
-    /// The game's name ("Hard Stone").
-    pub item: String,
-    pub weight: u32,
-    /// The lowest rarity that may drop it (0 plain … 4 Legendary).
-    pub min: u8,
-}
-
-/// A rarity's number (0 plain … 4 Legendary) from its name (`party_tier::RARITIES`, any case).
-fn rarity_of(name: &str) -> Result<u8> {
-    // Rust note: `position` gives the index of the first match, as an `Option`.
-    party_tier::RARITIES
-        .iter()
-        .position(|r| *r == name.to_lowercase())
-        .map(|r| r as u8)
-        .with_context(|| format!("no rarity {name:?} (one of {:?})", party_tier::RARITIES))
-}
-
 impl Dungeon {
     /// Reads one area file's dungeon settings (`None`: no `wild` section, not a dungeon: the
     /// same test as the game's `IronWildZone`, codebuild's iron_dungeons.h).
@@ -257,109 +226,6 @@ impl Dungeon {
     /// The hand set for a shaking grass / dust cloud Pokémon of this species (battler's name).
     pub fn rustling_set(&self, species: &str) -> Option<&WildSet> {
         self.rustling_sets.iter().find(|s| s.is_for(species))
-    }
-}
-
-impl Loot {
-    fn from_json(l: &Value) -> Result<Loot> {
-        let mut drops = [(0.0, 0); 5];
-        if let Some(o) = l.get("drops").and_then(Value::as_object) {
-            for (k, v) in o.iter().filter(|(k, _)| !k.starts_with('_')) {
-                let chance = v.get("chance").and_then(Value::as_f64).unwrap_or(100.0);
-                let rolls = v.get("rolls").and_then(Value::as_u64).unwrap_or(1) as u32;
-                drops[rarity_of(k)? as usize] = (chance, rolls.min(4));
-            }
-        }
-        let mut items = Vec::new();
-        for it in l.get("items").and_then(Value::as_array).context("no items list")? {
-            let item = it.get("item").and_then(Value::as_str).context("an item without a name")?.to_owned();
-            let weight = it.get("weight").and_then(Value::as_u64).unwrap_or(1) as u32;
-            let min = match it.get("min").and_then(Value::as_str) {
-                Some(m) => rarity_of(m)?,
-                None => 0,
-            };
-            items.push(LootItem { item, weight, min });
-        }
-        Ok(Loot { drops, items })
-    }
-
-    /// What one Pokémon of `rarity` drops (item names, maybe none), from `seed`.
-    pub fn roll(&self, rarity: u8, seed: u64) -> Vec<&str> {
-        self.roll_boosted(rarity, seed, (1, 1))
-    }
-
-    /// [`Loot::roll`] with each roll's chance multiplied by `boost` (a run's Treasure Sense, 3/2:
-    /// crate::runs::loot_boost). A chance past 100 % drops one for sure and rolls the rest for a
-    /// second, so the drops expected grow by exactly `boost`.
-    pub fn roll_boosted(&self, rarity: u8, seed: u64, boost: (u32, u32)) -> Vec<&str> {
-        let mut dice = Dice::new(seed);
-        let (chance, rolls) = self.drops[usize::from(rarity.min(4))];
-        let chance = chance * f64::from(boost.0) / f64::from(boost.1.max(1));
-        // Rust note: `filter` keeps the items this rarity may drop.
-        let pool: Vec<&LootItem> = self.items.iter().filter(|i| i.min <= rarity && i.weight > 0).collect();
-        let total: u64 = pool.iter().map(|i| u64::from(i.weight)).sum();
-        let mut out = Vec::new();
-        for _ in 0..rolls {
-            if total == 0 {
-                continue;
-            }
-            // (a chance of 150 %: one sure drop, then a roll at 50 % for another; each try draws
-            // its percent, so without a boost the dice fall as they always did)
-            let mut left = chance;
-            while dice.percent() < left {
-                left -= 100.0;
-                let mut x = dice.below(total);
-                for i in &pool {
-                    if x < u64::from(i.weight) {
-                        out.push(i.item.as_str());
-                        break;
-                    }
-                    x -= u64::from(i.weight);
-                }
-                if left <= 0.0 {
-                    break;
-                }
-            }
-        }
-        out
-    }
-}
-
-/// A battle's loot: the dungeon's table with its items as the game's numbers, and the battle's
-/// seed (the same battle drops the same things: replays, Engine 11).
-#[derive(Debug, Clone)]
-pub struct LootRoller {
-    pub loot: &'static Loot,
-    pub ids: HashMap<String, u16>,
-    pub seed: u64,
-    /// Each roll's chance multiplied by this (a run's Treasure Sense; (1, 1) without).
-    boost: (u32, u32),
-}
-
-impl LootRoller {
-    /// The battle's loot from a dungeon (`None` when it has no loot), each roll's chance
-    /// multiplied by `boost` (a run's Treasure Sense: crate::runs::loot_boost; (1, 1) without).
-    /// Items the names don't know are left out (the build and a test check them).
-    pub fn new(
-        dungeon: &'static Dungeon,
-        names: &duo_engine::names::Names,
-        seed: u64,
-        boost: (u32, u32),
-    ) -> Option<LootRoller> {
-        let loot = dungeon.loot.as_ref()?;
-        let ids =
-            loot.items.iter().filter_map(|i| Some((i.item.clone(), names.items.id(&i.item)?))).collect();
-        Some(LootRoller { loot, ids, seed, boost })
-    }
-
-    /// The game's item numbers one defeated Pokémon (its ID in the battle, its rarity) drops.
-    pub fn drops(&self, ident: u32, rarity: u8) -> Vec<u16> {
-        let seed = self.seed ^ u64::from(ident + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
-        self.loot
-            .roll_boosted(rarity, seed, self.boost)
-            .into_iter()
-            .filter_map(|n| self.ids.get(n).copied())
-            .collect()
     }
 }
 
@@ -771,24 +637,21 @@ mod tests {
         }
     }
 
+    /// The candies (docs/ITEMS.md "The candies"): small ones first, the larger at higher caps.
     #[test]
-    fn rarer_pokemon_drop_more_and_better() {
-        let loot = Loot::from_json(&serde_json::json!({
-            "drops": {"plain": {"chance": 30, "rolls": 1}, "legendary": {"chance": 100, "rolls": 3}},
-            "items": [{"item": "Potion", "weight": 5}, {"item": "PP Up", "weight": 5, "min": "legendary"}]
-        }))
-        .unwrap();
-        let (mut plain, mut legendary, mut plain_ppup) = (0, 0, 0);
-        for seed in 0..1000u64 {
-            let p = loot.roll(0, seed);
-            plain += p.len();
-            plain_ppup += p.iter().filter(|i| **i == "PP Up").count();
-            legendary += loot.roll(4, seed).len();
+    fn every_dungeon_drops_candies_that_grow_with_the_cap() {
+        let names = duo_engine::names::Names::builtin().unwrap();
+        for d in all() {
+            let largest = |cap| {
+                let items = d.loot.as_ref().unwrap().at_cap(cap).items;
+                items
+                    .iter()
+                    .filter_map(|i| crate::candies::candy_of(names.items.id(&i.item)?))
+                    .map(|c| c.amount)
+                    .max()
+            };
+            assert_eq!([17, 30, 100].map(largest), [Some(4), Some(12), Some(32)], "{}", d.name);
         }
-        assert!((200..400).contains(&plain), "about 30 %: {plain}");
-        assert_eq!(legendary, 3000, "three sure drops each");
-        assert_eq!(plain_ppup, 0, "PP Up only from Legendary ones");
-        assert_eq!(loot.roll(4, 7), loot.roll(4, 7), "the same seed, the same drops");
     }
 
     #[test]

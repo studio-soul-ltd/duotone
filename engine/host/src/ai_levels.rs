@@ -4,9 +4,10 @@
 //!
 //! That file is written by `tools/gen_ai_levels.py` (`make ai-levels`) from src/vgc/teams.json:
 //! Gym trainers play at the Gym level, Gym Leaders / the Elite Four / the Champion at the Leader
-//! level, everyone else at the Route level; a Gym or Leader entry also names its archetype. The
-//! host can't read files on a phone, so the table is compiled in (like the name table): after
-//! `make ai-levels`, rebuild the engine library.
+//! level, everyone else at the Route level, a facility's trainers (Battle Subway, World
+//! Tournament: no entries of their own) at the file's `facility` level; a Gym or Leader entry also
+//! names its archetype. The host can't read files on a phone, so the table is compiled in (like the
+//! name table): after `make ai-levels`, rebuild the engine library.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -25,6 +26,9 @@ struct Entry {
     /// Engine 9: affixes by party slot (src/vgc/teams.json `affixes`).
     #[serde(default)]
     affixes: Vec<Option<SlotAffixes>>,
+    /// The party slot it always brings and leads with (teams.json `leads_with`).
+    #[serde(default)]
+    leads_with: Option<usize>,
 }
 
 /// One trainer Pokémon's hand-set rarity and affixes (keys; "veteran:Normal" names the type).
@@ -40,18 +44,33 @@ pub struct SlotAffixes {
 #[derive(Deserialize)]
 struct File {
     default: String,
+    facility: String,
     trainers: HashMap<String, Entry>,
     /// Every trainer with a party → badges when met (tools/gen_ai_levels.py `trainer_badges`).
     #[serde(default)]
     badges: HashMap<String, u8>,
+    #[serde(default)]
+    at_the_cap: AtTheCap,
+}
+
+/// The dungeon trainers: their teams stand at the player's level cap (docs/TEAMS.md "Dungeon
+/// trainers").
+#[derive(Deserialize, Default)]
+struct AtTheCap {
+    /// The level cap by badges.
+    caps: Vec<u8>,
+    trainers: Vec<u32>,
 }
 
 /// The parsed table: trainer id → (level, archetype), and the level of everyone not listed.
 struct Table {
     default: Level,
+    facility: Level,
     trainers: HashMap<u32, (Level, Archetype)>,
     affixes: HashMap<u32, Vec<Option<SlotAffixes>>>,
+    leads_with: HashMap<u32, usize>,
     badges: HashMap<u32, u8>,
+    at_the_cap: AtTheCap,
 }
 
 fn table() -> &'static Table {
@@ -75,8 +94,18 @@ fn table() -> &'static Table {
             .filter(|(_, e)| !e.affixes.is_empty())
             .filter_map(|(id, e)| Some((id.parse().ok()?, e.affixes.clone())))
             .collect();
+        let leads_with =
+            file.trainers.iter().filter_map(|(id, e)| Some((id.parse().ok()?, e.leads_with?))).collect();
         let badges = file.badges.iter().filter_map(|(id, &b)| Some((id.parse().ok()?, b))).collect();
-        Table { default: Level::parse(&file.default).unwrap_or(Level::Route), trainers, affixes, badges }
+        Table {
+            default: Level::parse(&file.default).unwrap_or(Level::Route),
+            facility: Level::parse(&file.facility).unwrap_or(Level::Gym),
+            trainers,
+            affixes,
+            leads_with,
+            badges,
+            at_the_cap: file.at_the_cap,
+        }
     })
 }
 
@@ -84,6 +113,17 @@ fn table() -> &'static Table {
 pub fn for_trainer(trainer: u32) -> (Level, Archetype) {
     let t = table();
     t.trainers.get(&trainer).copied().unwrap_or((t.default, Archetype::Balance))
+}
+
+/// The party slot this trainer always brings and leads with in a Pick four double battle
+/// (`duo_engine::ai::AiConfig::leads_with`). `None` = it chooses freely.
+pub fn leads_with(trainer: u32) -> Option<usize> {
+    table().leads_with.get(&trainer).copied()
+}
+
+/// The AI level of every trainer met in a facility (`host::BattleKind::Facility`).
+pub fn facility() -> Level {
+    table().facility
 }
 
 /// A trainer's Pokémon's hand-set affixes (Engine 9): by its party slot when the species there
@@ -102,7 +142,16 @@ pub fn affixes_by_slot(trainer: u32, slot: usize) -> Option<&'static SlotAffixes
 
 /// The badges the player has when meeting this trainer: its Pokémon's EV ceiling
 /// (crate::ev_ceiling). `None` = not in the table (no EVs given).
-pub fn badges_for(trainer: u32) -> Option<u8> {
+///
+/// `lowest`: the lowest level on its team now. A dungeon trainer's lowest stands at the player's
+/// level cap, so it says how far the player is: the fewest badges whose cap reaches it. (One with its
+/// old fixed team, in a build without dungeon levels, comes out as in the table.)
+pub fn badges_for(trainer: u32, lowest: u8) -> Option<u8> {
+    let AtTheCap { caps, trainers } = &table().at_the_cap;
+    if trainers.contains(&trainer) && !caps.is_empty() {
+        let badges = caps.iter().position(|&cap| lowest <= cap).unwrap_or(caps.len() - 1);
+        return Some(badges as u8);
+    }
     table().badges.get(&trainer).copied()
 }
 
@@ -119,11 +168,32 @@ mod tests {
     }
 
     #[test]
+    fn only_elesa_always_leads_with_the_same_pokemon() {
+        let mut told: Vec<u32> = table().leads_with.keys().copied().collect();
+        told.sort_unstable();
+        assert_eq!(told, [153, 767], "Elesa and her Challenge Mode team; more only with Playwright's yes");
+        assert_eq!(leads_with(153), Some(0)); // Pachirisu
+        assert_eq!(leads_with(157), None, "Roxie's Foongus has Rage Powder; she chooses freely");
+    }
+
+    #[test]
     fn trainers_are_met_with_their_gyms_badges() {
-        assert_eq!(badges_for(156), Some(0)); // Cheren
-        assert_eq!(badges_for(164), Some(0)); // Route 20, Floccesy side
-        assert_eq!(badges_for(16), Some(0), "the Woods boss: its area's party, not the old trainer's");
-        assert_eq!(badges_for(157), Some(1)); // Roxie
-        assert_eq!(badges_for(341), Some(8)); // Champion Iris
+        assert_eq!(badges_for(156, 17), Some(0)); // Cheren
+        assert_eq!(badges_for(164, 50), Some(0), "Route 20, Floccesy side, whatever its level");
+        assert_eq!(badges_for(16, 16), Some(0), "the Woods boss: its area's party, not the old trainer's");
+        assert_eq!(badges_for(157, 24), Some(1)); // Roxie
+        assert_eq!(badges_for(341, 65), Some(8)); // Champion Iris
+    }
+
+    #[test]
+    fn a_dungeon_trainers_level_says_the_badges() {
+        let AtTheCap { caps, trainers } = &table().at_the_cap;
+        assert_eq!(caps.len(), 9);
+        for &trainer in trainers {
+            assert_eq!(badges_for(trainer, 14), table().badges.get(&trainer).copied(), "its fixed team");
+            assert_eq!(badges_for(trainer, caps[0]), Some(0));
+            assert_eq!(badges_for(trainer, caps[4]), Some(4));
+            assert_eq!(badges_for(trainer, 90), Some(8), "after the League");
+        }
     }
 }

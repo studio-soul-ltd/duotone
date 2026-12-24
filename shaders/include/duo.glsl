@@ -4,8 +4,16 @@
 // Perceived brightness of a colour (Rec. 709 weights).
 float duo_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-// A repeatable pseudo-random number 0..1 for a 2D point.
-float duo_hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// A repeatable pseudo-random number 0..1 (never 1) for a 2D point, by its 256ths. Whole numbers all the
+// way, so every card gives the same one: with the usual fract(sin(...) * 43758.5) two cells got different
+// numbers for the corner they share on a Radeon, and the noise broke along straight lines.
+float duo_hash(vec2 p) {
+    highp uvec2 q = uvec2(ivec2(floor(p * 256.0 + 0.5)));
+    highp uint h = q.x * 0x9E3779B1u + (q.y ^ (q.y >> 16)) * 0x85EBCA77u;
+    h = (h ^ (h >> 15)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12)) * 0x297A2D39u;
+    return float((h ^ (h >> 15)) >> 8) / 16777216.0;
+}
 
 // Smooth value noise 0..1 for a 2D point (duo_hash on the whole-number corners, blended).
 float duo_noise(vec2 p) {

@@ -351,6 +351,29 @@ fn a_bag_item_is_taken_through_relay_request_3() {
 }
 
 #[test]
+fn a_wild_drop_goes_through_request_3_and_a_full_bag_doesnt_end_the_battle() {
+    // a Legendary Patrat on Route 19 (zone 128): it drops an affix item (docs/CURRENCY_ITEMS.md)
+    let (engine, data) = loaded();
+    let ready = EngineState::Ready(&engine, &data);
+    for bag_full in [false, true] {
+        let rarity = duo_engine::affixes::roll_set(4, &[0], &mut duo_engine::affixes::Dice::new(1));
+        let foe = GameMon { affixes: rarity, ..patrat(12, 3) };
+        let mut game = Game::new(vec![tepig(0, 60)], vec![foe], 1, vec![vec![Act::Fight(0, 1)]; 8]);
+        game.zone = Some(128);
+        game.bag_room = bag_full.then_some(0);
+        let mut ds = Ds::new(game, SETUP_WILD, RULE_SINGLE);
+        let mut link = link();
+        ds.start_battle();
+        play(&mut ds, &mut link, ready);
+        assert_eq!(ds.phase, Phase::Ending, "bag full: {bag_full}");
+        assert_eq!(ds.clients.given.len(), usize::from(!bag_full), "{:?}", link.take_notes());
+        // (the relay's request word: add one, and say when there is no room)
+        let word = TAKE_ITEM_GIVE | TAKE_ITEM_CHECK | 1;
+        assert_eq!(ds.box_writes(0).iter().filter(|w| **w == (OFF_SIZE, word)).count(), 1);
+    }
+}
+
+#[test]
 fn the_mega_button_reaches_the_battle() {
     let (engine, data) = loaded();
     let ready = EngineState::Ready(&engine, &data);
@@ -442,6 +465,35 @@ fn a_dungeon_pokemons_hand_set_is_written_into_every_copy_of_its_record() {
     }
     // and nothing else was touched: our own Tepig's record is as the game made it
     assert_eq!(read_record(&ds, RECORDS, true).unwrap().moves[0], TACKLE);
+}
+
+// --- a story companion's wild battle (docs/GAME_FACTS.md "A companion on the road") -----------------
+
+/// A story character as our ally's trainer (one of Hugh's teams).
+const HUGH: u32 = 368;
+
+#[test]
+fn a_companions_wild_battle_is_hosted_and_its_record_has_all_four_pokemon() {
+    let (engine, data) = loaded();
+    let ready = EngineState::Ready(&engine, &data);
+    let clients = vec![
+        (vec![tepig(0, 60)], vec![0]),
+        (vec![patrat(12, 5), patrat(13, 5)], vec![1, 3]),
+        (vec![tepig(6, 60), tepig(7, 60)], vec![2]),
+    ];
+    let mut ds = Ds::new(Game::double_of(clients, vec![]), SETUP_WILD, RULE_DOUBLE);
+    ds.ally = Some(HUGH);
+    const SEED: u64 = 0xA117; // (its record is found by it: the recorder is the whole program's)
+    let mut link = Link::new(LinkSettings { seed: Some(SEED), ..LinkSettings::default() });
+    ds.start_battle();
+    play(&mut ds, &mut link, ready);
+    assert_eq!(ds.clients.ended.as_ref().map(|e| e.0), Some(RESULT_WON), "{:?}", link.take_notes());
+    let records = duo_engine_host::recorder::all();
+    let record = records.iter().find(|r| r["setup"]["seed"] == SEED).expect("this battle's record");
+    let view = &record["meta"]["views"][0]["mons"];
+    let out: Vec<_> =
+        view.as_array().unwrap().iter().map(|m| (m["player"].clone(), m["place"].clone())).collect();
+    assert_eq!(out, [("me", 0), ("foe", 0), ("foe", 1), ("ally", 0)].map(|(p, n)| (p.into(), n.into())));
 }
 
 // --- Pick four's team preview screen (IronEngine.cpp `hostPreview`) --------------------------------
