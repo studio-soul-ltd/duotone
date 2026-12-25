@@ -1,6 +1,6 @@
 # Download and get started
 
-Three steps: dump your cartridge, install the app, pick your dump. The app does the rest.
+Three steps: dump your cartridge, install the Duotone Client, pick your dump. The client does the rest.
 
 **Downloads:** [github.com/studio-soul-ltd/duotone/releases/latest](https://github.com/studio-soul-ltd/duotone/releases/latest). Every version is there, newest at the top.
 
@@ -13,8 +13,8 @@ Three steps: dump your cartridge, install the app, pick your dump. The app does 
 - **An Android phone or tablet**, **a Windows 10 or 11 PC** (64-bit), or **a Mac with Apple
   Silicon** (M1 or newer) on macOS 26 or later.
 
-We never hand out the game, and the app contains none of it. It builds Duotone from your copy, on
-your device, and nothing is sent anywhere.
+We never hand out the game, and the client contains none of it. It builds Duotone from your copy, on
+your device, and your game file is never sent anywhere.
 
 ## 1. Dump your cartridge
 
@@ -29,17 +29,17 @@ Either way you get a `.nds` file of about 512 MB. Keep it somewhere safe.
 
 > **Your own cartridge only**
 >
-> Don't download the game from a website. It's not yours to download, and the app checks the file
+> Don't download the game from a website. It's not yours to download, and the client checks the file
 > anyway: a trimmed, patched or damaged copy won't work. A clean dump of your own cartridge will.
 
-## 2. Install the app
+## 2. Install the client
 
 ### Android
 
 1. Download `Duotone-<version>-android.apk` from [the releases page](https://github.com/studio-soul-ltd/duotone/releases/latest).
 2. Open it. Android will ask whether to **allow installing unknown apps** from your browser or file
    manager. Allow it for that app, then go back and tap **Install**.
-3. Put your Black 2 `.nds` file anywhere on the phone (Downloads is fine). The app asks you to pick
+3. Put your Black 2 `.nds` file anywhere on the phone (Downloads is fine). The client asks you to pick
    it on its first start.
 
 Why "unknown apps"? Duotone isn't on the Play Store, and won't be. Android asks this for any app
@@ -97,9 +97,7 @@ Your PC needs to be 64-bit Windows 10 or 11. Nearly every PC from the last ten y
    and names ready. That takes about ten seconds.
 4. The save screen comes up. Pick an empty slot to start a new game.
 
-It only does this once. After that the app opens straight to your saves.
-
-[screenshot: the "Setting up Duotone" page]
+It only does this once. After that the client opens straight to your saves.
 
 ## Your saves
 
@@ -152,7 +150,12 @@ Pick the `.nds` file itself: unzip it first, and not the `.sav`.
 
 ### A black screen, a freeze, or something odd in a battle
 Open the menu and go to **More → Debug report** (or press F11 on a computer). It saves what just happened:
-the game's memory and what the app was doing, no personal details. If it crashes, the app makes
-one by itself. You'll find them in the `build/debug/` folder next to your saves. Send me the folder
+the game's memory (your trainer name and team are in there) and what the client was doing.
+You'll find them in the `build/debug/` folder next to your saves. Send me the folder
 and say what you were doing: open an issue on [GitHub](https://github.com/studio-soul-ltd/duotone/issues)
 and attach the folder as a zip.
+
+### It crashed or froze
+It asks if you want to send a report, right away or the next time you open it. Nothing is sent unless you press **Send**.
+A report holds what the game was doing, your trainer name and team, your last few battles, and what kind
+of device you have. It doesn't hold your files, your location or anything about your accounts.
