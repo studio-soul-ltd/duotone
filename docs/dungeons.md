@@ -5,9 +5,8 @@ from the rest of the game, on purpose. They're where you go to level up, hunt fo
 fill your bag before the first Gym.
 
 - **Floccesy Woods**, through the trees past Floccesy Ranch. Something old lives at the end of it.
-- **The Rift Grotto**, a crystal cave off Route 20. Something strange lives at the end of that one.
-
-[screenshot: Floccesy Woods]
+- **The Rift Grotto**, a crystal cave by the gate to Virbank City. Something strange lives at the end
+  of that one.
 
 ## What's different in a dungeon
 
@@ -20,16 +19,22 @@ fill your bag before the first Gym.
 
 | Rarity | Routes | Dungeons |
 |---|---|---|
-| Plain | 85 in 100 | 40 in 100 |
-| Trained | 10 in 100 | 30 in 100 |
-| Gifted | 4 in 100 | 20 in 100 |
-| Champion | about 1 in 100 | 8 in 100 |
-| Legendary | 1 in 1,000 | 2 in 100 |
+| Plain | 85 in 100 | 60 in 100 |
+| Trained | 10 in 100 | 25 in 100 |
+| Gifted | 4 in 100 | 11 in 100 |
+| Champion | about 1 in 100 | 3 or 4 in 100 |
+| Legendary | 1 in 1,000 | 1 in 200 |
 
+  That's with an ordinary team. If all six of yours have a rarity, you'll meet more of the rare ones.
   What rarity means is on the [affixes page](affixes.md).
 
-- **The Pokémon are tougher.** A few levels above the routes', and the rare ones in each place are
-  worth catching. Some of them help against what waits at the end.
+- **Some are strong.** About one in three normal encounters is a strong one: a little above your best
+  Pokémon, and always with an affix. The card at the top
+  shows the levels when you walk in.
+- **The trainers keep up with you.** They stand at your level cap. Beat them and they leave, but they
+  come back after every badge.
+- **Good catches.** The rare ones in each place are worth catching. Some of them help against what
+  waits at the end.
 
 ## Loot
 
@@ -50,22 +55,26 @@ Plain ones drop the everyday stuff: Berries, Potions, Poké Balls. The good item
 Rare Candies and PP Ups, only come from the rarer ones. Each dungeon has its own table, so the
 woods and the cave drop different things.
 
+**EV candies** drop in both. There's one flavour for each stat, in three sizes, and the bigger ones
+come from the rarer Pokémon.
+
 There are items lying around too. Look in the corners.
 
 ## Shaking grass and dust clouds
 
 The woods have **shaking grass**, the cave has **dust clouds**. Walk into one and you meet
-something you won't find in the normal grass (a dust cloud sometimes holds an item instead).
-These Pokémon are always at least Gifted, and they come with a
-proper moveset. Treat them like a trainer battle, not a wild one.
+something you won't find in the normal grass (a dust cloud often holds an item instead).
+These Pokémon are always strong ones, at least Trained, and they come
+with a proper moveset. Treat them like a trainer battle, not a wild one.
 
 ## The boss
 
 Each dungeon ends in a **boss fight**. It's tough. Bring a full team and a plan. Win, and you get
 a chance to catch the boss.
 
-Beat both and you might notice something in your bag. It doesn't do anything yet. It will.
+If you turned the Pocket Dimension on when you started, each boss leaves something behind for it.
 
 ## In co-op
 
-Dungeons are **one player at a time**. Your friend waits outside until you're back.
+Floccesy Woods takes **one player at a time**. Your friend waits outside until you're back. The Rift
+Grotto has no such rule for now.
