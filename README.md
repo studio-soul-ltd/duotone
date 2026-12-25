@@ -24,7 +24,6 @@ beat it, and you can play the whole thing with a friend.
   <img src=".github/readme/cards/card-world.png" width="49%" alt="World Changes: two dungeons before Cheren. Loot and a boss in each.">
   <img src=".github/readme/cards/card-coop.png" width="49%" alt="Co-op: two players, two saves, one world. Fight together, or against each other. Room code online, or the same Wi-Fi. Phone and PC play together.">
   <img src=".github/readme/cards/card-qol.png" width="49%" alt="Quality of life: every menu redrawn. Touch, controller or keyboard. Instant text, fast forward. Presets: skip the intro, turn the extras off.">
-  <img src=".github/readme/cards/card-coming.png" width="49%" alt="Coming: the other 7 Gyms, Roxie next. iPhone and iPad through AltStore.">
 </p>
 
 
@@ -33,12 +32,24 @@ beat it, and you can play the whole thing with a friend.
 This is Duotone! A free remix / retelling of Black 2.
 
 It's small on purpose as I'm trying to focus on adding new content every Gym or so. So far we've got
-basic co-op going, the new battle engine with its trainer AI, and obviously the affixes! All up to
-Cheren, not to mention the two dungeons!
+co-op, the new battle engine with its trainer AI, and obviously the affixes. The first four Gyms are
+done, from Cheren to Elesa, and there are two dungeons on the way.
 
 I aim to get new content in every few weeks, similar to the Path of Exile model.
 
 Not monetising this at all.
+
+### New in 0.2.5
+
+- **Two new Gyms: Burgh and Elesa.** Both are redone from the ground up, with new teams and new tactics.
+- **The road to Castelia's Gym is redone as well.** Every trainer on it drops a clue.
+- **Mega Evolution for your own Pokémon,** once you've beaten Elesa.
+- **Sunlight, shadows, clouds and moving water.** Off, Subtle or Strong, your choice. They're off on
+  phones for now.
+- **New things to find:** Mega Stones from wild Pokémon, items that change affixes, and candies that
+  raise EVs.
+
+Everything that changed is in the [release notes](https://github.com/studio-soul-ltd/duotone/releases/latest).
 
 > [!NOTE]
 > **Heads up: Duotone's code is written with AI.** The art isn't. If that's a dealbreaker, no
@@ -66,6 +77,8 @@ pick a target, so you're never guessing.
 Gyms in my remix will each have a VGC archetype. Trainers on your way to them will drop clues on
 what they are and how to beat them, in character of course.
 
+Four Gyms are done so far: Cheren, Roxie, Burgh and Elesa.
+
 A Youngster half-remembers what his dad said to him. A Lass talks about Cheren having a "cute purple kitty". Work it out and the Gym gets a lot easier.
 
 <p align="center"><img src=".github/readme/media/pick_four.gif" alt="Choosing four of six Pokémon before a Gym battle" width="100%"></p>
@@ -77,6 +90,9 @@ Wild Pokémon can roll a tier and carry affixes.
 Some are Trained, some Gifted, a few Champion, and one in a thousand is Legendary.
 
 A foe's affixes stay hidden until it shows them to you in battle.
+
+Not happy with a roll? Wild Pokémon with an affix sometimes carry an item that adds, removes or
+rerolls one.
 
 <p align="center"><img src=".github/readme/cards/card-affixes.png" alt="A name with two affixes reads like Touched by Dialga Riolu the Swift. Everyday: the Swift, Kissed by Zekrom, the Medic. Rare: Touched by Dialga, Dreamt by Darkrai, the Trickster." width="100%"></p>
 
@@ -104,6 +120,9 @@ and problem solving! But I won't spoil any more.
 
 Floccesy Woods and the Rift Grotto. No spoilers.
 
+They're worth going back to. The trainers in there stand at your level cap, and they return after
+every badge.
+
 <p align="center"><img src=".github/readme/media/trainer_leaves.gif" alt="A trainer leaving through a ring of light after losing" width="100%"></p>
 
 
@@ -122,6 +141,11 @@ Max IVs for everything, a level cap, and a support Pokémon from Bianca to make 
 
 <p align="center"><img src=".github/readme/media/presets.gif" alt="The new-game page: Duotone, Closer to Black 2, or Custom" width="100%"></p>
 
+
+### What's next
+
+The rest of the road: the last four Gyms and the Elite Four. An iPhone and iPad version, through
+AltStore, is planned too.
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 
