@@ -18,13 +18,16 @@ Trained Pokémon only ever gets common and uncommon ones.
 
 Rarity says how many affixes a Pokémon has.
 
-| Rarity | Affixes | How often in the wild |
+| Rarity | Affixes | How often on a route |
 |---|---|---|
 | Plain | none | 85 in 100 |
 | Trained | 1–2 | 1 in 10 |
 | Gifted | 2–4 | 1 in 25 |
 | Champion | 4–6 | about 1 in 100 |
 | Legendary | 6–8 | 1 in 1,000 |
+
+That's with an ordinary team. If all six of your Pokémon are Trained or better, the rare ones turn up
+more often, and more again if all six are Gifted, Champion or Legendary.
 
 Rarity has nothing to do with legendary Pokémon. Any species can roll any rarity, from a Patrat
 up. The [dungeons](dungeons.md) roll the rarer ones far more often.
@@ -36,7 +39,7 @@ rarer it is.
 
 - **A Pokémon you catch keeps its roll.** In the PC, in trades and in co-op. Its affixes are
   stored in the Pokémon itself.
-- **Trainers' Pokémon** have affixes too. They're picked by hand for each team, not rolled.
+- **Some trainers' Pokémon** have affixes too. They're picked by hand for each team, not rolled.
 - **A foe's affixes stay hidden** until they do something. Then the game says so ("Its attacks may
   burn…"), and from then on it's shown.
 
@@ -46,6 +49,12 @@ rarer it is.
 - **Tap an HP box** (or press L) for the list. For a foe it says how many you've seen, like "1
   shown of 4–6", so you know what's still to come.
 - Your own Pokémon's **summary card** is in its tier colour and has a tab with all its affixes.
+
+## Changing them
+
+Wild Pokémon with an affix sometimes carry an item that changes affixes. Knock one out, anywhere, and
+it may leave it behind. The rarer the Pokémon, the better the chance. Some add an affix, some remove
+one, some reroll. The game shows you what it'll do before you use it.
 
 ## Don't want them?
 
