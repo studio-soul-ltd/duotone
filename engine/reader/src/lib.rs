@@ -26,6 +26,7 @@
 pub mod battle;
 pub mod bytes;
 pub mod edit;
+pub mod ev_memory;
 pub mod growth;
 pub mod heap;
 pub mod mailbox;

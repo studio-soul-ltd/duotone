@@ -103,14 +103,19 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
         let state = MAIN_RAM + 0x1000 + GameData::PLAYER_STATE;
         put32(&mut ram, 0x1000 + GameData::PARTY_POINTER as usize, party_addr);
         let (mut records, mut print) = (vec![0u8; PARTY_RECORDS_BYTES], 0);
-        assert_eq!(duo_party_read(&mem, state, records.as_mut_ptr(), &mut print), 2);
+        // (the stamp is the game's: src/code/coop/party_stamp.h)
+        let stamp = duo_reader::shared_party::stamp(
+            &ram[(party_addr - MAIN_RAM) as usize + 8..][..PARTY_RECORDS_BYTES / 3],
+        );
+        assert_eq!(duo_party_read(&mem, state, stamp ^ 1, records.as_mut_ptr(), &mut print), -1, "half open");
+        assert_eq!(duo_party_read(&mem, state, stamp, records.as_mut_ptr(), &mut print), 2);
         let first = PartyBytes::from_party_mon(0x1234_5678, &tepig(), 24).encode();
         assert_eq!(records[..first.len()], first);
         assert_ne!(print, 0);
         assert_eq!(duo_party_print(records.as_ptr(), 2), print);
         assert_ne!(duo_party_print(records.as_ptr(), 1), print);
         assert_eq!(duo_party_print(records.as_ptr(), 7), 0);
-        assert_eq!(duo_party_read(&mem, 0, records.as_mut_ptr(), &mut print), -1, "not on a map");
+        assert_eq!(duo_party_read(&mem, 0, stamp, records.as_mut_ptr(), &mut print), -1, "not on a map");
 
         // a record's bytes changed (the EV training, the tests' party boost): EVs, then a level
         let mut rec = PartyBytes::from_party_mon(0x1234_5678, &tepig(), 24).encode();
@@ -232,4 +237,23 @@ fn the_structs_are_laid_out_as_duo_engine_h_says() {
     assert_eq!(std::mem::size_of::<DuoEncounter>(), 8);
     // (three pointers: user, read, write)
     assert_eq!(std::mem::size_of::<DuoGameMemory>(), 3 * std::mem::size_of::<usize>());
+}
+
+/// The Stats pages' call: the Swift (27) changes the Speed and is named for it; no affixes change
+/// nothing; a null pointer is refused.
+#[test]
+fn the_app_gets_a_pokemons_stats_with_its_affixes() {
+    let stats = [40u16, 30, 31, 80, 33, 34];
+    let (mut out, mut by) = ([0u16; 6], [9u8; 6]);
+    // SAFETY: every pointer is to a live array of the size the call asks for, or null where said.
+    unsafe {
+        let ids = [27u8];
+        assert_eq!(duo_affix_stats(ids.as_ptr(), 1, stats.as_ptr(), out.as_mut_ptr(), by.as_mut_ptr()), 1);
+        assert_eq!(out, [40, 30, 31, 92, 33, 34]);
+        assert_eq!(by, [0, 0, 0, 27, 0, 0]);
+        let none = std::ptr::null();
+        assert_eq!(duo_affix_stats(none, 0, stats.as_ptr(), out.as_mut_ptr(), by.as_mut_ptr()), 0);
+        assert_eq!((out, by), (stats, [0; 6]));
+        assert_eq!(duo_affix_stats(none, 1, stats.as_ptr(), out.as_mut_ptr(), by.as_mut_ptr()), -1);
+    }
 }

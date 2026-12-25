@@ -550,6 +550,49 @@ fn swift_is_faster() {
 }
 
 #[test]
+fn the_screens_show_the_lasting_stat_changes() {
+    let id = |key: &str| affixes::table().by_key(key).unwrap().id;
+    let stats = [120, 50, 41, 35, 60, 43];
+    // the Swift: Speed 35 -> 40, the number `swift_is_faster` proves in battle
+    let swift = affixes::lasting_stats(&[id("swift")], stats);
+    assert_eq!(swift.stats, [120, 50, 41, 40, 60, 43]);
+    assert_eq!(swift.by, [0, 0, 0, id("swift"), 0, 0]);
+    // the Stout: both defenses, rounded down (45.1 and 47.3)
+    let stout = affixes::lasting_stats(&[id("stout")], stats);
+    assert_eq!(stout.stats, [120, 50, 45, 35, 60, 47]);
+    assert_eq!(stout.by, [0, 0, id("stout"), 0, 0, id("stout")]);
+    // both at once, beside one that changes no stat
+    let both = affixes::lasting_stats(&[id("dialga"), id("swift"), id("stout")], stats);
+    assert_eq!(both.stats, [120, 50, 45, 40, 60, 47]);
+    // every other affix leaves the page alone: what it does depends on the battle (the Survivor)
+    for def in affixes::table().affixes.iter().filter(|d| d.key != "swift" && d.key != "stout") {
+        let same = affixes::lasting_stats(&[def.id], stats);
+        assert_eq!((same.stats, same.by), (stats, [0; 6]), "{}", def.key);
+    }
+    assert_eq!(affixes::lasting_stats(&[], stats).stats, stats);
+    // a low stat that rounds back to what it was isn't named as changed (9.9 -> 9; 6.9 -> 6)
+    let low = affixes::lasting_stats(&[id("stout"), id("swift")], [20, 9, 9, 6, 9, 10]);
+    assert_eq!((low.stats, low.by), ([20, 9, 9, 6, 9, 11], [0, 0, 0, 0, 0, id("stout")]));
+}
+
+/// A new affix that works on a stat makes someone decide whether the screens show it: the ones there
+/// are today (the Survivor's depends on its HP, so it isn't shown).
+#[test]
+fn the_affixes_that_work_on_a_stat_are_known() {
+    let effects: serde_json::Value =
+        serde_json::from_str(include_str!("../data/affix_effects.json")).unwrap();
+    let on_a_stat = |key: &str| {
+        let callbacks = effects[key]["callbacks"].as_object();
+        let stats = ["on_modify_atk", "on_modify_def", "on_modify_spe", "on_modify_spa", "on_modify_spd"];
+        callbacks.is_some_and(|c| stats.iter().any(|s| c.contains_key(*s)))
+    };
+    let mut keys: Vec<_> =
+        affixes::table().affixes.iter().map(|d| d.key.as_str()).filter(|k| on_a_stat(k)).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["stout", "survivor", "swift"]);
+}
+
+#[test]
 fn marksman_hits_more() {
     let mut plain = 0;
     let mut with = 0;

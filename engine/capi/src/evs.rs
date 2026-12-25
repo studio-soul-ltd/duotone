@@ -12,8 +12,9 @@
 
 use std::ffi::c_int;
 
-use duo_engine_host::ev_ceiling;
+use duo_engine_host::{ev_ceiling, ev_change};
 use duo_pocket::growth;
+use duo_reader::mon::PartyBytes;
 
 /// The most EVs one stat may hold (252), and all six (510): the game's limits everywhere.
 #[unsafe(no_mangle)]
@@ -57,9 +58,90 @@ pub unsafe extern "C" fn duo_ev_room(evs: *const u8, stat: c_int, ceiling: u16) 
     growth::ev_room(u16::from(evs[stat]), total, ceiling)
 }
 
+/// One stat of a Pokémon and where the player may set its EVs (`DuoEvRow`;
+/// docs/ITEMS.md "Changing EVs").
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DuoEvRow {
+    pub now: u8,
+    /// The most it ever had.
+    pub reached: u8,
+    /// The most it may be set to now; 0 is always the least.
+    pub most: u8,
+    /// One press less and one press more (`now` itself at the end).
+    pub less: u8,
+    pub more: u8,
+    /// What holds `most`: DUO_EV_STOP_*.
+    pub stop: u8,
+}
+
+/// The six stats (game order) of the Pokémon in a record (220 or 136 bytes, as in RAM) under the
+/// player's `ceiling` ([`duo_ev_ceiling`]). 1 = `out` is filled; 0 = no Pokémon, an Egg or bad
+/// arguments (nothing written).
+///
+/// # Safety
+/// `record` is null or points at `len` readable bytes; `out` is null or points at 6 writable
+/// `DuoEvRow`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_ev_rows(
+    record: *const u8,
+    len: usize,
+    ceiling: u16,
+    out: *mut DuoEvRow,
+) -> c_int {
+    if record.is_null() || out.is_null() {
+        return 0;
+    }
+    // SAFETY: checked non-null above; the caller promises `len` readable bytes.
+    let record = unsafe { std::slice::from_raw_parts(record, len) };
+    let Ok((p, _)) = PartyBytes::decode_record(record) else { return 0 };
+    if p.species() == 0 || p.is_egg() {
+        return 0;
+    }
+    let e = p.evs();
+    let rows =
+        ev_change::rows([e.hp, e.atk, e.def, e.spe, e.spa, e.spd], p.evs_reached().map(u16::from), ceiling);
+    // (every number is one stat's EVs: a record holds them in a byte)
+    let rows = rows.map(|r| DuoEvRow {
+        now: r.now as u8,
+        reached: r.reached as u8,
+        most: r.most as u8,
+        less: r.less as u8,
+        more: r.more as u8,
+        stop: r.stop as u8,
+    });
+    // SAFETY: checked non-null above; the caller promises room for 6 rows.
+    unsafe { std::ptr::copy_nonoverlapping(rows.as_ptr(), out, rows.len()) };
+    1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use duo_engine::party::{PartyMon, Stats};
+    use duo_reader::ev_memory;
+
+    #[test]
+    fn a_records_rows() {
+        let evs = Stats { hp: 40, atk: 0, ..Stats::default() };
+        let mon = PartyMon { species: 495, evs, ..PartyMon::default() };
+        let mut p = PartyBytes::from_party_mon(7, &mon, 30);
+        p.blocks[0][0x16..0x1B].copy_from_slice(&ev_memory::pack([0, 252, 0, 0, 0, 0]));
+        let record = p.encode();
+        let mut rows = [DuoEvRow::default(); 6];
+        // SAFETY: the record is `record.len()` readable bytes, `rows` six writable rows.
+        let ask = |record: &[u8], rows: &mut [DuoEvRow; 6]| unsafe {
+            duo_ev_rows(record.as_ptr(), record.len(), 60, rows.as_mut_ptr())
+        };
+        assert_eq!(ask(&record, &mut rows), 1);
+        assert_eq!(rows[0], DuoEvRow { now: 40, reached: 40, most: 40, less: 36, more: 40, stop: 0 });
+        assert_eq!(rows[1], DuoEvRow { now: 0, reached: 252, most: 60, less: 0, more: 4, stop: 1 });
+        assert_eq!(ask(&record[..100], &mut rows), 0, "not a record");
+        p.blocks[1][0x13] |= 0x40;
+        assert_eq!(ask(&p.encode(), &mut rows), 0, "an Egg");
+        // SAFETY: null pointers are allowed.
+        assert_eq!(unsafe { duo_ev_rows(std::ptr::null(), 220, 60, rows.as_mut_ptr()) }, 0);
+    }
 
     #[test]
     fn the_app_gets_the_hosts_numbers() {

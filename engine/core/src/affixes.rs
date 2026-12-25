@@ -217,6 +217,89 @@ pub fn conditions() -> Result<HashMap<Id, ConditionData>> {
     Ok(out)
 }
 
+/// The callbacks that change a stat, with that stat's place in the game's order (HP, Attack,
+/// Defense, Speed, Sp. Atk, Sp. Def).
+const STAT_CALLBACKS: [(&str, &str, usize); 5] = [
+    ("on_modify_atk", "atk", 1),
+    ("on_modify_def", "def", 2),
+    ("on_modify_spe", "spe", 3),
+    ("on_modify_spa", "spa", 4),
+    ("on_modify_spd", "spd", 5),
+];
+
+/// One affix's lasting change of one stat: times `num` / `den`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StatBoost {
+    affix: u8,
+    stat: usize,
+    num: u32,
+    den: u32,
+}
+
+/// Every lasting stat change of the affixes, read from their rules: a stat callback that is the
+/// one line `return $spe * a/b` (or a whole number), with no condition. One that depends on the battle (the
+/// Survivor's, below half its HP) isn't lasting. So a new affix written that way counts by itself.
+fn lasting_boosts() -> &'static [StatBoost] {
+    static B: OnceLock<Vec<StatBoost>> = OnceLock::new();
+    B.get_or_init(|| {
+        let effects: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(EFFECTS).expect("engine/core/data/affix_effects.json is valid");
+        let mut out = Vec::new();
+        for def in &table().affixes {
+            let Some(callbacks) = effects.get(&def.key).and_then(|e| e.get("callbacks")) else { continue };
+            for (callback, stat_name, stat) in STAT_CALLBACKS {
+                let Some([line]) = callbacks.get(callback).and_then(|c| c.as_array()).map(Vec::as_slice)
+                else {
+                    continue;
+                };
+                // Rust note: `and_then` goes on only while there is a value: any step that finds
+                // something else ends in `None`, and the callback is passed over.
+                let boost = line
+                    .as_str()
+                    .and_then(|l| fill(l, &def.numbers).ok())
+                    .and_then(|l| l.strip_prefix(&format!("return ${stat_name} * ")).map(str::to_owned))
+                    .and_then(|f| {
+                        let (num, den) = f.split_once('/').unwrap_or((&f, "1"));
+                        Some((num.trim().parse().ok()?, den.trim().parse().ok().filter(|&d: &u32| d > 0)?))
+                    });
+                if let Some((num, den)) = boost {
+                    out.push(StatBoost { affix: def.id, stat, num, den });
+                }
+            }
+        }
+        out
+    })
+}
+
+/// A Pokémon's stats with its affixes' lasting changes in, for the screens outside battle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AffixStats {
+    /// Max HP, Attack, Defense, Speed, Sp. Atk, Sp. Def, as the battle uses them.
+    pub stats: [u16; 6],
+    /// The affix that changes each (0 = none, also when a low stat rounds back to what it was; the
+    /// first when several do).
+    pub by: [u8; 6],
+}
+
+/// The game's stored `stats` (they don't know about affixes) with the lasting changes of the
+/// affixes `ids`, rounded down as battler does.
+pub fn lasting_stats(ids: &[u8], stats: [u16; 6]) -> AffixStats {
+    let mut out = AffixStats { stats, by: [0; 6] };
+    for (stat, stored) in stats.into_iter().enumerate() {
+        let boosts = || lasting_boosts().iter().filter(|b| b.stat == stat && ids.contains(&b.affix));
+        let Some(first) = boosts().next() else { continue };
+        // every factor first, then rounded down once
+        let (num, den) =
+            boosts().fold((u64::from(stored), 1), |(n, d), b| (n * u64::from(b.num), d * u64::from(b.den)));
+        let now = u16::try_from(num / den).unwrap_or(u16::MAX);
+        if now != stored {
+            out.stats[stat] = now;
+            out.by[stat] = first.affix;
+        }
+    }
+    out
+}
+
 /// A Pokémon's affixes as the game keeps them (docs/SAVE_BLOCK.md "Affixes in the Pokémon's own
 /// data"): its rarity, the ids (prefixes, then suffixes) and the Veteran's type.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

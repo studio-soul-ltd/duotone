@@ -4,13 +4,20 @@
 //! `duo_pocket::Limits`), trainers' teams (each trainer carries EVs up to the ceiling of one
 //! badge fewer than the player has when meeting them: src/vgc/ai_levels.json `badges`; 252 with the level
 //! cap off), and, through the C API (`duo_ev_ceiling` / `duo_ev_room`), the app's stat training
-//! games. Vitamins are the game's own code: docs/POCKET_DIMENSION.md "Built: the EV ceiling" says what's left there.
+//! games. The game's own vitamins stop at it too: src/code/field/ev_items.cpp, the same numbers.
 //!
 //! The rules that apply the number (252 a stat, 510 in all, nothing banked) are
-//! `duo_pocket::growth`, shared with the island; the curve itself is here.
+//! `duo_pocket::growth`, shared with the island; the curve itself is `ev_ceiling` in
+//! src/level_cap.json (compiled in), which codebuild gives to the game's code as well.
+
+use std::sync::LazyLock;
 
 use duo_engine::party::Stats;
 use duo_pocket::growth;
+use serde_json::Value;
+
+/// src/level_cap.json: the level cap's file.
+const LEVEL_CAP: &str = include_str!("../../../src/level_cap.json");
 
 /// **The curve (open for Playwright):** the ceiling with 0, 1, … 8 badges. Q24a asked for
 /// "about 30 at 0 badges up to 252 at 8"; these rise by 28 a badge (the last step 24), all
@@ -22,7 +29,17 @@ use duo_pocket::growth;
 /// - **1 badge: 60** (Roxie's side, cap 18): about +3 in a stat.
 /// - From 4 badges (116) two maxed stats and a third start to pass 510 in all; from 7 badges
 ///   the ceiling is the game's own 252 limit in all but name.
-pub const EV_CEILING_BY_BADGES: [u16; 9] = [32, 60, 88, 116, 144, 172, 200, 228, 252];
+// Rust note: a `LazyLock` runs its closure the first time the value is used and keeps the answer.
+static EV_CEILING_BY_BADGES: LazyLock<[u16; 9]> =
+    LazyLock::new(|| curve(LEVEL_CAP).expect("src/level_cap.json: \"ev_ceiling\" is 9 numbers"));
+
+/// The nine numbers in the file's text; `None` when they aren't there.
+fn curve(text: &str) -> Option<[u16; 9]> {
+    let file: Value = serde_json::from_str(text).ok()?;
+    let numbers = file["ev_ceiling"].as_array()?.iter();
+    let numbers: Vec<u16> = numbers.map(|n| n.as_u64()?.try_into().ok()).collect::<Option<_>>()?;
+    numbers.try_into().ok()
+}
 
 /// The ceiling with `badges` badges (more than 8 count as 8). `None` = the game didn't say
 /// (an older relay or app): no ceiling but the game's limits (252).
@@ -92,6 +109,13 @@ pub fn trainer_evs(base: &Stats, ceiling: u16) -> Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_curve_that_is_not_nine_numbers_is_none() {
+        assert_eq!(curve(r#"{"ev_ceiling": [32, 60]}"#), None);
+        assert_eq!(curve(r#"{"ev_ceiling": [1, 2, 3, 4, 5, 6, 7, 8, -9]}"#), None);
+        assert_eq!(curve("{}"), None);
+    }
 
     #[test]
     fn the_curve_rises_from_32_to_252() {

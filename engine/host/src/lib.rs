@@ -18,6 +18,7 @@
 //!   Coin), the game's way (Engine 3);
 //! - [`ev_ceiling`]: the badge-paced EV ceiling (Pocket piece 7) for battles, trainers' teams,
 //!   the island and the app's stat training;
+//! - [`ev_change`]: how far a player may lower and raise a Pokémon's EVs by hand;
 //! - [`level_sync`]: a Pokémon battling at another level (above its player's level cap: at the
 //!   cap; VS: at 50), its numbers by the game's formula and its HP's share both ways;
 //! - [`host`]: the state machine ([`Host::step`]: a snapshot in, a request out); with
@@ -41,6 +42,8 @@ pub mod ai_levels;
 pub mod candies;
 pub mod dungeons;
 pub mod ev_ceiling;
+pub mod ev_change;
+pub mod exp_candies;
 pub mod guest;
 pub mod host;
 pub mod level_sync;

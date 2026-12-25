@@ -8,6 +8,9 @@
 //!   strong wild Pokémon multiply their chance.
 //! - **The Mega Stones** ([`MegaStones`]: src/mega_stone_drops.json, docs/ITEMS.md), everywhere too:
 //!   one chance, the same for every wild Pokémon, said with `loot_drop`.
+//! - **The EXP candies** ([`ExpCandies`]: src/exp_candy_drops.json, docs/ITEMS.md "The EXP
+//!   candies"), in dungeons, beside the place's loot: one chance for every rarity, and one to three
+//!   of the same size at a time, said with `loot_drop`, or `loot_drop_several` with how many.
 //!
 //! All have the same shape ([`Loot`]): per rarity a number of `rolls`, each a `chance` in
 //! percent; each drop is an item picked by `weight` among the `items` whose `min` rarity the
@@ -183,7 +186,7 @@ impl WildDrops {
                 (Cow::Owned(own), 1.0)
             }
         };
-        Table { loot, boost, salt: CURRENCY_SALT, said: CURRENCY_DROP }
+        Table { loot, boost, salt: CURRENCY_SALT, said: CURRENCY_DROP, count: ONE }
     }
 }
 
@@ -222,9 +225,53 @@ impl MegaStones {
             None => Cow::Borrowed(&self.0),
             Some(percent) => Cow::Owned(Loot { drops: [(percent, 1); 5], items: self.0.items.clone() }),
         };
-        Table { loot, boost: 1.0, salt: MEGA_STONE_SALT, said: LOOT_DROP }
+        Table { loot, boost: 1.0, salt: MEGA_STONE_SALT, said: LOOT_DROP, count: ONE }
     }
 }
+
+/// The EXP candies' drops: one chance for every rarity, the sizes by the player's level cap, and how
+/// many at a time.
+#[derive(Debug, Clone)]
+pub struct ExpCandies {
+    loot: Loot,
+    count: RangeInclusive<u8>,
+}
+
+impl ExpCandies {
+    /// From src/exp_candy_drops.json's text.
+    pub fn parse(text: &str) -> Result<ExpCandies> {
+        let v: Value = serde_json::from_str(text)?;
+        let chance = v["chance"].as_f64().context("no chance")?;
+        ensure!((0.0..=100.0).contains(&chance), "the chance {chance} isn't 0-100 percent");
+        let number = |key: &str| serde_json::from_value::<u8>(v[key].clone()).with_context(|| key.to_owned());
+        let (lowest, highest) = (number("lowest")?, number("highest")?);
+        ensure!((1..=highest).contains(&lowest), "lowest {lowest}, highest {highest}: 1 or more, in order");
+        let items = Loot::from_json(&v)?.items;
+        Ok(ExpCandies { loot: Loot { drops: [(chance, 1); 5], items }, count: lowest..=highest })
+    }
+
+    /// The compiled-in file, read once (`None`: as [`WildDrops::builtin`]).
+    pub fn builtin() -> Option<&'static ExpCandies> {
+        static CANDIES: OnceLock<Option<ExpCandies>> = OnceLock::new();
+        let text = include_str!("../../../src/exp_candy_drops.json");
+        CANDIES.get_or_init(|| ExpCandies::parse(text).ok()).as_ref()
+    }
+
+    /// The table for one battle, with this boost (a run's Treasure Sense; 1 without). `forced`
+    /// (tests): this many percent instead.
+    pub fn table(&'static self, boost: f64, forced: Option<f64>) -> Table {
+        let (loot, boost) = match forced {
+            None => (Cow::Borrowed(&self.loot), boost),
+            Some(percent) => {
+                (Cow::Owned(Loot { drops: [(percent, 1); 5], items: self.loot.items.clone() }), 1.0)
+            }
+        };
+        Table { loot, boost, salt: EXP_CANDY_SALT, said: LOOT_DROP, count: self.count.clone() }
+    }
+}
+
+/// One item a drop: every table's but the EXP candies'.
+const ONE: RangeInclusive<u8> = 1..=1;
 
 /// A number the chance is multiplied by: 0 or more.
 fn factor(v: &Value) -> Result<f64> {
@@ -240,12 +287,18 @@ fn factor(v: &Value) -> Result<f64> {
 const CURRENCY_SALT: u64 = 0x5A17_ED0B_9C3F_26E1;
 /// The same for the Mega Stones: a roll of their own.
 const MEGA_STONE_SALT: u64 = 0xC2B2_AE3D_27D4_EB4F;
+/// ... and for the EXP candies.
+const EXP_CANDY_SALT: u64 = 0x9FB2_1C65_1E98_DF25;
+/// Mixed in besides for how many of an item drop, so that no table's other dice move.
+const COUNT_SALT: u64 = 0x3C79_AC49_2BA7_B653;
 
 /// Our set messages that say a drop, one per kind of table (src/text/battle.json "set"); each
-/// takes the Pokémon, then the item.
-const LOOT_DROP: &str = "loot_drop";
+/// takes the Pokémon, then the item. [`SEVERAL`] says a drop of more than one, whichever the table:
+/// it takes how many besides.
+pub(crate) const LOOT_DROP: &str = "loot_drop";
+pub(crate) const SEVERAL: &str = "loot_drop_several";
 const CURRENCY_DROP: &str = "currency_drop";
-/// All of them.
+/// All that say one item.
 pub(crate) const SAID: [&str; 2] = [LOOT_DROP, CURRENCY_DROP];
 
 /// One of a battle's loot tables.
@@ -257,19 +310,22 @@ pub struct Table {
     salt: u64,
     /// Our set message that says its drops (one of [`SAID`]).
     said: &'static str,
+    /// How many of the item one drop is, each number as likely.
+    count: RangeInclusive<u8>,
 }
 
 impl Table {
     /// The place's own loot, with this boost (a run's Treasure Sense; 1 without).
     pub fn of_the_place(loot: &'static Loot, boost: f64) -> Table {
-        Table { loot: Cow::Borrowed(loot), boost, salt: 0, said: LOOT_DROP }
+        Table { loot: Cow::Borrowed(loot), boost, salt: 0, said: LOOT_DROP, count: ONE }
     }
 }
 
-/// One item dropped: the game's number, and the set message that says it.
+/// One drop: the item (the game's number), how many of it, and the set message that says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dropped {
     pub item: u16,
+    pub count: u8,
     pub said: &'static str,
 }
 
@@ -293,15 +349,24 @@ impl LootRoller {
         LootRoller { tables, ids, seed }
     }
 
+    /// May a drop of this item be more than one? (its table's count: [`ExpCandies`])
+    pub fn may_be_several(&self, item: u16) -> bool {
+        let is_it = |i: &LootItem| self.ids.get(&i.item) == Some(&item);
+        self.tables.iter().any(|t| *t.count.end() > 1 && t.loot.items.iter().any(is_it))
+    }
+
     /// What one defeated Pokémon (its ID in the battle, its rarity) drops.
     pub fn drops(&self, ident: u32, rarity: u8) -> Vec<Dropped> {
         let seed = self.seed ^ u64::from(ident + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
         let mut out = Vec::new();
         for t in &self.tables {
-            let items = t.loot.roll(rarity, seed ^ t.salt, t.boost);
-            out.extend(
-                items.into_iter().filter_map(|n| Some(Dropped { item: *self.ids.get(n)?, said: t.said })),
-            );
+            let mut counts = Dice::new(seed ^ t.salt ^ COUNT_SALT);
+            for name in t.loot.roll(rarity, seed ^ t.salt, t.boost) {
+                let Some(&item) = self.ids.get(name) else { continue };
+                let more = counts.below(u64::from(t.count.end() - t.count.start()) + 1) as u8;
+                let count = t.count.start() + more;
+                out.push(Dropped { item, count, said: if count > 1 { SEVERAL } else { t.said } });
+            }
         }
         out
     }
@@ -357,7 +422,8 @@ mod tests {
         .unwrap();
         let names = Names::builtin().unwrap();
         for (cap, item) in [(17, "Potion"), (41, "PP Up"), (0, "PP Up")] {
-            let table = Table { loot: Cow::Owned(loot.clone()), boost: 1.0, salt: 0, said: LOOT_DROP };
+            let table =
+                Table { loot: Cow::Owned(loot.clone()), boost: 1.0, salt: 0, said: LOOT_DROP, count: ONE };
             let roller = LootRoller::new(vec![table], cap, &names, 7);
             let dropped: Vec<_> = roller.drops(12, 0).iter().map(|d| d.item).collect();
             assert_eq!(dropped, [names.items.id(item).unwrap()], "cap {cap}");
@@ -383,6 +449,65 @@ mod tests {
             let total: i32 = seen.values().sum();
             assert!((900..1100).contains(&total), "about 1,000 of 50,000: {total}");
             assert!(ours.iter().all(|i| seen.contains_key(i)), "every stone: {} of 47", seen.len());
+        }
+    }
+
+    /// What the EXP candies' table drops at this level cap over many Pokémon: (the EXP of one, how
+    /// many) -> how often.
+    fn exp_drops(cap: u32, pokemon: u64) -> std::collections::BTreeMap<(u32, u8), u32> {
+        let names = Names::builtin().unwrap();
+        let table = ExpCandies::builtin().expect("src/exp_candy_drops.json reads").table(1.0, None);
+        let mut seen = std::collections::BTreeMap::new();
+        for seed in 0..pokemon {
+            for d in LootRoller::new(vec![table.clone()], cap, &names, seed).drops(12, 0) {
+                assert_eq!(d.said, if d.count > 1 { SEVERAL } else { LOOT_DROP });
+                let exp = crate::exp_candies::exp_of(d.item).expect("an EXP candy");
+                *seen.entry((exp, d.count)).or_insert(0) += 1;
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn the_level_cap_chooses_the_exp_candies() {
+        // the sizes in src/items.json's order; two at every cap, 100 = none
+        let sizes: Vec<u32> = crate::exp_candies::parse(own_items::DATA).unwrap().into_values().collect();
+        let bands = [(&[17][..], 0), (&[24, 30], 1), (&[36, 41, 46], 2), (&[53, 60, 100], 3)];
+        for (caps, smallest) in bands {
+            for &cap in caps {
+                let mut got: Vec<u32> = exp_drops(cap, 2000).into_keys().map(|(exp, _)| exp).collect();
+                got.dedup();
+                assert_eq!(got, sizes[smallest..smallest + 2], "level cap {cap}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_in_four_drops_one_to_three_exp_candies_each_as_likely() {
+        let seen = exp_drops(17, 24_000);
+        let of = |count: u8| seen.iter().filter(|((_, c), _)| *c == count).map(|(_, n)| n).sum::<u32>();
+        let all: u32 = seen.values().sum();
+        assert!((5700..6300).contains(&all), "about 6,000 of 24,000: {all}");
+        assert_eq!(of(1) + of(2) + of(3), all, "never none, never more than three: {seen:?}");
+        for count in 1..=3 {
+            assert!((1850..2150).contains(&of(count)), "{count} at a time, about 2,000: {}", of(count));
+        }
+    }
+
+    #[test]
+    fn a_broken_exp_candy_file_is_an_error() {
+        let good: Value = serde_json::from_str(include_str!("../../../src/exp_candy_drops.json")).unwrap();
+        for (key, bad) in [
+            ("chance", serde_json::json!(101)),
+            ("chance", Value::Null),
+            ("lowest", serde_json::json!(0)),
+            ("lowest", serde_json::json!(4)),
+            ("highest", serde_json::json!(256)),
+            ("items", Value::Null),
+        ] {
+            let mut v = good.clone();
+            v[key] = bad;
+            assert!(ExpCandies::parse(&v.to_string()).is_err(), "{key}: {v}");
         }
     }
 
@@ -433,11 +558,16 @@ mod tests {
         let affix_items = WildDrops::builtin().unwrap().table(1.0, Some(50.0));
         let place = Table { salt: 0, ..affix_items.clone() };
         let stones = Table { salt: MegaStones::builtin().unwrap().table(None).salt, ..affix_items.clone() };
+        let candies = ExpCandies::builtin().unwrap().table(1.0, None);
+        let candies = Table { salt: candies.salt, ..affix_items.clone() };
         let names = Names::builtin().unwrap();
         for (what, pair) in [
             ("place, affix items", [&place, &affix_items]),
             ("place, Mega Stones", [&place, &stones]),
             ("affix items, Mega Stones", [&affix_items, &stones]),
+            ("place, EXP candies", [&place, &candies]),
+            ("affix items, EXP candies", [&affix_items, &candies]),
+            ("Mega Stones, EXP candies", [&stones, &candies]),
         ] {
             let tables = pair.map(Table::clone).to_vec();
             let one_alone = (0..200u64)

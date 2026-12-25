@@ -61,6 +61,10 @@ pub use currency::*;
 // docs/ITEMS.md "The candies").
 pub mod candies;
 pub use candies::*;
+// The EXP candies (duo_exp_candy*: the EXP an item gives a party Pokémon and the level it reaches,
+// or why none; docs/ITEMS.md "The EXP candies").
+pub mod exp_candies;
+pub use exp_candies::*;
 // The Pocket Dimension's island (duo_island_*: the island drawn from the game's own models and
 // the Pokémon's battle pictures read from the ROM's bytes; docs/POCKET_DIMENSION.md).
 pub mod island;

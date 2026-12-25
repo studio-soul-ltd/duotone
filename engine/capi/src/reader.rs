@@ -255,6 +255,37 @@ pub unsafe extern "C" fn duo_record_set_level(bytes: *mut u8, len: usize, level:
     c_int::from(edit::set_level(raw, level, &t).is_ok())
 }
 
+/// A Pokémon's stats with its affixes' lasting changes in (`duo_engine::affixes::lasting_stats`:
+/// the Swift's Speed): `out` = the stats as the battle uses them, `by` = the affix that changes
+/// each (0 none). Order: max HP, Attack, Defense, Speed, Sp. Atk, Sp. Def. Returns how many it
+/// changes, -1 for a null pointer.
+///
+/// # Safety
+/// `ids` points at `count` bytes (may be null when 0), `stats` and `out` at 6 u16, `by` at 6 bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_affix_stats(
+    ids: *const u8,
+    count: usize,
+    stats: *const u16,
+    out: *mut u16,
+    by: *mut u8,
+) -> c_int {
+    if (ids.is_null() && count > 0) || stats.is_null() || out.is_null() || by.is_null() {
+        return -1;
+    }
+    // SAFETY: the caller promises `count` bytes at `ids` (checked: not null unless empty).
+    let ids = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
+    // SAFETY: the caller promises 6 u16 at `stats`; a [u16; 6] has a u16's alignment.
+    let stats = unsafe { *stats.cast::<[u16; 6]>() };
+    let with = duo_engine::affixes::lasting_stats(ids, stats);
+    // SAFETY: the caller promises 6 writable u16 at `out` and 6 writable bytes at `by`.
+    unsafe {
+        *out.cast::<[u16; 6]>() = with.stats;
+        *by.cast::<[u8; 6]>() = with.by;
+    }
+    with.by.iter().filter(|&&b| b != 0).count() as c_int
+}
+
 /// The summary's move swap in a record of either form held by the caller (220 or 136 bytes):
 /// moves `a` and `b` (0-3) trade places with their PP and PP Ups. 1 = done, 0 = either place
 /// empty or not a record (nothing changed).
@@ -418,7 +449,8 @@ pub const PARTY_RECORDS_BYTES: usize = 6 * duo_reader::mon::PARTY_SIZE;
 /// The party of the game whose field's player state is at `player_state`, as co-op sends it
 /// ([`duo_reader::shared_party`]): its Pokémon's 220-byte records into `out`, which version of the
 /// party that is into `*print` (never 0), how many they are, or -1 when it can't be read whole
-/// right now (no party there, or the game is just writing it: ask again next frame).
+/// right now (no party there, or it isn't the one the game's own `stamp` is of, the co-op mailbox's
+/// `partyStamp`: a Pokémon of it is half open. Ask again next frame).
 ///
 /// # Safety
 /// `mem` as for [`duo_reader_record`]; `out` points at [`PARTY_RECORDS_BYTES`] writable bytes,
@@ -427,6 +459,7 @@ pub const PARTY_RECORDS_BYTES: usize = 6 * duo_reader::mon::PARTY_SIZE;
 pub unsafe extern "C" fn duo_party_read(
     mem: *const DuoGameMemory,
     player_state: u32,
+    stamp: u32,
     out: *mut u8,
     print: *mut u32,
 ) -> c_int {
@@ -435,7 +468,7 @@ pub unsafe extern "C" fn duo_party_read(
     if out.is_null() || print.is_null() {
         return -1;
     }
-    let Some((records, version)) = shared_party::read(mem, player_state) else { return -1 };
+    let Some((records, version)) = shared_party::read(mem, player_state, stamp) else { return -1 };
     // SAFETY: a party has at most 6 records (shared_party::read), the size the caller promises.
     unsafe {
         std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());

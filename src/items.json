@@ -12,6 +12,7 @@
   "icon: drawn by the build (tools/items.py, our own pictures): shape mega_stone / orb (two colours), key_stone, or pocket_key / time_shard / space_shard (the Pocket Key: bow in the first colour, shaft in the second; the shards are its two halves, split along a jagged seam). unown: a currency item's placeholder, the menu icon of the Unown of `letter` (A-Z, ! or ?), cut from the base ROM by the build and never kept in a file of ours, its colours replaced (colors: dark, light).",
   "currency: what a currency item does to a Pokemon's affixes (docs/CURRENCY_ITEMS.md): reroll_one, reroll_all, add_one, remove_one, chance, step_trained, step_gifted, step_champion or step_legendary (engine/core/src/currency.rs). Such an item is in the items pocket, has price 0 (no shop buys or sells it, the dev room's neither), and a bag_use, said by a Bag that can't use it on a Pokemon. The words are DRAFT for Playwright.",
   "evs: a candy (docs/ITEMS.md 'The candies'): {stat, amount}: gives a party Pokemon that many EVs in hp, atk, def, spe, spa or spd (the engine's rule: engine/host/src/candies.rs). In the items pocket, price 0, with a bag_use, as a currency item. {amount} in its description becomes the number. Its icon: shape drop (small), wrapped_candy (regular) or candy_bar (large), one colour (tools/candy_icons.py). Names, amounts and words are DRAFT for Playwright.",
+  "exp: an EXP candy (docs/ITEMS.md 'The EXP candies'): how many Exp. Points it gives a party Pokemon, 1-65535, never past the level cap (the rule for the app: engine/host/src/exp_candies.rs; the game: src/code/field/exp_candies.cpp). In the items pocket, price 0, with a bag_use, as a currency item. {amount} in its description becomes the number. Its icon: star_1 (Mini) to star_5 (Mega), one colour. Where they drop: src/exp_candy_drops.json. exp_message (below) = what the game says they gave, in the party screen's text (word 0 the Pokemon, word 1 the number). Names, amounts and words are DRAFT for Playwright (2026-12-25).",
   "changed: items the game already has (by id; the name is only checked) that we make into something else:",
   "the Red / Blue Orb were key items left over from older games, now held items for Primal Reversion.",
   "Their pocket, price and description change; the icon stays the game's.",
@@ -21,6 +22,7 @@
   "map_use: {opens, from, refused}: the item opens something on the map. opens = what: pocket_door (the Pocket Key: the island, docs/POCKET_DIMENSION.md 'Built: the broken PC'). from = where it opens from: pc (a PC used while the Bag holds the item opens as the door: src/code/menu/pc_screen.h). refused = what our Bag says when the item is Used there: it doesn't open from the Bag, the line points to where it does (Playwright, 2026-12-17: the Pocket Key opens only from a PC). Same message rules as bag_use. Nothing else is taken (tools/items.py). The Bag's own door (from bag, with refused_zones) was removed on 2026-12-17 until an item needs it: docs/POCKET_DIMENSION.md 'The Bag's door, removed'. Needs bag_use: the game's own Bag (no app to draw the island) still says that, and so does ours in a build where the opened thing's build switch is off (codebuild/src/headers.rs MAP_USES: pocket_door belongs to pocket_store; the row is left out of kMapUseItems, so no PC is the door either)."
  ],
  "first_id": 639,
+ "exp_message": "{code 0102 0} gained\n{code 0206 1} Exp. Points!",
  "items": [
   {
    "name": "Key Stone",
@@ -1540,6 +1542,86 @@
     "shape": "candy_bar",
     "colors": [
      "#48CCA0"
+    ]
+   }
+  },
+  {
+   "name": "Mini Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Mini Candies",
+   "description": "A tiny, star-shaped candy full of\nenergy. A Pokémon gains {amount}\nExp. Points.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "exp": 250,
+   "icon": {
+    "shape": "star_1",
+    "colors": [
+     "#58B0E8"
+    ]
+   }
+  },
+  {
+   "name": "Small Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Small Candies",
+   "description": "A small, star-shaped candy full of\nenergy. A Pokémon gains {amount}\nExp. Points.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "exp": 1000,
+   "icon": {
+    "shape": "star_2",
+    "colors": [
+     "#50C070"
+    ]
+   }
+  },
+  {
+   "name": "Medium Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Medium Candies",
+   "description": "A fair-sized, star-shaped candy full of\nenergy. A Pokémon gains {amount}\nExp. Points.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "exp": 4000,
+   "icon": {
+    "shape": "star_3",
+    "colors": [
+     "#E8B820"
+    ]
+   }
+  },
+  {
+   "name": "Large Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Large Candies",
+   "description": "A large, star-shaped candy full of\nenergy. A Pokémon gains {amount}\nExp. Points.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "exp": 12000,
+   "icon": {
+    "shape": "star_4",
+    "colors": [
+     "#F07830"
+    ]
+   }
+  },
+  {
+   "name": "Mega Candy",
+   "pocket": "items",
+   "price": 0,
+   "article": "a",
+   "plural": "Mega Candies",
+   "description": "A huge, star-shaped candy full of\nenergy. A Pokémon gains {amount}\nExp. Points.",
+   "bag_use": "It smells good,\nbut nothing happens.",
+   "exp": 40000,
+   "icon": {
+    "shape": "star_5",
+    "colors": [
+     "#D850B0"
     ]
    }
   }

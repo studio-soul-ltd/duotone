@@ -9,7 +9,7 @@ use anyhow::Result;
 use duo_engine::Battle;
 
 use super::{ACMD_SERVER_COMMANDS, Host, Purpose, Request};
-use crate::loot::{LootRoller, MegaStones, Table, WildDrops};
+use crate::loot::{ExpCandies, LootRoller, MegaStones, Table, WildDrops};
 use crate::{runs, scq, translate};
 
 // Rust note: a module of its own, so that only the number used here is named: `include!` pastes the
@@ -31,7 +31,7 @@ impl Host<'_> {
         Some(LootRoller::new(tables, level_cap, &self.data.names, seed))
     }
 
-    /// The dungeon's own loot, the affix items and the Mega Stones. Nothing in a battle with
+    /// The dungeon's own loot, its EXP candies, the affix items and the Mega Stones. Nothing in a battle with
     /// another player (Q2 of docs/handover/2026-12-19-affix-items-plan.md, provisional), in a save
     /// without affixes no affix items, and nothing when the relay can't add it to the Bag. The log
     /// says what multiplies the chances, and why.
@@ -46,6 +46,12 @@ impl Host<'_> {
         if let Some(place) = self.dungeon.and_then(|d| d.loot.as_ref()) {
             self.log.push(format!("the place's loot: chance x{times:.2}{sensed}"));
             tables.push(Table::of_the_place(place, times));
+        }
+        if self.dungeon.is_some()
+            && let Some(candies) = ExpCandies::builtin()
+        {
+            self.log.push(format!("EXP candies: chance x{times:.2}{sensed}"));
+            tables.push(candies.table(times, forced_chance("IRON_EXP_CANDY_TEST")));
         }
         if !self.affixes_off
             && let Some(drops) = WildDrops::builtin()
@@ -88,8 +94,9 @@ impl Host<'_> {
 
     /// The Bag had no room for the drop just handed over (relay error
     /// [`crate::mailbox::ERR_NO_ROOM`]): the turn that shows it is still in the outbox, after that
-    /// turn's other items, so one message there says that instead. The last one: of two of an item
-    /// the Bag took the first.
+    /// turn's other items, so one message there says that ([`translate::say_no_room`]). The last one:
+    /// of two of an item the Bag took the first. A drop of several gets a message more; where that is
+    /// too long for the relay's buffer, the turn stays as it was (only the words are wrong then).
     pub(super) fn drop_had_no_room(&mut self) -> Result<()> {
         let Some(&Request::GiveItem { item, .. }) = self.sent.last() else { return Ok(()) };
         self.log.push(format!("loot: no room in the bag for item {item}"));
@@ -97,11 +104,18 @@ impl Host<'_> {
         let hands_over = |r: &Request| matches!(r, Request::GiveItem { .. } | Request::TakeItem { .. });
         let start = self.outbox.iter().take_while(|(r, _)| hands_over(r)).count();
         let turn = self.outbox.iter().skip(start).take_while(|(r, _)| !hands_over(r)).count();
+        let loot = self.tr.as_ref().and_then(|tr| tr.loot.as_ref());
+        let may_be_several = loot.is_some_and(|l| l.may_be_several(item));
         for (request, _) in self.outbox.range_mut(start..start + turn).rev() {
             if let Request::Send { cmd: ACMD_SERVER_COMMANDS, data, .. } = request {
                 let mut commands = scq::decode(data)?;
-                if translate::say_no_room(&mut commands, item) {
-                    *data = scq::encode(&commands)?; // (the same length: only a message's number changes)
+                if translate::say_no_room(&mut commands, item, may_be_several) {
+                    let said = scq::encode(&commands)?;
+                    if said.len() <= self.data_max.max(data.len()) {
+                        *data = said;
+                    } else {
+                        self.log.push("loot: no space in the turn to say so".to_owned());
+                    }
                     break;
                 }
             }
@@ -111,7 +125,8 @@ impl Host<'_> {
 }
 
 /// Tests only: `IRON_CURRENCY_TEST=100` makes every wild Pokémon that may drop an affix item drop
-/// one at this many percent (tools/debug/currency_drop.py), `IRON_MEGA_STONE_TEST` a Mega Stone.
+/// one at this many percent (tools/debug/currency_drop.py), `IRON_MEGA_STONE_TEST` a Mega Stone,
+/// `IRON_EXP_CANDY_TEST` (in a dungeon) EXP candies.
 fn forced_chance(variable: &str) -> Option<f64> {
     if cfg!(feature = "release") {
         return None; // (a cheat in the player build, as `forced_test_set`)

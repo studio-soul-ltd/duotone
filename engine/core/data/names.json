@@ -2547,7 +2547,12 @@
 {"id": 713, "battler": null, "game": "Sweet Bar"},
 {"id": 714, "battler": null, "game": "Minty Drop"},
 {"id": 715, "battler": null, "game": "Minty Candy"},
-{"id": 716, "battler": null, "game": "Minty Bar"}
+{"id": 716, "battler": null, "game": "Minty Bar"},
+{"id": 717, "battler": null, "game": "Mini Candy"},
+{"id": 718, "battler": null, "game": "Small Candy"},
+{"id": 719, "battler": null, "game": "Medium Candy"},
+{"id": 720, "battler": null, "game": "Large Candy"},
+{"id": 721, "battler": null, "game": "Mega Candy"}
 ], "natures": [
 "Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish", "Lax", "Timid", "Hasty", "Serious", "Jolly", "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm", "Gentle", "Sassy", "Careful", "Quirky"
 ], "types": [

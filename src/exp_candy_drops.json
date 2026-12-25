@@ -1,0 +1,16 @@
+{
+  "_doc": "The EXP candies wild Pokemon drop in the dungeons (Playwright, 2026-12-25): every wild Pokemon knocked out in a dungeon (an area with a `wild` section, src/areas/*.json), of any rarity, rolls once at `chance` percent, beside the place's own loot and never instead of it. A drop is `lowest` to `highest` candies of one size, each number as likely. items: the sizes (src/items.json entries with `exp`) by weight; from_cap / to_cap = the level caps they drop at, as in the areas' loot (left out: no limit): two sizes at every cap, larger ones at higher caps (17: Mini, Small; 24-30: Small, Medium; 36-46: Medium, Large; 53 and up, and no cap: Large, Mega). A run's Treasure Sense raises the chance as it does the place's loot. It goes on in a save without affixes; never when caught or fled, never in a battle with another player. Every number is a DRAFT for Playwright. Read by engine/host/src/loot.rs (ExpCandies), compiled into the app; docs/ITEMS.md \"The EXP candies\".",
+  "chance": 25,
+  "lowest": 1,
+  "highest": 3,
+  "items": [
+    {"item": "Mini Candy", "weight": 2, "to_cap": 23},
+    {"item": "Small Candy", "weight": 1, "to_cap": 23},
+    {"item": "Small Candy", "weight": 2, "from_cap": 24, "to_cap": 35},
+    {"item": "Medium Candy", "weight": 1, "from_cap": 24, "to_cap": 35},
+    {"item": "Medium Candy", "weight": 2, "from_cap": 36, "to_cap": 52},
+    {"item": "Large Candy", "weight": 1, "from_cap": 36, "to_cap": 52},
+    {"item": "Large Candy", "weight": 2, "from_cap": 53},
+    {"item": "Mega Candy", "weight": 1, "from_cap": 53}
+  ]
+}

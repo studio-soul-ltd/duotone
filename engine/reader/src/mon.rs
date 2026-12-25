@@ -22,6 +22,7 @@ use duo_engine::party::{MoveSlot, PartyMon, Stats, Status, ball_item};
 use duo_engine::party_tier::Member;
 
 use crate::bytes::{put16, put32, u16_at, u32_at};
+use crate::ev_memory;
 
 /// Bytes of a party Pokémon.
 pub const PARTY_SIZE: usize = 220;
@@ -119,6 +120,8 @@ const A: usize = 0;
 const B: usize = 1;
 const C: usize = 2;
 const D: usize = 3;
+/// Block A: the EV memory ([`ev_memory`]).
+const EV_MEMORY: usize = 0x16;
 
 impl PartyBytes {
     /// Decrypts 220 bytes. Fails when there aren't 220 or the checksum doesn't match (not a
@@ -421,14 +424,21 @@ impl PartyBytes {
         self.set_bank_units(bank_units(exp));
     }
 
-    /// Stores `units` × [`BANK_UNIT`] EXP as the bank and clears the contest stats Cool..Smart
-    /// (block A +0x16..+0x19), where the bank was kept before Engine 12: an old save's bank isn't
-    /// carried over (decision 11).
+    /// Stores `units` × [`BANK_UNIT`] EXP as the bank. The contest stats, where the bank was kept
+    /// before Engine 12, are the EV memory's ([`crate::ev_memory`]) and stay as they are.
     pub fn set_bank_units(&mut self, units: u16) {
         let [lo, hi] = units.to_le_bytes();
         self.blocks[C][0x16] = lo;
         self.blocks[D][0x1E] = hi;
-        self.blocks[A][0x16..0x1A].fill(0);
+    }
+
+    /// The most EVs each stat ever had, the game's order ([`ev_memory`]).
+    pub fn evs_reached(&self) -> [u8; 6] {
+        let mut bytes = [0; ev_memory::BYTES];
+        bytes.copy_from_slice(&self.blocks[A][EV_MEMORY..EV_MEMORY + ev_memory::BYTES]);
+        let mut now = [0; 6];
+        now.copy_from_slice(&self.blocks[A][0x10..0x16]);
+        ev_memory::reached(ev_memory::unpack(bytes), now)
     }
 
     /// Writes the fields a battle changes back (HP, status, PP, EXP, banked EXP, level,
@@ -972,9 +982,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_bank_uses_only_its_two_bytes_and_frees_the_contest_stats() {
+    fn the_bank_uses_only_its_two_bytes() {
         let mut p = sample(0x0005_6000);
-        p.blocks[A][0x16..0x1A].copy_from_slice(&[1, 2, 3, 4]); // an old (pre-Engine 12) bank
+        let remembered = [252, 0, 40, 0, 0, 8];
+        p.blocks[A][EV_MEMORY..][..ev_memory::BYTES].copy_from_slice(&ev_memory::pack(remembered));
         p.blocks[D][0x1F] = 200; // Pokéstar fame (the game's field 0xB3): not ours
         let a = Affixes { rarity: 3, ids: vec![1, 17, 19, 27], veteran_type: Some(9) };
         p.set_affixes(&a);
@@ -985,11 +996,11 @@ pub(crate) mod tests {
             (0x34, 0x12),
             "low byte C +0x16, high byte D +0x1E"
         );
-        assert_eq!(&p.blocks[A][0x16..0x1A], &[0, 0, 0, 0], "the contest stats are free again");
+        assert_eq!(p.evs_reached()[0], 252, "the EV memory untouched: a battle writes the bank");
         assert_eq!(p.blocks[D][0x1F], 200, "Pokéstar fame untouched");
         assert_eq!(p.affixes(), a, "affixes untouched");
         for (k, (x, y)) in before.blocks.iter().flatten().zip(p.blocks.iter().flatten()).enumerate() {
-            let ours = [0x16, 0x17, 0x18, 0x19, 64 + 0x16, 96 + 0x1E].contains(&k);
+            let ours = [64 + 0x16, 96 + 0x1E].contains(&k);
             assert!(ours || x == y, "byte {k} of the blocks changed");
         }
     }

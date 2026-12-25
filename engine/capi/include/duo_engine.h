@@ -198,6 +198,10 @@ int duo_reader_record(const DuoGameMemory* mem, uint32_t addr, int party_form, D
  * first). 1 = done, 0 = not a party record (set_level: or a species the tables don't know). */
 int duo_record_set_evs(uint8_t* bytes, size_t len, const uint8_t evs[6]);   /* the HP keeps its damage */
 int duo_record_set_level(uint8_t* bytes, size_t len, uint8_t level);         /* EXP at the level's start, HP full */
+/* a Pokemon's stats (HP, Atk, Def, Spe, SpA, SpD) with its affixes' lasting changes in (the Swift's
+ * Speed), as the battle uses them; by = the affix that changes each (0 none). How many it changes,
+ * -1 a null pointer */
+int duo_affix_stats(const uint8_t* ids, size_t count, const uint16_t stats[6], uint16_t out[6], uint8_t by[6]);
 /* either form (220 or 136 bytes; only the first 136 change): the summary's move swap (moves,
  * PP and PP Ups of places a and b, 0-3; 1 done, 0 a place empty / not a record) and markings
  * (mark 0-5; 1 on now, 0 off now, -1 not a record) */
@@ -222,9 +226,11 @@ int duo_reader_party(const DuoGameMemory* mem, uint32_t addr, DuoMon* out);
 /* the party of the game whose field's player state is at player_state, as co-op sends it to the partner's game:
  * its 220-byte records into out (6 * 220 bytes), which version of the party that is into *print (never 0; what a
  * battle uses or writes back changes it, walking doesn't), how many; -1 = can't be read whole right now (no
- * party, or the game is just writing it: ask again next frame). duo_party_print: the same number for records
+ * party, or not the one the game's own stamp is of, the co-op mailbox's partyStamp: a Pokemon of it is half
+ * open; ask again next frame). duo_party_print: the same number for records
  * in hand, 0 = not a party's */
-int duo_party_read(const DuoGameMemory* mem, uint32_t player_state, uint8_t* out, uint32_t* print);
+int duo_party_read(const DuoGameMemory* mem, uint32_t player_state, uint32_t stamp, uint8_t* out,
+                   uint32_t* print);
 uint32_t duo_party_print(const uint8_t* records, int count);
 /* the party's strongest as a dungeon's strong wild Pokemon measure it: the highest level of those
  * (Eggs don't count), at most the level cap (1-100, 100 none); 0 = nobody, or no cap known */
@@ -292,6 +298,21 @@ uint16_t duo_ev_stat_max(void);                                    /* 252 */
 uint16_t duo_ev_total_max(void);                                   /* 510 */
 uint16_t duo_ev_ceiling(int badges, int level_cap_off);            /* 0-8 (more = 8); < 0 = not known: 252; level_cap_off != 0 (IRONSAVE settings & 0x0002): 252 */
 uint16_t duo_ev_room(const uint8_t* evs /* 6 */, int stat, uint16_t ceiling);   /* more EVs that stat may take */
+/* Changing a Pokemon's EVs by hand (docs/ITEMS.md "Changing EVs"): the six stats of the Pokemon in a
+ * record (220 or 136 bytes, as in RAM) under the player's duo_ev_ceiling. The least is always 0; the
+ * game writes the change (IRONMENU CmdPartyEvs). 1 = out filled, 0 = no Pokemon or an Egg. */
+enum {
+    DUO_EV_STOP_REACHED = 0,    /* it never had more EVs than `most` */
+    DUO_EV_STOP_CEILING = 1,    /* the player's EV ceiling */
+    DUO_EV_STOP_TOTAL = 2       /* 510 in all */
+};
+typedef struct DuoEvRow {
+    uint8_t now, reached;       /* its EVs; the most it ever had */
+    uint8_t most;               /* the most it may be set to now */
+    uint8_t less, more;         /* one press less / more (now itself at the end) */
+    uint8_t stop;               /* what holds `most`: DUO_EV_STOP_* */
+} DuoEvRow;
+int duo_ev_rows(const uint8_t* record, size_t len, uint16_t ceiling, DuoEvRow* out /* 6 */);
 /* The candies (engine/capi/src/candies.rs, docs/ITEMS.md "The candies"): items that give EVs in one
  * stat; which one and how many is the item's entry in src/items.json, how many fit is the engine's.
  * duo_candy: 1 = a candy (*stat = DUO_EV_*, *amount = its EVs), 0 = any other item.
@@ -308,6 +329,25 @@ enum {
 };
 int duo_candy(uint16_t item, uint8_t* stat, uint8_t* amount);
 int duo_candy_gains(uint16_t item, const uint8_t* records, int count, uint16_t ceiling, uint8_t* gains /* 6 */, uint8_t* why /* 6 */);
+/* The EXP candies (engine/capi/src/exp_candies.rs, docs/ITEMS.md "The EXP candies"): items that give a
+ * flat amount of EXP (the item's entry in src/items.json), never past the level cap.
+ * duo_exp_candy: the EXP it gives, 0 = any other item.
+ * duo_exp_candy_gains: for `count` (0-6) party records as above, under the level cap (1-100, 100 =
+ *   none), with each species' growth from the open tables. Fills all six places. 0 = answered,
+ *   -1 = not an EXP candy or bad arguments. */
+enum {
+    DUO_EXP_CANDY_ABLE = 0,
+    DUO_EXP_CANDY_NO_POKEMON = 1,   /* an empty slot, or a record that doesn't decode */
+    DUO_EXP_CANDY_EGG = 2,
+    DUO_EXP_CANDY_AT_CAP = 3        /* at the level cap, or Lv. 100 */
+};
+typedef struct DuoExpGain {
+    uint32_t exp;               /* the EXP it gets; 0 = none, see why */
+    uint8_t level, level_then;  /* its level now, and with that EXP */
+    uint8_t why;                /* DUO_EXP_CANDY_* */
+} DuoExpGain;
+uint32_t duo_exp_candy(uint16_t item);
+int duo_exp_candy_gains(uint16_t item, const uint8_t* records, int count, uint8_t cap, DuoExpGain* gains /* 6 */);
 
 /* Lists as numbers (each entry's numbers one after another): ZONE_TRAINERS (key = zone; trainer
  * ids), AFFIXES, TRAINERS, ENCOUNTER_FILES, ITEMS: 1; ZONES (zone, file), CREDITS / TEST_FORMS /

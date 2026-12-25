@@ -16,16 +16,35 @@ use crate::save::{GameData, PARTY_CAPACITY, PARTY_HEADER};
 
 /// The party of the game whose field's player state is at `player_state`: its Pokémon's records, one
 /// after another, and their [`print`]. None when it can't be read whole right now: no party there, or
-/// the game is just writing one of its Pokémon (a frame later it reads).
-pub fn read(mem: &impl GameMemory, player_state: u32) -> Option<(Vec<u8>, u32)> {
+/// it isn't the one the game's own `stamp` is of ([`stamp`]; 0 = the game hasn't written one): one of
+/// its Pokémon is half open, or it changed since (a field frame later it reads).
+pub fn read(mem: &impl GameMemory, player_state: u32, stamp: u32) -> Option<(Vec<u8>, u32)> {
     let at = GameData::from_player_state(player_state)?.party_addr(mem)?;
     let count = mem.u32_at(at + 4)?;
     if mem.u32_at(at)? != PARTY_CAPACITY || count > PARTY_CAPACITY {
         return None;
     }
     let records = mem.bytes(at + PARTY_HEADER, PARTY_SIZE * count as usize)?;
+    if self::stamp(&records) != stamp {
+        return None;
+    }
     let version = print(&records)?;
     Some((records, version))
+}
+
+/// One number over a party's records as they lie in memory (never 0). The game decrypts a Pokémon
+/// where it lies to read one value of it, and a frame that ends in between shows it half open. When
+/// that is its stats part, nothing in the record says so: no flag is set and the checksum is the box
+/// part's. So the game writes this number into the co-op mailbox at a point where no record is open
+/// (src/code/coop/party_stamp.h: the same FNV-1a over words; tests/test_party_stamp_code.py).
+pub fn stamp(records: &[u8]) -> u32 {
+    let count = (records.len() / PARTY_SIZE) as u32;
+    let words = records.as_chunks::<4>().0.iter().map(|&word| u32::from_le_bytes(word));
+    // Rust note: `fold` carries the number from word to word, as a loop with a variable would.
+    let stamp = std::iter::once(count)
+        .chain(words)
+        .fold(0x811C_9DC5_u32, |stamp, word| (stamp ^ word).wrapping_mul(0x0100_0193));
+    stamp.max(1)
 }
 
 /// Which version of a party `records` is (never 0: that is "not said"): FNV-1a over how many
@@ -73,7 +92,7 @@ impl Fnv {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytes::{put16, put32};
+    use crate::bytes::{put16, put32, u16_at};
     use crate::memory::{MAIN_RAM, MAIN_RAM_SIZE, Ram};
     use duo_engine::party::{MoveSlot, PartyMon, Status};
 
@@ -138,22 +157,43 @@ mod tests {
         let at = |addr: u32| (addr - MAIN_RAM) as usize;
         let mut ram = vec![0; MAIN_RAM_SIZE as usize];
         let records = [record(1, &oshawott()), record(2, &oshawott())].concat();
+        let (kept, print_of_whole) = (records.clone(), print(&records).unwrap());
         put32(&mut ram, at(MAIN_RAM + 0x1000 + GameData::PARTY_POINTER), party);
         put32(&mut ram, at(party), PARTY_CAPACITY);
         put32(&mut ram, at(party) + 4, 2);
         ram[at(party) + 8..][..records.len()].copy_from_slice(&records);
-        assert_eq!(read(&Ram(&ram), state), print(&records).map(|version| (records, version)));
+        let whole = stamp(&records);
+        assert_eq!(read(&Ram(&ram), state, whole), print(&records).map(|version| (records, version)));
+        assert_eq!(read(&Ram(&ram), state, 0), None, "the game hasn't said a stamp");
 
         // the game is writing the second one: its checksum isn't right yet
         let torn = at(party) + 8 + PARTY_SIZE + 6;
-        let checksum = crate::bytes::u16_at(&ram, torn);
+        let checksum = u16_at(&ram, torn);
         put16(&mut ram, torn, !checksum);
-        assert_eq!(read(&Ram(&ram), state), None);
+        assert_eq!(read(&Ram(&ram), state, whole), None);
         put16(&mut ram, torn, checksum);
-        assert!(read(&Ram(&ram), state).is_some());
+        assert!(read(&Ram(&ram), state, whole).is_some());
+
+        // half open in its stats part: the record itself passes for whole, with another print
+        let stats = at(party) + 8 + 136;
+        for k in 0..34 {
+            let word = u16_at(&ram, stats + 2 * k);
+            put16(&mut ram, stats + 2 * k, word ^ 0x5A5A);
+        }
+        let half_open = &ram[at(party) + 8..][..2 * PARTY_SIZE];
+        assert!(print(half_open).is_some_and(|print| print != print_of_whole));
+        assert_eq!(read(&Ram(&ram), state, whole), None, "but it isn't what the game's stamp is of");
+        ram[at(party) + 8..][..2 * PARTY_SIZE].copy_from_slice(&kept);
 
         put32(&mut ram, at(party), 5);
-        assert_eq!(read(&Ram(&ram), state), None, "not a party");
-        assert_eq!(read(&Ram(&ram), 0), None, "not on a map");
+        assert_eq!(read(&Ram(&ram), state, whole), None, "not a party");
+        assert_eq!(read(&Ram(&ram), 0, whole), None, "not on a map");
+    }
+
+    /// The numbers tests/test_party_stamp_code.py holds the game's code to.
+    #[test]
+    fn a_stamp_is_the_number_the_game_makes() {
+        let records: Vec<u8> = (0..2 * PARTY_SIZE).map(|k| (k * 7 % 251) as u8).collect();
+        assert_eq!([stamp(&[]), stamp(&records)], [0x50c5d1f, 0xb285fc15]);
     }
 }

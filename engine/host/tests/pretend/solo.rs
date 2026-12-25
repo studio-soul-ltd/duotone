@@ -175,6 +175,8 @@ pub struct Game {
     /// How many more items the bag takes (then the relay answers `ERR_NO_ROOM`); `None` = any
     /// number.
     pub bag_room: Option<u32>,
+    /// The relay's buffer: the most bytes of one command.
+    pub data_max: u32,
     /// The battle's zone the relay publishes (dungeons; `None` = an older relay).
     pub zone: Option<u16>,
     /// The battle's wild Pokémon are strong (relay `levelCap` bit 14, `LevelCapStrongWild`: a
@@ -232,6 +234,7 @@ impl Game {
             taken: vec![],
             given: vec![],
             bag_room: None,
+            data_max: 3000,
             zone: None,
             strong_wild: false,
             party_tier: None,
@@ -279,7 +282,7 @@ impl Game {
             state: STATE_WAIT_HOST,
             wait_seq: self.wait_seq,
             client_mask: mask,
-            data_max: 3000,
+            data_max: self.data_max,
             error: self.relay_error,
             level_cap: self.level_cap,
             no_key_stone: self.no_key_stone,
@@ -505,7 +508,7 @@ impl Game {
         match request {
             Request::Send { cmd, data, mask } => {
                 assert_eq!(mask, 0);
-                assert!(data.len() <= 3000);
+                assert!(data.len() <= self.data_max as usize, "{} bytes", data.len());
                 self.play(cmd, &data);
             }
             Request::End { result, flags, mons, caught_pos, rewards } => {

@@ -2061,11 +2061,15 @@ fn loot_line() -> u32 {
     v["set"]["loot_drop"]["line"].as_u64().unwrap() as u32
 }
 
-/// The items of these (item, count) lines, one entry each, without the affix items: they are a table
-/// of their own with its own message (tests/currency_drops.rs).
+/// The items of these (item, count) lines, one entry each, without the affix items and the EXP
+/// candies: tables of their own (tests/currency_drops.rs).
 fn place_loot(lines: &[(u16, u32)]) -> Vec<u16> {
     let all = lines.iter().flat_map(|&(i, n)| std::iter::repeat_n(i, n as usize));
-    all.filter(|&i| duo_engine::currency::job_of(i).is_none()).collect()
+    all.filter(|&i| duo_engine::currency::job_of(i).is_none() && !exp_candy(i)).collect()
+}
+
+fn exp_candy(item: u16) -> bool {
+    duo_engine_host::exp_candies::exp_of(item).is_some()
 }
 
 /// A wild double against two weak Patrat, at `zone`: (the game, the drop messages shown).
@@ -2091,8 +2095,9 @@ fn dungeon_battle_in(zone: Option<u16>, run: Option<u16>) -> DungeonBattle {
     let (result, _) = game.run(&mut h);
     let log = h.take_log();
     assert_eq!(result, RESULT_WON, "{}", log.join("\n"));
-    let drops =
-        shown(&h).into_iter().filter(|c| c.0 == SET_MESSAGE && c.1.first() == Some(&loot_line())).collect();
+    let says_loot =
+        |c: &Command| c.0 == SET_MESSAGE && c.1.first() == Some(&loot_line()) && !exp_candy(c.1[2] as u16);
+    let drops = shown(&h).into_iter().filter(says_loot).collect();
     let held = h.take_run_finds();
     (game, drops, log, held)
 }

@@ -53,9 +53,11 @@
         "haze": {"colour": "#8d9bab", "amount": [0.2, 0.36], "patchy": [0.4, 0.6], "from": 0, "to": 12}
       },
       "snow": {
-        "sun": {"dark": 0},
+        "_glitter": "Playwright's pick, 2026-12-25: soft pale blue shadows, colder light, specks of light in the air. No exposure or glow here: this lies over the night too, and its lamps keep their glow.",
+        "sun": {"dark": [0.12, 0.2], "soft": 0.2, "shade": [0.84, 0.93, 1.12]},
         "water": {"net": [0.05, 0.12], "glints": 0},
-        "grade": {"saturation": [0.96, 0.9], "light": [[0.99, 1.0, 1.02], [0.98, 1.0, 1.04]]},
+        "grade": {"saturation": [0.96, 0.9], "light": [[0.99, 1.0, 1.03], [0.98, 1.01, 1.06]], "shade": [[0.94, 0.98, 1.06], [0.88, 0.96, 1.12]]},
+        "motes": {"amount": [0.5, 0.9], "many": [0.3, 0.45], "size": 0.07, "blink": 0.8, "speed": 0.3, "colour": "#ffffff"},
         "clouds": {"dark": 0, "sunny": 0},
         "haze": {"colour": "#e6ecf4", "amount": [0.2, 0.36], "patchy": [0.4, 0.6], "from": 0, "to": 12}
       },
@@ -126,7 +128,10 @@
         "motes": {"amount": 0}
       },
       "snow": {
-        "motes": {"amount": 0}
+        "_snow": "The outdoors' snow again: this wood's own daylight, haze and specks (pollen, fireflies) would lie over it.",
+        "grade": {"light": [[0.99, 1.0, 1.03], [0.98, 1.01, 1.06]], "shade": [[0.94, 0.98, 1.06], [0.88, 0.96, 1.12]]},
+        "haze": {"colour": "#e6ecf4", "amount": [0.2, 0.36], "patchy": [0.4, 0.6]},
+        "motes": {"amount": [0.5, 0.9], "many": [0.3, 0.45], "size": 0.07, "blink": 0.8, "speed": 0.3, "colour": "#ffffff"}
       },
       "sand": {
         "motes": {"amount": 0}

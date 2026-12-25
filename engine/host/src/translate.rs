@@ -586,15 +586,35 @@ pub struct Translator {
     pub loot: Option<loot::LootRoller>,
 }
 
-/// The last message that says `item` was dropped says instead that the Bag has no room for it.
-/// `false`: there is none.
-pub(crate) fn say_no_room(commands: &mut [Command], item: u16) -> bool {
-    let said = loot::SAID.map(engine8::our_set);
-    let says_it = |(id, args): &&mut Command| {
-        *id == SET_MESSAGE && said.contains(&args[0]) && args[2] == u32::from(item)
-    };
-    let Some((_, args)) = commands.iter_mut().rev().find(says_it) else { return false };
-    args[0] = engine8::our_set("drop_no_room");
+/// One of `item` found no room in the Bag: the last message that says it was dropped says so. A drop
+/// of one becomes "no room" (`drop_no_room`); one of several says one fewer, and "no room" follows
+/// it, once however many are left over. `may_be_several`: a drop of this item may be more than one
+/// ([`loot::LootRoller::may_be_several`]). `false`: no message says the item was dropped.
+pub(crate) fn say_no_room(commands: &mut Vec<Command>, item: u16, may_be_several: bool) -> bool {
+    let (one, several) = (loot::SAID.map(engine8::our_set), engine8::our_set(loot::SEVERAL));
+    let (dropped, no_room) = (engine8::our_set(loot::LOOT_DROP), engine8::our_set("drop_no_room"));
+    let of_the_item = |(id, args): &Command| *id == SET_MESSAGE && args.get(2) == Some(&u32::from(item));
+    let says_it = |c: &Command| of_the_item(c) && (one.contains(&c.1[0]) || c.1[0] == several);
+    let Some(at) = commands.iter().rposition(says_it) else { return false };
+    let (says, pokemon) = (commands[at].1[0], commands[at].1[1]);
+    let line = (SET_MESSAGE, vec![no_room, pokemon, u32::from(item)]);
+    // (two single drops of an item by one Pokemon look the same here: those are said one by one)
+    let said_already = may_be_several && commands.get(at + 1) == Some(&line);
+    if says == several {
+        let args = &mut commands[at].1;
+        args[3] -= 1;
+        if args[3] == 1 {
+            args[0] = dropped;
+            args.truncate(3);
+        }
+        if !said_already {
+            commands.insert(at + 1, line);
+        }
+    } else if said_already {
+        commands.remove(at);
+    } else {
+        commands[at] = line;
+    }
     true
 }
 
@@ -1573,8 +1593,11 @@ impl Translator {
             {
                 let drops = loot.drops(id, self.mon(f).affixes.rarity);
                 for drop in drops {
-                    self.put(SET_MESSAGE, &[engine8::our_set(drop.said), id, u32::from(drop.item)]);
-                    self.out.drops.push(drop.item);
+                    let (said, item) = (engine8::our_set(drop.said), u32::from(drop.item));
+                    // (how many: only a message of several shows it)
+                    let args = [said, id, item, u32::from(drop.count)];
+                    self.put(SET_MESSAGE, if drop.count > 1 { &args } else { &args[..3] });
+                    self.out.drops.extend(std::iter::repeat_n(drop.item, usize::from(drop.count)));
                 }
             }
         }

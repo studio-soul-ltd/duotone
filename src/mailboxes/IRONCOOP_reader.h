@@ -11,8 +11,8 @@ namespace IronMailbox::Coop
 {
 constexpr char Magic[] = "IRONCOOP";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x504F4F43;   // the magic as two little-endian words
-constexpr uint32_t Version = 12;
-constexpr uint32_t Size = 0x1598;
+constexpr uint32_t Version = 13;
+constexpr uint32_t Size = 0x159C;
 constexpr uint32_t SizeV2 = 0x2C;   // a version 2 mailbox
 constexpr uint32_t SizeV3 = 0x570;   // a version 3 mailbox
 constexpr uint32_t SizeV4 = 0x8F4;   // a version 4 mailbox
@@ -22,6 +22,7 @@ constexpr uint32_t SizeV8 = 0x1362;   // a version 8 mailbox
 constexpr uint32_t SizeV9 = 0x1578;   // a version 9 mailbox
 constexpr uint32_t SizeV10 = 0x1584;   // a version 10 mailbox
 constexpr uint32_t SizeV11 = 0x1594;   // a version 11 mailbox
+constexpr uint32_t SizeV12 = 0x1598;   // a version 12 mailbox
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONCOOP"
 constexpr uint32_t MagicCount = 2;
@@ -88,6 +89,7 @@ constexpr uint32_t OffDungeon = 0x1584;   // (0x10 B)
 constexpr uint32_t OffLevelCap = 0x1594;   // version 12, level sync in battles together (docs/PARTY_TIER.md "Built: branch 4", docs/COOP.md "The partner's level cap"): our level cap now, IronLevelCap() (1-100, 100 = none: a Champion beaten or the setting off), written every field frame; 0 = not written yet. The app says it to the partner in its coop `engine` message (protocol 22), so a host knows a guest's cap before the battle
 constexpr uint32_t OffCapOff = 0x1595;   // 1 = the new-game setting "level cap off" (IronGameSettings() & IRON_SETTING_NO_LEVEL_CAP)
 constexpr uint32_t OffPad3 = 0x1596;
+constexpr uint32_t OffPartyStamp = 0x1598;   // PartyStamp of our party (coop/party_stamp.h), written every field frame at a point where none of its records is open: the app believes a reading of the party only when it has this stamp; 0 = not written yet
 
 // The event editor's "Jump here" (devroom.cpp DevRoom_Jump; docs/EVENT_EDITOR.md).
 namespace DevJump

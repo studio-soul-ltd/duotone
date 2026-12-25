@@ -799,6 +799,15 @@
     "No room in the Bag for the\nfoe {code 0102 0}'s {code 0109 1}!"
    ],
    "_why": "said instead of loot_drop / currency_drop when the Bag is full: the item isn't given; engine/host/src/translate.rs say_no_room. DRAFT for Playwright"
+  },
+  "loot_drop_several": {
+   "line": 1456,
+   "text": [
+    "{code 0102 0} dropped\n{code 0109 1} x{code 0200 2}!",
+    "The wild {code 0102 0}\ndropped {code 0109 1} x{code 0200 2}!",
+    "The foe's {code 0102 0}\ndropped {code 0109 1} x{code 0200 2}!"
+   ],
+   "_why": "a drop of more than one of an item (argument 1; how many: argument 2): the EXP candies (docs/ITEMS.md 'The EXP candies'); engine/host/src/loot.rs SEVERAL. When the Bag has room for some only it says those, then drop_no_room. DRAFT for Playwright"
   }
  },
  "std": {

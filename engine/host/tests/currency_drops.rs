@@ -13,10 +13,10 @@ use duo_engine::own_items;
 use duo_engine::party_tier::Tier;
 use duo_engine::run_effects::{self, Roll};
 use duo_engine_host::Guest;
-use duo_engine_host::candies;
 use duo_engine_host::host::*;
 use duo_engine_host::runs::RunOn;
 use duo_engine_host::scq::{self, Command, id::*};
+use duo_engine_host::{candies, exp_candies};
 
 mod pretend;
 use pretend::solo::*;
@@ -76,6 +76,12 @@ struct Outcome {
     /// (The place's loot says `loot_drop`, but `drop_no_room` too when the Bag is full.)
     said: Vec<(u32, u16)>,
     no_room: Vec<(u32, u16)>,
+    /// Every line the relay put in the Bag, (item, count) each.
+    all_given: Vec<(u16, u32)>,
+    /// Every line held for the run.
+    all_held: Vec<(u16, u32)>,
+    /// What was said of EXP candies, in order: (the message's key, the item, how many it says).
+    exp_said: Vec<(&'static str, u16, u32)>,
     log: String,
 }
 
@@ -115,8 +121,18 @@ fn play_as(rule: u32, mut game: Game, seed: u64, run: Option<RunOn>) -> Outcome 
         let said = of_this_set.map(|c| (c.1[1], c.1[2] as u16));
         said.filter(|&(_, item)| currency::job_of(item).is_some()).collect()
     };
+    // Rust note: `find_map` gives the first answer that isn't `None`: the key whose line this is.
+    let exp_said = |c: &Command| {
+        let keys = ["loot_drop", "loot_drop_several", "drop_no_room"];
+        let key = keys.into_iter().find(|k| c.0 == SET_MESSAGE && c.1[0] == line(k))?;
+        let item = c.1[2] as u16;
+        exp_candies::exp_of(item).map(|_| (key, item, c.1.get(3).copied().unwrap_or(1)))
+    };
     Outcome {
         result,
+        all_given: game.given.clone(),
+        all_held: held.clone(),
+        exp_said: shown(&h).iter().filter_map(exp_said).collect(),
         given: affix_items(&game.given),
         candies: game.given.iter().filter_map(|&(i, _)| Some(candies::candy_of(i)?.amount)).collect(),
         mega_stones: game.given.iter().map(|&(i, _)| i).filter(|i| mega_stones().contains(i)).collect(),
@@ -218,6 +234,87 @@ fn a_full_bag_is_said_instead_of_the_drop() {
     assert!(o.given.is_empty() && o.said.is_empty(), "{}", o.log);
     let with_room = play(game(ROUTE, wild_patrat(LEGENDARY)), 7, None);
     assert_eq!(o.no_room, with_room.said, "the same item, with no room for it\n{}", o.log);
+}
+
+/// The first battle in the Woods whose Patrat drops `count` EXP candies and nothing else: (its seed,
+/// the candy).
+fn exp_drop_of(count: u32) -> (u64, u16) {
+    (0..2000)
+        .find_map(|seed| {
+            let o = play(game(WOODS, wild_patrat(0)), seed, None);
+            let (_, item, said) = *o.exp_said.first()?;
+            (said == count && o.all_given.iter().map(|g| g.1).sum::<u32>() == count).then_some((seed, item))
+        })
+        .expect("one of 2,000 battles")
+}
+
+#[test]
+fn a_dungeon_drops_one_to_three_exp_candies_and_says_how_many() {
+    for (count, key) in [(1, "loot_drop"), (2, "loot_drop_several"), (3, "loot_drop_several")] {
+        let (seed, candy) = exp_drop_of(count);
+        let o = play(game(WOODS, wild_patrat(0)), seed, None);
+        assert_eq!(o.exp_said, [(key, candy, count)], "{}", o.log);
+        assert_eq!(o.all_given, vec![(candy, 1); count as usize], "one by one\n{}", o.log);
+        // in a run: one line, held
+        let run = play(game(WOODS, wild_patrat(0)), seed, Some(1));
+        assert_eq!((run.exp_said, run.all_held), (o.exp_said, vec![(candy, count)]), "{}", run.log);
+        assert!(run.all_given.is_empty());
+    }
+}
+
+#[test]
+fn a_nearly_full_bag_takes_the_exp_candies_it_has_room_for() {
+    let (seed, candy) = exp_drop_of(3);
+    let no_room = ("drop_no_room", candy, 1);
+    for (room, said) in [
+        (0, vec![no_room]),
+        (1, vec![("loot_drop", candy, 1), no_room]),
+        (2, vec![("loot_drop_several", candy, 2), no_room]),
+        (3, vec![("loot_drop_several", candy, 3)]),
+    ] {
+        let mut g = game(WOODS, wild_patrat(0));
+        g.bag_room = Some(room);
+        let o = play(g, seed, None);
+        assert_eq!(o.result, RESULT_WON, "the battle goes on: {}", o.log);
+        assert_eq!((o.exp_said, o.all_given.len()), (said, room as usize), "room for {room}\n{}", o.log);
+    }
+}
+
+#[test]
+fn a_no_room_message_never_makes_a_turn_too_long_for_the_relay() {
+    // relay buffers around the size of the turn that says the drop, so that some have no space for one
+    // more message (the Pretend game stops the test at a command longer than its buffer). A Bag that
+    // takes some of the candies needs both messages; a full one only the second.
+    let (seed, candy) = exp_drop_of(3);
+    let dropped = |taken| match taken {
+        0 => vec![],
+        1 => vec![("loot_drop", candy, 1)],
+        _ => vec![("loot_drop_several", candy, taken)],
+    };
+    for bag_room in [2u16, 1, 0] {
+        let mut too_long = 0;
+        for data_max in (100..170).step_by(4) {
+            let mut g = game(WOODS, wild_patrat(0));
+            (g.bag_room, g.data_max) = (Some(bag_room.into()), data_max);
+            let o = play(g, seed, None);
+            let at = format!("room for {bag_room}, a buffer of {data_max}\n{}", o.log);
+            assert_eq!((o.result, o.all_given.len()), (RESULT_WON, usize::from(bag_room)), "{at}");
+            if o.log.contains("no space in the turn") {
+                too_long += 1;
+                assert_eq!(o.exp_said, dropped(3), "as it was: {at}");
+            } else {
+                let mut said = dropped(bag_room.into());
+                said.push(("drop_no_room", candy, 1));
+                assert_eq!(o.exp_said, said, "{at}");
+            }
+        }
+        assert!(too_long > 0, "room for {bag_room}: no buffer was nearly full");
+    }
+}
+
+#[test]
+fn no_exp_candies_outside_a_dungeon() {
+    assert!((0..60).all(|seed| play(game(ROUTE, wild_patrat(LEGENDARY)), seed, None).exp_said.is_empty()));
 }
 
 #[test]

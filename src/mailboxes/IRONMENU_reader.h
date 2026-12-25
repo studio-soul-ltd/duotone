@@ -118,7 +118,7 @@ constexpr uint32_t OffBag = 0x4;   // the bag in the save (bag_screen.h's layout
 constexpr uint32_t OffGameData = 0x8;
 constexpr uint32_t OffPlayerInfo = 0xC;   // the player's info (+0 name, +0x1D sex)
 constexpr uint32_t OffMode = 0x10;   // PickMode (0 = opened from the X menu)
-constexpr uint32_t OffShareOk = 0x11;   // Milk Drink / Soft-Boiled allowed in this place (the zone's rule)
+constexpr uint32_t OffAllows = 0x11;   // PartyAllows bits: what may be done where the player is
 constexpr uint32_t OffItem = 0x12;   // a pick's item
 constexpr uint32_t OffResult = 0x14;   // PartyResult of the last command
 constexpr uint32_t OffLine = 0x16;   // its line in the party's text (system text 178)
@@ -408,10 +408,14 @@ constexpr uint16_t CmdPartyTake = 0x21;   // args: slot
 constexpr uint16_t CmdPartyGive = 0x22;   // args: slot, item, 1 = swap with what it holds (asked first: result line 59)
 constexpr uint16_t CmdPartyLeave = 0x23;   // args: slot, code (1 summary, 11-21 a field move, 0 the game's own party screen)
 constexpr uint16_t CmdPartyShare = 0x24;   // args: from slot, to slot (Milk Drink / Soft-Boiled)
-constexpr uint16_t CmdPartyPick = 0x25;   // a pick from the Bag: args: slot, 1 = swap (Give)
+constexpr uint16_t CmdPartyPick = 0x25;   // a pick from the Bag: args: slot, 1 = swap (Give). Also an EXP candy's (PickMonUse): the game's own party screen gives it
 constexpr uint16_t CmdPartyFly = 0x26;   // Fly to a place our Town Map chose: args: slot, row (a/0/8/5 #0)
 constexpr uint16_t CmdPartyCurrency = 0x27;   // a currency item's pick, rolled by the app (duo_currency_use): args: slot | the new rarity byte << 8 | the job (DUO_CURRENCY_*) << 16, the 4 prefix ids, the 4 suffix ids (a byte each, as they lie in the record). The game writes them, counts the use (record 6 of our save block) and takes one of the pick's item
-constexpr uint16_t CmdPartyEvs = 0x2A;   // a candy's pick (duo_candy_gains): args: slot | the stat (0-5: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def) << 8 | its new EVs << 16. The game writes them, works the stats out again and takes one of the pick's item
+constexpr uint16_t CmdPartyEvs = 0x2A;   // a candy's pick (duo_candy_gains): args: slot | the stat (0-5: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def) << 8 | its new EVs << 16. The game writes them, works the stats out again and takes one of the pick's item. Without a pick: the player's own change (duo_ev_rows), to fewer, or to more up to what the stat once had; no item
+
+// PartyAllows: PartyData.allows: bits.
+constexpr uint8_t AllowsShare = 1;   // Milk Drink / Soft-Boiled (the zone's rule)
+constexpr uint8_t AllowsEvs = 2;   // changing EVs: not during a dungeon's run or in a Rift
 
 // PartyRefusal: The party's refusals.
 constexpr uint16_t WhyPartySlot = 0x1E;   // no Pokemon in that slot
@@ -419,6 +423,8 @@ constexpr uint16_t WhyPartyRule = 0x1F;   // the game doesn't allow that (an Egg
 constexpr uint16_t WhyPartyMail = 0x20;   // Mail: only the game's own party screen does that
 constexpr uint16_t WhyPartySystem = 0x21;   // the game's structures weren't where expected
 constexpr uint16_t WhyPartyNoItem = 0x22;   // the item isn't in the Bag
+constexpr uint16_t WhyPartyPlace = 0x23;   // not where the player is (PartyAllows)
+constexpr uint16_t WhyPartyHurt = 0x24;   // CmdPartyEvs: with so few HP EVs it would faint of the damage it has
 
 // PickMode: PartyData.mode: what the Bag asked the party for.
 constexpr uint8_t PickNone = 0;
@@ -426,7 +432,7 @@ constexpr uint8_t PickGive = 1;
 constexpr uint8_t PickUse = 2;
 constexpr uint8_t PickTeach = 3;
 constexpr uint8_t PickEvolve = 4;
-constexpr uint8_t PickMonUse = 5;   // an item used by a rule of ours: a currency item (CmdPartyCurrency) or a candy (CmdPartyEvs); the app knows which from the item
+constexpr uint8_t PickMonUse = 5;   // an item used by a rule of ours: a currency item (CmdPartyCurrency), a candy (CmdPartyEvs) or an EXP candy (CmdPartyPick); the app knows which from the item
 
 // PartyResult: PartyData.result.
 constexpr uint16_t PResultNone = 0;
