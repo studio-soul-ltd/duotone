@@ -149,7 +149,7 @@ Two players, each with their own game and save, in the same world.
 - **Battle trainers together.** A trainer who spots one of you, with the other nearby, takes you
   both on. You both get the prize.
 - **VS battles.** Challenge each other. Pick four, everyone at level 50.
-- **Dungeons are one player at a time.** Your friend waits outside.
+- **Floccesy Woods is one player at a time.** Your friend waits outside.
 - **On the same Wi-Fi, no server needed.** One of you hosts, the other taps the game in "Games
   nearby". Or join by address. A phone and a Mac can play together.
 - **Drop out and come back.** A lost connection rejoins by itself, and keeps your place for two
