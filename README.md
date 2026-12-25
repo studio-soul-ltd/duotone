@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/readme/duotone.png" alt="Duotone" width="640">
+<img src=".github/readme/banner.png" alt="Duotone: Pokémon Black 2, remixed. Double battles, co-op, new Gyms. Free on Android, Windows and Mac. With Elesa's new look, art credited to @the_fakemon_channel" width="100%">
 
 ### Dreaming in Unova · VGC-Style Battles · Co-Op · Something for Everyone
 
@@ -16,6 +16,19 @@ beat it, and you can play the whole thing with a friend.
 </div>
 
 <p align="center"><img src=".github/readme/media/kyurem_roar.gif" alt="Black Kyurem roaring with lightning and a blizzard as a save is picked" width="100%"></p>
+
+<p align="center">
+  <img src=".github/readme/features/battles.webp" width="49%" alt="Every trainer battle is a double: VGC-style battles on our own battle engine">
+  <img src=".github/readme/features/gyms.webp" width="49%" alt="Every Gym has a style: see the Leader's six Pokémon, then pick your four">
+  <img src=".github/readme/features/coop.webp" width="49%" alt="Play it with a friend: two players walking along Castelia's pier together">
+  <img src=".github/readme/features/world.webp" width="49%" alt="Custom renderer: sunlight, shadows, clouds and water in Virbank, Castelia and Driftveil">
+  <img src=".github/readme/features/cinematics.webp" width="49%" alt="Custom cinematics: Professor Juniper in the new opening, then Dialga roaring">
+  <img src=".github/readme/features/dungeons.webp" width="49%" alt="Dungeons: Floccesy Woods and the Rift Grotto">
+  <img src=".github/readme/features/affixes.webp" width="49%" alt="Pokémon with special abilities: any wild Pokémon can roll affixes, such as Kissed by Reshiram">
+  <img src=".github/readme/features/megas.webp" width="49%" alt="Gen 6 and Mega Evolution: over 70 Gen 6 Pokémon, and Charizard Mega Evolving">
+</p>
+
+<p align="center"><sub>New Gym Leader art by <a href="https://www.youtube.com/@Thefakemonchannel">The Fakemon Channel</a> (<a href="https://www.instagram.com/the_fakemon_channel/">@the_fakemon_channel</a>), coming to the game soon.<br>Gen 6 and Mega sprites by the Smogon Sprite Project artists, credited in the game.</sub></p>
 
 <p align="center">
   <img src=".github/readme/cards/card-battles.png" width="49%" alt="Battles: Every trainer battle is a VGC double. Every Gym has a style. Trainers drop clues. Pick 4 against Gym Leaders. Our own engine, smarter foes, damage ranges. Mega Evolution.">
@@ -218,6 +231,9 @@ from this repository.
 - **[melonDS](https://melonds.kuribo64.net/)**, the emulator Duotone is built on (GPL-3.0).
 - **[battler](https://github.com/jackson-nestelroad/battler)** by Jackson Nestelroad, the battle
   engine our battles run on (MIT). We use [our fork](https://github.com/studio-soul-ltd/battler).
+- **[The Fakemon Channel](https://www.youtube.com/@Thefakemonchannel)**
+  ([Instagram](https://www.instagram.com/the_fakemon_channel/)), for the new Gym Leader art. It's used with
+  permission and isn't covered by this repository's GPL licence.
 - **The Smogon Sprite Project contributors**, for the Gen 6+ battle sprites.
 - Everyone else in `NOTICE` and the client's Credits screen.
 
