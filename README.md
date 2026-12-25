@@ -1,6 +1,8 @@
 <div align="center">
 
-<img src=".github/readme/banner.png" alt="Duotone: Pokémon Black 2, remixed. Double battles, co-op, new Gyms. Free on Android, Windows and Mac. With Elesa's new look, art credited to @the_fakemon_channel" width="100%">
+<a href="https://youtu.be/QrOLebFtHzk"><img src=".github/readme/banner.png" alt="Duotone: Pokémon Black 2, remixed. Double battles, co-op, new Gyms. Free on Android, Windows and Mac. With Elesa's new look, art credited to @the_fakemon_channel" width="100%"></a>
+
+**[▶ Watch the trailer](https://youtu.be/QrOLebFtHzk)**
 
 ### Dreaming in Unova · VGC-Style Battles · Co-Op · Something for Everyone
 
