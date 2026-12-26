@@ -55,15 +55,22 @@ I aim to get new content in every few weeks, similar to the Path of Exile model.
 
 Not monetising this at all.
 
-### New in 0.2.5
+### New in 0.2.6 and 0.2.7
 
-- **Two new Gyms: Burgh and Elesa.** Both are redone from the ground up, with new teams and new tactics.
-- **The road to Castelia's Gym is redone as well.** Every trainer on it drops a clue.
-- **Mega Evolution for your own Pokémon,** once you've beaten Elesa.
-- **Sunlight, shadows, clouds and moving water.** Off, Subtle or Strong, your choice. They're off on
-  phones for now.
-- **New things to find:** Mega Stones from wild Pokémon, items that change affixes, and candies that
-  raise EVs.
+- **A Pokémon you catch is yours, even if you then lose.** It used to be gone if you blacked out or ran after the catch.
+- **EXP candies.** Wild Pokémon in dungeons drop them, and they never take you past your level cap.
+- **Change your EVs for free.** Lower a stat, and raise it again as far as it once was.
+- **You can see what an affix adds.** The stats screen shows the bonus in pink.
+- **Snow looks like snow,** with soft blue shadows and glittering air.
+
+<p align="center">
+  <img src=".github/readme/features/0.2.6/candies.webp" width="49%" alt="EXP candies: using a Medium Candy from the Bag, then Tepig evolving into Pignite">
+  <img src=".github/readme/features/0.2.6/evs.webp" width="49%" alt="The new Stats page: Attack goes down to no EVs and back up to 252">
+  <img src=".github/readme/features/0.2.6/affixes.webp" width="49%" alt="The stats screen shows Speed in pink, with 9 added by the Swift">
+  <img src=".github/readme/features/0.2.6/snow.webp" width="49%" alt="Snow at Floccesy Ranch and in Floccesy Town, with soft blue shadows and glittering air">
+</p>
+
+**Before that, in 0.2.5:** Burgh's and Elesa's Gyms and the road to them, Mega Evolution for your own Pokémon, sunlight and shadows, and Mega Stones to find.
 
 Everything that changed is in the [release notes](https://github.com/studio-soul-ltd/duotone/releases/latest).
 
