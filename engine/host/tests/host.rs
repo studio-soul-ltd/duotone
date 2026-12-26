@@ -1017,6 +1017,45 @@ fn a_ball_at_either_foe_of_two_and_the_battle_goes_on() {
     assert!(shown(&h).iter().any(|c| c.0 == PLAY_WIN_BGM), "{log}");
 }
 
+/// A wild double where the first turn catches the second foe (ID 13), then `next` is our plan: the
+/// end's (flags, caught place) and result, and the caught one's end values.
+fn catch_then(ours: Vec<GameMon>, next: Vec<Act>) -> (u32, (u32, u32), Option<EndMon>, String) {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_WILD, RULE_DOUBLE);
+    let foes =
+        vec![mon(12, PATRAT, 45, 20, RUN_AWAY, &[TACKLE]), mon(13, PATRAT, 45, 20, RUN_AWAY, &[TACKLE])];
+    let mut plan = vec![vec![Act::Item(MASTER_BALL, 3, 0), Act::Fight(2, 1)]]; // (Stun Spore)
+    plan.extend(std::iter::repeat_n(next, 12));
+    let mut game = Game::new(ours, foes, 2, plan);
+    game.level_cap = 100;
+    let (result, mons) = game.run(&mut h);
+    let caught = mons.into_iter().find(|m| m.id == 13);
+    (result, game.end.expect("an end"), caught, h.take_log().join("\n"))
+}
+
+#[test]
+fn a_catch_is_kept_when_the_battle_is_then_lost() {
+    // a player's report, 2026-12-25: Kricketot caught, the Unown beside it won: Kricketot gone
+    // (level 100: the catch's EXP changes nothing the pretend game would have to follow)
+    let weak = |m: GameMon| GameMon { hp: 1, ..m };
+    let ours = vec![weak(tepig(0, 100)), weak(cottonee(1, 100))];
+    let (result, (flags, place), caught, log) = catch_then(ours, vec![Act::Fight(1, 1), Act::Fight(2, 1)]);
+    assert_eq!(result, RESULT_LOST, "still a loss (the blackout)\n{log}");
+    assert_eq!(flags & (END_CAUGHT | END_CAUGHT_MORE | END_CAUGHT_KEPT), END_CAUGHT_KEPT, "{log}");
+    assert_eq!(place, 6 | 1 << 9, "no catch of the game's own; ours: place 1");
+    assert!(caught.is_some_and(|m| m.hp > 0), "its end values\n{log}");
+}
+
+#[test]
+fn a_catch_is_kept_when_the_player_then_runs() {
+    let ours = vec![tepig(0, 60), cottonee(1, 60)];
+    let (result, (flags, place), caught, log) = catch_then(ours, vec![Act::Run]);
+    assert_eq!(result, RESULT_RAN, "{log}");
+    assert_eq!((flags & (END_CAUGHT | END_CAUGHT_KEPT), place), (END_CAUGHT_KEPT, 6 | 1 << 9), "{log}");
+    assert!(caught.is_some(), "{log}");
+}
+
 #[test]
 fn a_foe_caught_while_paralysed_keeps_its_paralysis() {
     // review L5: the caught one leaves as after a faint, and FAINT clears the game's status for

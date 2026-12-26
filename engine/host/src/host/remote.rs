@@ -1455,24 +1455,17 @@ impl<'e> Host<'e> {
         // them, the guest's as the guest's view saw the same lines)
         let caught = result == RESULT_CAUGHT;
         let owner = |k: usize| r.catch_owners.get(k).copied().unwrap_or(Owner::Host);
-        let host_catches: Vec<Caught> = if caught {
-            self.caught
-                .iter()
-                .enumerate()
-                .filter(|&(k, _)| owner(k) == Owner::Host)
-                .map(|(_, &c)| c)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let guest_catches: Vec<(Caught, Option<Caught>)> = if caught {
-            (0..self.caught.len())
-                .filter(|&k| owner(k) == Owner::Guest)
-                .filter_map(|k| r.guest_caught.get(k).map(|&g| (g, self.caught.get(k).copied())))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let host_catches: Vec<Caught> = self
+            .caught
+            .iter()
+            .enumerate()
+            .filter(|&(k, _)| owner(k) == Owner::Host)
+            .map(|(_, &c)| c)
+            .collect();
+        let guest_catches: Vec<(Caught, Option<Caught>)> = (0..self.caught.len())
+            .filter(|&k| owner(k) == Owner::Guest)
+            .filter_map(|k| r.guest_caught.get(k).map(|&g| (g, self.caught.get(k).copied())))
+            .collect();
         // the host's end: its own Pokémon
         let tr = self.tr.as_ref().context("no translator")?;
         let host_starts: Vec<PartyMon> = host_map.iter().filter_map(|&s| self.ours.get(s).cloned()).collect();
@@ -1516,16 +1509,11 @@ impl<'e> Host<'e> {
         let mut host_end_mons = host_mons;
         let mut host_flags = END_COPY_CLIENTS | host_flags;
         let mut host_pos = 6;
-        let mut host_result = if caught && host_catches.is_empty() { RESULT_WON } else { result };
+        let host_result = if caught && host_catches.is_empty() { RESULT_WON } else { result };
         if !host_catches.is_empty() {
-            match host_catches.iter().map(|&c| self.caught_mon(c)).collect::<Result<Vec<_>>>() {
-                Ok(ms) => {
-                    host_end_mons.extend(ms);
-                    let (pos, flags) = super::caught_end(&host_catches);
-                    (host_pos, host_flags) = (pos, host_flags | flags);
-                }
-                Err(_) => host_result = RESULT_WON,
-            }
+            host_end_mons.extend(self.caught_mons(&host_catches));
+            let (pos, flags) = super::caught_end(result, &host_catches);
+            (host_pos, host_flags) = (pos, host_flags | flags);
         }
         let r = self.remote.as_ref().context("not shared")?;
         let mut guest_end_mons = guest_mons;
@@ -1553,9 +1541,9 @@ impl<'e> Host<'e> {
                 });
             }
             let ours: Vec<Caught> = guest_catches.iter().map(|&(c, _)| c).collect();
-            let (pos, flags) = super::caught_end(&ours);
+            let (pos, flags) = super::caught_end(result, &ours);
             (guest_pos, guest_flags) = (pos, guest_flags | flags);
-        } else if !guest_catches.is_empty() {
+        } else if caught && !guest_catches.is_empty() {
             guest_result = RESULT_WON;
         }
         self.log.extend(notes);

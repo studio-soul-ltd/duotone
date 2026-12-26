@@ -66,11 +66,11 @@ use duo_reader::mon::PartyBytes;
 // `ARRANGE_CMD`, `END_MON_HP`, ...) come from its Mailbox description, src/mailboxes/IRONENGN.json,
 // through crate::mailbox (re-exported here for the host's users).
 pub use crate::mailbox::{
-    ARRANGE_CMD, ARRANGE_CMD_SINCE, CAUGHT_MORE_SHIFT, END_CAUGHT, END_CAUGHT_MORE, END_COPY_CLIENTS,
-    END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM, END_MON_MOVES, END_MON_PP, END_MONEY_DOUBLE,
-    END_REWARDS, ERR_NO_ROOM, ERR_REQUEST, MONS_CMD, MONS_CMD_SINCE, REQUEST_TAKE_ITEM, RESULT_CAUGHT,
-    RESULT_DRAW, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK, REWARD_EVS, STATE_WAIT_CLIENTS,
-    STATE_WAIT_HOST,
+    ARRANGE_CMD, ARRANGE_CMD_SINCE, CAUGHT_MORE_SHIFT, END_CAUGHT, END_CAUGHT_KEPT, END_CAUGHT_MORE,
+    END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP, END_MON_ITEM, END_MON_MOVES, END_MON_PP,
+    END_MONEY_DOUBLE, END_REWARDS, ERR_NO_ROOM, ERR_REQUEST, MONS_CMD, MONS_CMD_SINCE, REQUEST_TAKE_ITEM,
+    RESULT_CAUGHT, RESULT_DRAW, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK, REWARD_EVS,
+    STATE_WAIT_CLIENTS, STATE_WAIT_HOST,
 };
 
 /// The relay version whose `MonsCmd` works in any battle: level sync's (host/sync.rs;
@@ -2671,13 +2671,11 @@ impl<'e> Host<'e> {
             }
         }
         self.log.extend(notes);
-        if result == RESULT_CAUGHT && !self.caught.is_empty() {
+        if !self.caught.is_empty() {
             // the game builds each caught Pokémon from the server's copy of the foe's (the
             // clients' copied over it: status, PP), with the engine's HP
-            for c in self.caught.clone() {
-                mons.push(self.caught_mon(c)?);
-            }
-            let (pos, caught_flags) = caught_end(&self.caught);
+            mons.extend(self.caught_mons(&self.caught.clone()));
+            let (pos, caught_flags) = caught_end(result, &self.caught);
             (caught_pos, flags) = (pos, flags | caught_flags);
         }
         let words = ["lost", "won", "a draw", "fled", "the foe fled", "caught"];
@@ -2694,9 +2692,14 @@ impl<'e> Host<'e> {
 /// first's place in the foe's party in bits 0–7 (BtlSetup +0xAC: the game's own catch), each
 /// other's as bit 8 + its place (relay version 8: BtlSetup +0xAE, stored after the first by the
 /// game's return); flags `END_CAUGHT`, and `END_CAUGHT_MORE` with more than one. None caught:
-/// (6, 0), the game's "nothing caught".
-pub(crate) fn caught_end(catches: &[Caught]) -> (u32, u32) {
+/// (6, 0), the game's "nothing caught". A battle lost, drawn or run from after a catch: the
+/// player keeps it, and the battle still ends as it did: `END_CAUGHT_KEPT`, no first place, every catch a bit.
+pub(crate) fn caught_end(result: u32, catches: &[Caught]) -> (u32, u32) {
     let Some((first, rest)) = catches.split_first() else { return (6, 0) };
+    if result != RESULT_CAUGHT {
+        let places = catches.iter().map(|c| c.member).filter(|&m| m < 6);
+        return (places.fold(6, |pos, m| pos | 1 << (CAUGHT_MORE_SHIFT + m)), END_CAUGHT_KEPT);
+    }
     let pos = rest
         .iter()
         .map(|c| c.member)
@@ -2710,6 +2713,19 @@ pub(crate) fn caught_end(catches: &[Caught]) -> (u32, u32) {
 const LEARN_FRAMES: u32 = 3;
 
 impl Host<'_> {
+    /// The end values of these catches. One whose values can't be read is still a catch (the end
+    /// names its place, the game stores its own copy): it only goes without them.
+    fn caught_mons(&mut self, catches: &[Caught]) -> Vec<EndMon> {
+        let mut mons = Vec::new();
+        for &c in catches {
+            match self.caught_mon(c) {
+                Ok(m) => mons.push(m),
+                Err(e) => self.log.push(format!("caught {}: stored without its end values: {e:#}", c.ident)),
+            }
+        }
+        mons
+    }
+
     /// The end values of a caught Pokémon: its HP as the engine leaves it.
     fn caught_mon(&mut self, c: Caught) -> Result<EndMon> {
         let tr = self.tr.as_ref().context("no translator")?;
@@ -2833,10 +2849,29 @@ mod tests {
     #[test]
     fn caught_end_names_the_first_and_marks_the_others() {
         let c = |member| Caught { player: 1, mon: member as usize, ident: 12 + member, member };
-        assert_eq!(caught_end(&[]), (6, 0), "nothing caught");
-        assert_eq!(caught_end(&[c(2)]), (2, END_CAUGHT), "one: as the game's own");
+        assert_eq!(caught_end(RESULT_CAUGHT, &[]), (6, 0), "nothing caught");
+        assert_eq!(caught_end(RESULT_CAUGHT, &[c(2)]), (2, END_CAUGHT), "one: as the game's own");
         let both = END_CAUGHT | END_CAUGHT_MORE;
-        assert_eq!(caught_end(&[c(0), c(1)]), (1 << 9, both), "place 0 first, place 1 as bit 8 + 1");
-        assert_eq!(caught_end(&[c(1), c(0)]), (1 | 1 << 8, both), "the order they were caught in");
+        assert_eq!(
+            caught_end(RESULT_CAUGHT, &[c(0), c(1)]),
+            (1 << 9, both),
+            "place 0 first, place 1 as bit 8 + 1"
+        );
+        assert_eq!(
+            caught_end(RESULT_CAUGHT, &[c(1), c(0)]),
+            (1 | 1 << 8, both),
+            "the order they were caught in"
+        );
+        assert_eq!(caught_end(RESULT_LOST, &[]), (6, 0), "lost, nothing caught");
+        assert_eq!(
+            caught_end(RESULT_DRAW, &[c(0), c(2)]),
+            (6 | 1 << 8 | 1 << 10, END_CAUGHT_KEPT),
+            "a draw after two catches: both kept"
+        );
+        assert_eq!(
+            caught_end(RESULT_LOST, &[c(1)]),
+            (6 | 1 << 9, END_CAUGHT_KEPT),
+            "lost after a catch: kept"
+        );
     }
 }

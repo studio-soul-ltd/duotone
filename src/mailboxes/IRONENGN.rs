@@ -258,6 +258,11 @@ pub const END_MONEY_DOUBLE: u32 = 8;
 /// version 8: more than one Pokemon was caught (a wild double): caughtPos bits 8-13 = the other
 /// places, put in BtlSetup +0xAE as 0x8000 | them (CaughtMoreMark)
 pub const END_CAUGHT_MORE: u32 = 0x10;
+/// caught in a wild double that then ended another way (lost, ran, a draw): caughtPos bits 8-13 =
+/// every caught place, put in BtlSetup +0xAE as CaughtMoreMark | CaughtMoreKept | them; never with
+/// EndCaught (a place in BtlSetup +0xAC makes the game end the battle as caught, whatever its
+/// result). An older relay doesn't look at it
+pub const END_CAUGHT_KEPT: u32 = 0x20;
 
 // EngineResult: `result`
 pub const RESULT_LOST: u32 = 0;
@@ -367,6 +372,13 @@ pub const CAUGHT_MORE_MARK_SINCE: u32 = 8;
 pub const CAUGHT_MORE_PLACES: u32 = 0x3F;
 /// The first version with [`CAUGHT_MORE_PLACES`].
 pub const CAUGHT_MORE_PLACES_SINCE: u32 = 8;
+/// BtlSetup +0xAE: the battle didn't end as caught (EndCaughtKept); while its catches are stored,
+/// the result (+0xA8) says caught and bits 8-10 hold the real one, put back after the last
+/// (catches.cpp)
+pub const CAUGHT_MORE_KEPT: u32 = 0x2000;
+/// BtlSetup +0xAE, with CaughtMoreKept: the battle's real result (EngineResult) in 3 bits from bit
+/// 8
+pub const CAUGHT_MORE_RESULT_SHIFT: u32 = 8;
 /// BtlSetup +0xAE: the game's return is running its catch steps again for a later catch
 /// (catches.cpp sets it with the next place, clears it once the steps' first one has run)
 pub const CAUGHT_MORE_LATER: u32 = 0x4000;

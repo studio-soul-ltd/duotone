@@ -883,14 +883,27 @@ fn an_older_guest_gets_no_affix_pieces() {
 /// A wild battle together where the host throws `host_ball` and the guest `guest_ball` (each a
 /// Master Ball at a battle position) in turn 1; both games' end requests.
 fn catch_together(host_ball: Option<u32>, guest_ball: Option<u32>) -> (Request, Request, Game, Game, String) {
+    catch_together_at(host_ball, guest_ball, 30, None, 3)
+}
+
+/// [`catch_together`] with our Pokémon at `level` and `hp` (None: all of it), the
+/// wild ones at level `foes`.
+fn catch_together_at(
+    host_ball: Option<u32>,
+    guest_ball: Option<u32>,
+    level: u8,
+    hp: Option<u16>,
+    foes: u8,
+) -> (Request, Request, Game, Game, String) {
     const MASTER_BALL: u16 = 1;
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
     let mut guest = Guest::new();
-    let wild = || vec![patrat(12, 3), lillipup(13, 3)];
-    let mut hg = Game::together(vec![tepig(0, 30)], wild(), vec![snivy(6, 30)], vec![1]);
-    let mut gg = Game::together(vec![snivy(0, 30)], wild(), vec![tepig(6, 30)], vec![1]);
+    let wild = || vec![patrat(12, foes), lillipup(13, foes)];
+    let at = |m: GameMon| GameMon { hp: hp.unwrap_or(m.hp), ..m };
+    let mut hg = Game::together(vec![at(tepig(0, level))], wild(), vec![at(snivy(6, level))], vec![1]);
+    let mut gg = Game::together(vec![at(snivy(0, level))], wild(), vec![at(tepig(6, level))], vec![1]);
     hg.balls = vec![host_ball.map(|p| (MASTER_BALL, p))];
     gg.balls = vec![guest_ball.map(|p| (MASTER_BALL, p))];
     run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, _, _| {});
@@ -935,4 +948,15 @@ fn a_catch_by_one_player_is_a_win_for_the_other() {
     assert_eq!((gf & END_CAUGHT, gpos), (END_CAUGHT, 1), "the guest's Lillipup\n{log}");
     assert_eq!(hr, RESULT_WON, "the host caught nothing: its game ends won\n{log}");
     assert!(gg.taken.contains(&(1, 1)));
+}
+
+#[test]
+fn a_catch_together_is_kept_by_who_threw_it_when_both_lose() {
+    let (he, ge, hg, gg, log) = catch_together_at(None, Some(3), 100, Some(1), 100);
+    let (hr, hf, _) = caught_of(&he);
+    let (gr, gf, gpos) = caught_of(&ge);
+    assert_eq!((hr, gr), (RESULT_LOST, RESULT_LOST), "{log}");
+    assert_eq!((gf & (END_CAUGHT | END_CAUGHT_KEPT), gpos), (END_CAUGHT_KEPT, 6 | 1 << 9), "{log}");
+    assert_eq!(hf & (END_CAUGHT | END_CAUGHT_KEPT), 0, "the host caught nothing");
+    assert!(end_of(&gg).2.iter().any(|m| m.id == 13) && !end_of(&hg).2.iter().any(|m| m.id == 13), "{log}");
 }

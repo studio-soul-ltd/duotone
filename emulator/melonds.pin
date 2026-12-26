@@ -3,8 +3,8 @@
 URL=https://github.com/studio-soul-ltd/melonDS.git
 UPSTREAM=https://github.com/melonDS-emu/melonDS.git
 # 0.2.6 is a small line beside main (0.2.5 and its own commits): its own public branch
-BRANCH=work/release-026
+BRANCH=work/battle-fixes-026
 # upstream melonDS 1.1
 BASE=b86390e4428bf38ce4c1ce0e9ca446d6d25955e8
 # the commit of our fork that Duotone builds
-REV=0fad6638979d2f6840853ae28888f4653331b620
+REV=9c50ae478480783220ebf5cf510067c334ffe6ea

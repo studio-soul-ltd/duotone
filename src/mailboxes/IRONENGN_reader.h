@@ -160,6 +160,7 @@ constexpr uint32_t EndCaught = 2;   // set BtlSetup +0xAC from caughtPos
 constexpr uint32_t EndRewards = 4;   // write `rewards` into the party data (EVs, banked EXP)
 constexpr uint32_t EndMoneyDouble = 8;   // the prize money doubles (MainModule_SetMoneyDblUp)
 constexpr uint32_t EndCaughtMore = 0x10;   // version 8: more than one Pokemon was caught (a wild double): caughtPos bits 8-13 = the other places, put in BtlSetup +0xAE as 0x8000 | them (CaughtMoreMark)
+constexpr uint32_t EndCaughtKept = 0x20;   // caught in a wild double that then ended another way (lost, ran, a draw): caughtPos bits 8-13 = every caught place, put in BtlSetup +0xAE as CaughtMoreMark | CaughtMoreKept | them; never with EndCaught (a place in BtlSetup +0xAC makes the game end the battle as caught, whatever its result). An older relay doesn't look at it
 
 // EngineResult: `result`
 constexpr uint32_t ResultLost = 0;
@@ -245,6 +246,12 @@ constexpr uint32_t CaughtMoreMarkSince = 8;   // the first version that has it
 // BtlSetup +0xAE: bit n = foe party place n still to store
 constexpr uint32_t CaughtMorePlaces = 0x3F;
 constexpr uint32_t CaughtMorePlacesSince = 8;   // the first version that has it
+// BtlSetup +0xAE: the battle didn't end as caught (EndCaughtKept); while its catches are stored,
+// the result (+0xA8) says caught and bits 8-10 hold the real one, put back after the last
+// (catches.cpp)
+constexpr uint32_t CaughtMoreKept = 0x2000;
+// BtlSetup +0xAE, with CaughtMoreKept: the battle's real result (EngineResult) in 3 bits from bit 8
+constexpr uint32_t CaughtMoreResultShift = 8;
 // BtlSetup +0xAE: the game's return is running its catch steps again for a later catch (catches.cpp
 // sets it with the next place, clears it once the steps' first one has run)
 constexpr uint32_t CaughtMoreLater = 0x4000;
