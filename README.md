@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://youtu.be/BJQGGCa9N-Y"><img src=".github/readme/banner.png" alt="Duotone: Pokémon Black 2, remixed. Double battles, co-op, new Gyms. Free on Android, Windows and Mac. With Elesa's new look, art credited to @the_fakemon_channel" width="100%"></a>
+<a href="https://youtu.be/BJQGGCa9N-Y"><img src=".github/readme/hero.webp" alt="Duotone: clips from the 0.3.0 trailer. Mega Evolution, the Gym Leaders' new art by @the_fakemon_channel, co-op, outfits, a double battle, and a disco battleground that's coming soon" width="100%"></a>
 
 **[▶ Watch the trailer](https://youtu.be/BJQGGCa9N-Y)**
 
@@ -17,31 +17,29 @@ beat it, and you can play the whole thing with a friend.
 
 </div>
 
-<p align="center"><img src=".github/readme/media/kyurem_roar.gif" alt="Black Kyurem roaring with lightning and a blizzard as a save is picked" width="100%"></p>
+## New in 0.3.0
 
 <p align="center">
-  <img src=".github/readme/features/battles.webp" width="49%" alt="Every trainer battle is a double: VGC-style battles on our own battle engine">
-  <img src=".github/readme/features/gyms.webp" width="49%" alt="Every Gym has a style: see the Leader's six Pokémon, then pick your four">
-  <img src=".github/readme/features/coop.webp" width="49%" alt="Play it with a friend: two players walking along Castelia's pier together">
-  <img src=".github/readme/features/world.webp" width="49%" alt="Custom renderer: sunlight, shadows, clouds and water in Virbank, Castelia and Driftveil">
-  <img src=".github/readme/features/cinematics.webp" width="49%" alt="Custom cinematics: Professor Juniper in the new opening, then Dialga roaring">
-  <img src=".github/readme/features/dungeons.webp" width="49%" alt="Dungeons: Floccesy Woods and the Rift Grotto">
-  <img src=".github/readme/features/affixes.webp" width="49%" alt="Pokémon with special abilities: any wild Pokémon can roll affixes, such as Kissed by Reshiram">
-  <img src=".github/readme/features/megas.webp" width="49%" alt="Gen 6 and Mega Evolution: over 70 Gen 6 Pokémon, and Charizard Mega Evolving">
+  <img src=".github/readme/features/road.webp" width="49%" alt="The whole road to the Champion: eight Gyms, the Elite Four and Iris">
+  <img src=".github/readme/features/gyms.webp" width="49%" alt="Eight Gyms, eight styles: the Leaders&#x27; new art by The Fakemon Channel">
+  <img src=".github/readme/features/mega.webp" width="49%" alt="Mega Evolution in its own 3D scene: Nate, then Charizard changing">
+  <img src=".github/readme/features/dress.webp" width="49%" alt="Dress up your Pokémon: a Lucario trying on outfits, then wearing them in battle">
+  <img src=".github/readme/features/follow.webp" width="49%" alt="Your Pokémon walks with you: talk to it, and it finds things as well">
+  <img src=".github/readme/features/discord.webp" width="49%" alt="Connect your Discord for a welcome gift, and show your team with /team">
 </p>
 
 <p align="center"><sub>New Gym Leader art by <a href="https://www.youtube.com/@Thefakemonchannel">The Fakemon Channel</a> (<a href="https://www.instagram.com/the_fakemon_channel/">@the_fakemon_channel</a>), coming to the game soon.<br>Gen 6 and Mega sprites by the Smogon Sprite Project artists, credited in the game.</sub></p>
 
-<p align="center">
-  <img src=".github/readme/cards/card-battles.png" width="49%" alt="Battles: Every trainer battle is a VGC double. Every Gym has a style. Trainers drop clues. Pick 4 against Gym Leaders. Smarter foes and real damage ranges. Mega Evolution in its own 3D scene.">
-  <img src=".github/readme/cards/card-pokemon.png" width="49%" alt="Pokémon: Wild Pokémon roll a rarity, up to Legendary. Up to 8 affixes: your Pokémon are the gear. Items that add, remove or reroll an affix. Gen 1 to 6, Fairy type, max IVs. Your Pokémon follows you. Dress it up.">
-  <img src=".github/readme/cards/card-progress.png" width="49%" alt="Progress: A level cap per badge, extra EXP banked. Training items from the start. Every trainer gives an item. Shaking grass from the first route. Mega Stones from wild Pokémon.">
-  <img src=".github/readme/cards/card-world.png" width="49%" alt="World: The whole road to the Champion. Two dungeons before Cheren. They open again with every badge. A nurse in each one heals your team. Sunlight, shadows and clouds.">
-  <img src=".github/readme/cards/card-coop.png" width="49%" alt="Co-op: Two players, two saves, one world. Fight together, or against each other. Room code online, or the same Wi-Fi. Phone and PC play together.">
-  <img src=".github/readme/cards/card-qol.png" width="49%" alt="Quality of life: Every menu redrawn. Touch, controller or keyboard. Instant text, fast forward. Presets: skip the intro, turn the extras off.">
-  <img src=".github/readme/cards/card-coming.png" width="49%" alt="Coming soon: Custom 3D battlegrounds. iPhone and iPad through AltStore.">
-</p>
+- **The whole road to the Champion.** Clay, Skyla, Drayden and Marlon, then Victory Road, the Elite Four and Iris.
+- **New menus and battle screens,** in the style of Black 2 itself. They're bigger on phones.
+- **Mega Evolution has its own 3D scene.**
+- **Your Pokémon walks behind you,** and you can dress it up. It wears it into battle too.
+- **Affixes have grades,** and the legendary ones have 3D auras in battle.
+- **Connect your Discord** for a welcome gift, and show your team on our server with `/team`. It's optional.
 
+Playing co-op? You both need 0.3.0.
+
+Everything that changed is in the [release notes](https://github.com/studio-soul-ltd/duotone/releases/latest).
 
 ## What it is
 
@@ -55,18 +53,23 @@ I aim to get new content in every few weeks, similar to the Path of Exile model.
 
 Not monetising this at all.
 
-### New in 0.3.0
+<p align="center">
+  <img src=".github/readme/features/battles.webp" width="49%" alt="Every trainer battle is a double: VGC-style battles on our own battle engine">
+  <img src=".github/readme/features/coop.webp" width="49%" alt="Play it with a friend: the whole story, online or on Wi-Fi">
+  <img src=".github/readme/features/affixes.webp" width="49%" alt="Pokémon with special abilities: any wild Pokémon can roll affixes, such as Kissed by Reshiram">
+  <img src=".github/readme/features/pick.webp" width="49%" alt="See their six, pick your four, before every Gym Leader">
+  <img src=".github/readme/features/dungeons.webp" width="49%" alt="Dungeons: Floccesy Woods and the Rift Grotto">
+  <img src=".github/readme/features/world.webp" width="49%" alt="Custom renderer: sunlight, shadows, clouds and water in Virbank, Castelia and Driftveil">
+</p>
 
-- **The whole road to the Champion.** Clay, Skyla, Drayden and Marlon, then Victory Road, the Elite Four and Iris.
-- **New menus and battle screens,** in the style of Black 2 itself. They're bigger on phones.
-- **Mega Evolution has its own 3D scene.**
-- **Your Pokémon walks behind you,** and you can dress it up. It wears it into battle too.
-- **Affixes have grades,** and the legendary ones have 3D auras in battle.
-- **Connect your Discord** for a welcome gift, and show your team on our server with `/team`. It's optional.
-
-Playing co-op? You both need 0.3.0.
-
-Everything that changed is in the [release notes](https://github.com/studio-soul-ltd/duotone/releases/latest).
+<p align="center">
+  <img src=".github/readme/cards/card-battles.png" width="49%" alt="Battles: Every trainer battle is a VGC double. Every Gym has a style. Trainers drop clues. Pick 4 against Gym Leaders. Smarter foes and real damage ranges. Mega Evolution in its own 3D scene.">
+  <img src=".github/readme/cards/card-pokemon.png" width="49%" alt="Pokémon: Wild Pokémon roll a rarity, up to Legendary. Up to 8 affixes: your Pokémon are the gear. Items that add, remove or reroll an affix. Gen 1 to 6, Fairy type, max IVs. Your Pokémon follows you. Dress it up.">
+  <img src=".github/readme/cards/card-progress.png" width="49%" alt="Progress: A level cap per badge, extra EXP banked. Training items from the start. Every trainer gives an item. Shaking grass from the first route. Mega Stones from wild Pokémon.">
+  <img src=".github/readme/cards/card-world.png" width="49%" alt="World: The whole road to the Champion. Two dungeons before Cheren. They open again with every badge. A nurse in each one heals your team. Sunlight, shadows and clouds.">
+  <img src=".github/readme/cards/card-coop.png" width="49%" alt="Co-op: Two players, two saves, one world. Fight together, or against each other. Room code online, or the same Wi-Fi. Phone and PC play together.">
+  <img src=".github/readme/cards/card-qol.png" width="49%" alt="Quality of life: Every menu redrawn. Touch, controller or keyboard. Instant text, fast forward. Presets: skip the intro, turn the extras off.">
+</p>
 
 <p align="center"><img src=".github/readme/cards/card-how-it-works.png" alt="How it works: 1. Your Black 2: a dump of your own cartridge. 2. The Duotone Client: checks it and builds the game. 3. Play: on your phone or computer." width="100%"></p>
 
@@ -74,10 +77,6 @@ Everything that changed is in the [release notes](https://github.com/studio-soul
 
 Trainers bring real competitive teams. Protect, Fake Out, Tailwind. Gym Leaders see your six and
 pick four. You'll want a plan.
-
-<p align="center"><img src=".github/readme/media/battle_targets.gif" alt="Choosing a target in a double battle, each foe showing how hard the move hits" width="100%"></p>
-
-<p align="center"><img src=".github/readme/media/panel_slide.gif" alt="The Pokémon panel sliding in over a battle" width="100%"></p>
 
 ### A new battle engine
 
@@ -92,8 +91,6 @@ what they are and how to beat them, in character of course.
 All eight are done: Cheren, Roxie, Burgh, Elesa, Clay, Skyla, Drayden and Marlon.
 
 A Youngster half-remembers what his dad said to him. A Lass talks about Cheren having a "cute purple kitty". Work it out and the Gym gets a lot easier.
-
-<p align="center"><img src=".github/readme/media/pick_four.gif" alt="Choosing four of six Pokémon before a Gym battle" width="100%"></p>
 
 ### Rare Pokémon
 
@@ -112,14 +109,6 @@ rerolls one. The Startled Heart raises one by a grade, but you can't choose whic
 
 <p align="center"><img src=".github/readme/cards/card-rarities.png" alt="Rarities: Plain, Trained, Gifted, Champion, Legendary." width="60%"></p>
 
-<p align="center"><img src=".github/readme/media/rare_glow.gif" alt="A Legendary-tier Riolu appearing with an amber shower of light" width="100%"></p>
-
-<p align="center"><img src=".github/readme/media/catch_legendary.gif" alt="Opening the Bag, throwing a Master Ball and catching a Legendary-tier Riolu" width="100%"></p>
-
-<p align="center"><img src=".github/readme/media/affix_popup.gif" alt="Tapping a foe's HP box to see its extras" width="100%"></p>
-
-<p align="center"><img src=".github/readme/media/summary_tabs.gif" alt="The summary card of a rare Pokémon, switching tabs and flipping" width="100%"></p>
-
 
 ### Play it together
 
@@ -127,8 +116,6 @@ Two players, two games, one world. You each get to keep your own saves. Fight wi
 
 I want this to be a big part of the game. Dungeons will need to be done together with coordination
 and problem solving! But I won't spoil any more.
-
-<p align="center"><img src=".github/readme/media/coop_follow.gif" alt="Two players walking along Route 20 together" width="100%"></p>
 
 ### Two dungeons before the first Gym
 
@@ -138,28 +125,24 @@ Stuck? There's a nurse in each. Beat her once and she'll heal your Pokémon ever
 
 They're worth going back to. Both open again with every new badge, trainers, boss and all.
 
-<p align="center"><img src=".github/readme/media/trainer_leaves.gif" alt="A trainer leaving through a ring of light after losing" width="100%"></p>
-
 
 ### Every menu redrawn
 
 Bag, PC, summary cards, and a map of every route. Use touch, a controller or a keyboard. It works on a
 phone and on a computer.
 
-<p align="center"><img src=".github/readme/media/xmenu_map.gif" alt="Opening the X menu, then the route Pokédex as a map of Unova" width="100%"></p>
-
-<p align="center"><img src=".github/readme/media/bag_shop.gif" alt="The Poké Mart shop grid with tabs and a quantity step" width="100%"></p>
-
 ### And a few kind things for the early game
 
 Max IVs for everything, a level cap, and a support Pokémon from Bianca to make the start fair.
 
-<p align="center"><img src=".github/readme/media/presets.gif" alt="The new-game page: Duotone, Closer to Black 2, or Custom" width="100%"></p>
 
+## Coming soon
 
-### What's next
+<p align="center">
+  <img src=".github/readme/features/soon.webp" width="100%" alt="Custom 3D battlegrounds, coming soon: the first one is a disco">
+</p>
 
-**Custom 3D battlegrounds, coming soon.** Battles in rooms we've built ourselves. The first one is a disco,
+**Custom 3D battlegrounds.** Battles in rooms we've built ourselves. The first one is a disco,
 and you can see it in [the trailer](https://youtu.be/BJQGGCa9N-Y).
 
 An iPhone and iPad version, through AltStore, is planned too.
