@@ -3,7 +3,7 @@
 //! Since Engine 12 (2026-12-01, the user's decision) every player battle runs on the battle
 //! engine. A battle together or a VS battle is played on the engine of one of the two games
 //! (docs/BATTLE_ENGINE.md "Engine 5"), so **both** games need battles on the engine. When one
-//! of them doesn't (an older game, or a developer build with `IRON_ENGINE_BATTLES=0`), the
+//! of them doesn't (a developer build with `IRON_ENGINE_BATTLES=0`), the
 //! battle is refused and the players are told to update: there is no battle together on the
 //! game's own code ("Game rules"; its link battle was removed 2026-12-06).
 //!

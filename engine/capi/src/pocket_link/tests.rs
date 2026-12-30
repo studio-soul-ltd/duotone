@@ -41,6 +41,7 @@ impl Dex for NoDex {
     }
 }
 
+mod everyone;
 mod game;
 mod inbox;
 use game::{Game, Poll};

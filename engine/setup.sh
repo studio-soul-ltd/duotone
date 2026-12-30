@@ -13,12 +13,13 @@
 # and item targets for balls in wild doubles (a foe's location 1-based; an item at an empty
 # foe place goes to another foe; "Plan: balls in wild doubles"), and Pokémon bound to one place on
 # the field (`MonData::field_position`: a battle together's two teams; "Engine 5"), and a player with
-# more than one place in a multi battle (`PlayerOptions::active_positions`; "One rule for the places").
+# more than one place in a multi battle (`PlayerOptions::active_positions`; "One rule for the places"),
+# and base stats of a Pokémon's own (`MonData::base_stats`; "The Prodigy").
 # An older checkout of upstream is moved over to the fork: its `origin` is pointed at the fork.
 set -e
 URL=https://github.com/studio-soul-ltd/battler.git
 BRANCH=duotone
-REV=633fe86d6ca143d9d48a78c8455ad02004648c4f
+REV=8c5cf12a06c1b25cb4909504ec038465428b0467
 DIR="$(cd "$(dirname "$0")/.." && pwd)/third_party/battler"
 # Windows (Git Bash): battler's web app, js-clients/, holds a file named "???.png", which
 # Windows can't hold, and git then refuses the whole checkout. There we clone without checking

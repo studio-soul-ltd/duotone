@@ -1,0 +1,40 @@
+{
+  "_doc": "What the follower Pokemon finds and how often it runs off (docs/FOLLOWERS_PLAN.md decisions 5 to 9, \"Built: the finds\"). Every number to tune is here; the rules are engine/host/src/follower.rs, compiled into the app. Only with the build switch followers. The numbers marked DRAFT are ours, not yet Playwright's.",
+  "minutes": {
+    "_doc": "Minutes of walking freely from one running off to the next, outside and in a dungeon (time in both adds up), and from one small gesture to the next, anywhere; each time varies by up to vary_percent either way (DRAFT).",
+    "outside": 60,
+    "dungeon": 15,
+    "gesture": 30,
+    "vary_percent": 20
+  },
+  "leads_percent": {
+    "_doc": "How many of its outings lead to a find while there is one to collect: a run's (\"most\": DRAFT number), the day's outside (DRAFT). The others are for fun.",
+    "run": 75,
+    "day": 100
+  },
+  "run_finds": 3,
+  "day_from_dungeons_percent": 10,
+  "day_props_percent": 5,
+  "dungeon_kinds": {
+    "_doc": "Where a dungeon find comes from, by weight (DRAFT): the dungeon's own loot list (src/areas/*.json wild.loot; none outside), the affix items (src/currency.json wild_drops; none in a game without affixes), the EXP candies (src/exp_candy_drops.json, one to three at a time). props: an outfit prop (engine/host/src/prop_finds.rs; none in a build without outfits), beside the others' 100; outside, day_props_percent of the days have one (both DRAFT). Picked by those lists' own weights and level caps, as from a Pokemon of this rarity. never = the affix items it never finds: the Startled Heart comes from wild Pokemon and, later, bosses only (Playwright, 2026-12-26).",
+    "place": 50,
+    "affix_items": 20,
+    "exp_candies": 30,
+    "props": 12,
+    "rarity": "champion",
+    "never": ["Startled Heart"]
+  },
+  "simple": {
+    "_doc": "The other daily finds, by weight; from_cap / to_cap = the level caps they come at (DRAFT list).",
+    "items": [
+      {"item": "Oran Berry", "weight": 6, "to_cap": 35},
+      {"item": "Poké Ball", "weight": 6, "to_cap": 35},
+      {"item": "Potion", "weight": 3, "to_cap": 35},
+      {"item": "Sitrus Berry", "weight": 6, "from_cap": 36},
+      {"item": "Great Ball", "weight": 6, "from_cap": 36},
+      {"item": "Super Potion", "weight": 3, "from_cap": 36},
+      {"item": "Pecha Berry", "weight": 2},
+      {"item": "Cheri Berry", "weight": 2}
+    ]
+  }
+}

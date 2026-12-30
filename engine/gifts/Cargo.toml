@@ -1,0 +1,22 @@
+[package]
+name = "duo-gifts"
+description = "Gifts from the account service: what to do next so that none is lost or given twice, and the order the game carries out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No game, app, network, files or clock in here: the caller has asked the service and read the game's
+# memory. duo-engine knows every item's number and what an affix's byte is.
+[dependencies]
+duo-engine = { path = "../core" }
+
+# Stricter clippy checks (docs/QUALITY.md "Strict rules"; the same list in every engine crate)
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"

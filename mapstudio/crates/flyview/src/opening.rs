@@ -27,8 +27,9 @@ use crate::billboard::{card, View};
 use crate::door::{SceneDoor, Swing};
 use crate::flyover::{Flyover, Frame};
 use crate::gl::{ModelInstance, ObjectParams};
-use crate::model::Texture;
+use crate::model::{PictureMesh, Texture};
 use crate::people::{foot_of, Figure};
+use crate::ring::ring_card;
 use crate::scene::Scene;
 use crate::sprites::UNITS_PER_PIXEL;
 use crate::timeline::{Pick, Role, Sample, Timeline};
@@ -54,6 +55,9 @@ pub struct Opening {
     pub timeline: Timeline,
     /// The flight over the town (its plan is [`Timeline::plan`]).
     pub fly: Flyover,
+    /// Who has the ring on the floor round them ([`crate::ring`]): the boy or the girl, set by
+    /// the player's app while one is chosen in its new look. `None` (nobody) in Map Studio.
+    pub ring: Option<Role>,
     /// The doors the timeline opens (its `doors`, in order): each taken out of the scene's
     /// doors and drawn here every frame.
     doors: Vec<SceneDoor>,
@@ -139,7 +143,7 @@ impl Opening {
         for a in &timeline.actors {
             fly.crowd.pictures.load(a.model, &mut frames_of);
         }
-        Ok(Opening { timeline, fly, doors, posed: HashMap::new() })
+        Ok(Opening { timeline, fly, ring: None, doors, posed: HashMap::new() })
     }
 
     /// The moment `t` seconds in (with the pick, if made) for a picture `size` pixels wide and
@@ -170,7 +174,22 @@ impl Opening {
                 frame.sprites.push(ModelInstance { model, origin, params: ObjectParams::default() });
             }
         }
+        frame.cards.extend(self.ring.and_then(|role| self.ring_round(role, &sample)));
         (frame, sample)
+    }
+
+    /// Where the eye is at `t`, for the cards that turn to it.
+    fn view(&self, t: f32) -> View {
+        View { eye: self.fly.plan.pose(t).eye, fwd: self.fly.plan.axes(t).0 }
+    }
+
+    /// The ring round `role`'s actor, on the ground also while they hop; `None` when nobody in
+    /// the scene plays them, or their model has no frames (they aren't drawn either).
+    fn ring_round(&self, role: Role, sample: &Sample) -> Option<PictureMesh> {
+        // Rust note: `?` in a function that gives an `Option` returns `None` at once.
+        let figure = &sample.actors.iter().find(|a| a.role == role)?.figure;
+        let size = self.fly.crowd.pictures.size(figure.model)?;
+        ring_card(role, foot_of(figure, &self.fly.scene), size, &self.view(sample.t))
     }
 
     /// Where each actor of `sample` shows in a picture `size` pixels wide and high: the box round
@@ -180,7 +199,7 @@ impl Opening {
     pub fn on_screen(&self, sample: &Sample, size: (u32, u32)) -> Vec<OnScreen> {
         let plan = &self.fly.plan;
         let camera = plan.camera(sample.t, size);
-        let view = View { eye: plan.pose(sample.t).eye, fwd: plan.axes(sample.t).0 };
+        let view = self.view(sample.t);
         let (w, h) = (size.0 as f32, size.1 as f32);
         let mut out = Vec::new();
         for a in &sample.actors {
@@ -213,6 +232,7 @@ impl Opening {
 mod tests {
     use super::*;
     use crate::model::{Material, Mesh, Model, TileGrid, TileKind, TILE_UNITS};
+    use crate::people::Person;
     use crate::scene::Block;
 
     fn scene() -> Scene {
@@ -322,6 +342,57 @@ mod tests {
         assert!((big[0].rect[2] - 2.0 * a.rect[2]).abs() < 0.01);
     }
 
+    #[test]
+    fn the_ring_is_one_more_card_round_the_one_who_is_chosen() {
+        let mut o = Opening::new(Timeline::parse(OPENER).unwrap(), scene(), frames).unwrap();
+        let size = (1280, 720);
+        // (what tells two cards apart: whose picture it is, and where it stands)
+        let cards = |o: &mut Opening| -> Vec<_> {
+            let (f, _) = o.frame(0.0, size, None, |_, _| None);
+            f.cards.iter().map(|c| (Arc::as_ptr(&c.pic), c.shape)).collect()
+        };
+        let without = cards(&mut o);
+        let mut pictures = Vec::new();
+        for role in [Role::Boy, Role::Girl] {
+            o.ring = Some(role);
+            let with = cards(&mut o);
+            assert_eq!(with[..without.len()], without[..], "{role:?}: nobody else is drawn differently");
+            assert_eq!(with.len(), without.len() + 1, "{role:?}");
+            let (pic, ring) = with[without.len()];
+            pictures.push(pic);
+            // round their feet as the picture shows them, and wider than they are
+            let (_, s) = o.frame(0.0, size, None, |_, _| None);
+            let boxes = o.on_screen(&s, size);
+            let w = boxes.iter().find(|b| b.role == role).unwrap().rect[2];
+            let camera = o.fly.plan.camera(0.0, size);
+            let on_screen = |at: [f32; 3]| {
+                let p = camera.project(at).unwrap();
+                [(p[0] + 1.0) * 640.0, (1.0 - p[1]) * 360.0]
+            };
+            let seen = |k: usize| on_screen(ring.positions()[k]);
+            let middle = seen(4);
+            // Their feet, on the middle line of their card. Not measured on their box: the card is
+            // turned to the eye, so one side of it is nearer, looks bigger, and moves the box a few
+            // pixels to that side and down.
+            let tile = if role == Role::Boy { 4.5 } else { 6.5 };
+            let foot = [tile * TILE_UNITS, 0.0, 4.5 * TILE_UNITS];
+            let side = 32.0 * UNITS_PER_PIXEL;
+            let corners = card(foot, 0.0, side, side, &o.view(0.0));
+            let feet = on_screen([foot[0], (corners[3][1] - corners[0][1]) * crate::ring::FEET_UP, foot[2]]);
+            // (it lies a little over the floor: two pixels here)
+            let off = [middle[0] - feet[0], middle[1] - feet[1]];
+            assert!(off[0].abs() < 1.0 && off[1].abs() < 2.5, "{role:?}: {middle:?} for {feet:?}");
+            assert!(seen(5)[0] - seen(3)[0] > w * 0.8, "{role:?}");
+        }
+        assert_ne!(pictures[0], pictures[1], "each has their own colours");
+        // nobody to be round: none
+        o.ring = Some(Role::Pokemon);
+        assert_eq!(cards(&mut o).len(), without.len());
+        let mut bare = Opening::new(Timeline::parse(OPENER).unwrap(), scene(), |_| None).unwrap();
+        bare.ring = Some(Role::Boy);
+        assert!(cards(&mut bare).is_empty());
+    }
+
     /// The project's openings over the town as the app reads it: the ROM's bytes alone, people's
     /// pictures through [`crate::sprites::RomSprites`] (Map Studio's own test goes through its
     /// map source). The built `build/Duotone.nds` when there is one (the app holds that ROM, with
@@ -382,6 +453,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Two of the town's people on one tile never cost a player the opening: it plays, and the
+    /// editor is told ([`Flyover::shared_tiles`]).
+    #[test]
+    fn a_shared_tile_does_not_refuse_the_opening() {
+        let mut town = scene();
+        let one = Person { zone: 1, id: 0, model: 7, movement: 14, facing: 1, x: 20, z: 20, flag: 1 };
+        town.people = vec![one, Person { id: 1, flag: 2, ..one }];
+        let o = Opening::build(Timeline::parse(OPENER).unwrap(), town, frames).unwrap();
+        assert_eq!(o.fly.scene.people.len(), 2);
+        assert_eq!(o.fly.shared_tiles().len(), 1);
     }
 
     #[test]

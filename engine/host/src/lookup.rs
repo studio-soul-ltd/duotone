@@ -9,11 +9,13 @@
 //! Pokémon and every Mega form. Tests build a small `Lookup` by hand (`Lookup::default()` and
 //! the `add_*` functions), like the Python tests' `Names(...)`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use anyhow::Result;
+use battler::{MoveCategory, MoveFlag, MoveTarget};
 use duo_engine::Engine;
+use duo_engine::affixes::{Affixes, Needs};
 use duo_engine::names::{Names, battler_id};
 
 /// What a species / form is in battle: its two types (the same twice for one type), its base
@@ -55,6 +57,10 @@ pub struct Lookup {
     forms: HashMap<String, (u16, u8)>,
     /// Each move's type (game numbers).
     pub move_types: HashMap<u16, u8>,
+    /// The attacks an affix may need to do anything (`duo_engine::affixes::Needs`): the ones that hit every foe
+    /// next to the user, and the sound ones.
+    pub spread_attacks: HashSet<u16>,
+    pub sound_attacks: HashSet<u16>,
     /// Each (species, form)'s types, base stats, abilities.
     pub form_data: HashMap<(u16, u8), FormData>,
     /// The growth curves in use: the EXP each level 0–100 needs (`curves[k][level]`). battler's
@@ -63,6 +69,18 @@ pub struct Lookup {
 }
 
 impl Lookup {
+    /// These legendaries' affixes on a Pokémon with these moves, the one whose aura shows first
+    /// ([`Affixes::auras`]).
+    pub fn auras(&self, affixes: &Affixes, moves: &[u16]) -> Vec<u8> {
+        affixes.auras(|needs| {
+            let attacks = match needs {
+                Needs::Spread => &self.spread_attacks,
+                Needs::Sound => &self.sound_attacks,
+            };
+            moves.iter().any(|m| attacks.contains(m))
+        })
+    }
+
     pub fn add_move(&mut self, name: &str, id: u16, typ: Option<u8>) {
         self.moves.insert(battler_id(name), id);
         if let Some(t) = typ {
@@ -155,8 +173,16 @@ impl Lookup {
             let Some(name) = names.moves.name(id) else { continue };
             // Rust note: `.ok()` turns a `Result` into an `Option` (an error becomes `None`):
             // a move battler doesn't know simply has no type here.
-            let typ = dex.moves.get(name).ok().and_then(|m| names.type_id(m.data.primary_type));
-            out.add_move(name, id, typ);
+            let data = dex.moves.get(name).ok();
+            out.add_move(name, id, data.as_ref().and_then(|m| names.type_id(m.data.primary_type)));
+            if let Some(m) = data.filter(|m| m.data.category != MoveCategory::Status) {
+                if matches!(m.data.target, MoveTarget::AllAdjacentFoes | MoveTarget::AllAdjacent) {
+                    out.spread_attacks.insert(id);
+                }
+                if m.data.flags.contains(&MoveFlag::Sound) {
+                    out.sound_attacks.insert(id);
+                }
+            }
         }
         // Engine 8: the moves only Metronome can call have numbers past ours (their type for `2D`)
         for (id, st) in &stand_ins().by_name {

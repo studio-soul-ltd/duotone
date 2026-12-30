@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::Error;
 use crate::nds::{Narc, Rom, le16};
-use crate::text::{self, has_text, squash};
+use crate::text::{self, has_text, squash, squash_lines};
 
 pub(crate) const TYPES_JSON: &str = include_str!("../../../src/types.json");
 pub(crate) const ITEMS_JSON: &str = include_str!("../../../src/items.json");
@@ -353,25 +353,28 @@ fn trainer_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Er
     Ok(())
 }
 
-/// A, K and L lines: the affixes, ability names and the level cap per badge count.
-fn summary_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Error> {
-    let affixes = parse("src/affixes.json", AFFIXES_JSON)?;
+/// A lines: each affix of src/affixes.json that isn't retired.
+fn affix_lines(affixes: &Value, out: &mut Vec<String>) {
     for a in affixes["affixes"].as_array().into_iter().flatten() {
         if truthy(a.get("retired")) {
             continue;
         }
-        let clean = |v: Option<&Value>, default: &str| {
-            squash(&v.map_or_else(|| default.into(), py).replace('\t', " "))
-        };
+        let subtitle = a.get("subtitle").map(py).filter(|s| !s.is_empty());
         out.push(format!(
-            "A\t{}\t{}\t{}\t{}\t{}",
+            "A\t{}\t{}\t{}\t{}\t{}{}",
             py(&a["id"]),
             py(&a["kind"]),
             a.get("weight").map_or_else(|| "common".into(), py),
-            clean(a.get("name"), ""),
-            clean(a.get("text"), "")
+            squash(&a.get("name").map_or_else(String::new, py)),
+            squash_lines(&a.get("text").map_or_else(String::new, py)),
+            subtitle.map_or_else(String::new, |s| format!("\t{}", squash(&s)))
         ));
     }
+}
+
+/// A, K and L lines: the affixes, ability names and the level cap per badge count.
+fn summary_lines(rom: &Rom, game: &Game, out: &mut Vec<String>) -> Result<(), Error> {
+    affix_lines(&parse("src/affixes.json", AFFIXES_JSON)?, out);
     for (i, n) in text::lines(game.system.get(ABILITY_NAMES)).iter().enumerate() {
         if has_text(n) {
             out.push(format!("K\t{i}\t{}", squash(n)));
@@ -449,6 +452,17 @@ fn sprite_form_lines(personal: &Narc, out: &mut Vec<String>) -> Result<(), Error
 
 #[cfg(test)]
 mod tests {
+    /// The same affixes and lines as tests/test_affix_lines.py reads: the Mac's build and the player's
+    /// device write one file.
+    #[test]
+    fn an_affixs_line_is_the_one_the_macs_build_writes() {
+        let case = include_str!("../tests/data/affix_lines.json");
+        let case: serde_json::Value = serde_json::from_str(case).unwrap();
+        let mut lines = Vec::new();
+        super::affix_lines(&case, &mut lines);
+        assert_eq!(serde_json::json!(lines), case["lines"]);
+    }
+
     #[test]
     fn chart_has_fairy() {
         let chart = super::type_chart().unwrap();

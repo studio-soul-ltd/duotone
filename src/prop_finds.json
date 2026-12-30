@@ -1,0 +1,7 @@
+{
+  "_doc": "Outfit props found in the dungeons' runs (docs/DRESS_UP_PLAN.md \"Finding props while playing\"). Every number is a DRAFT to tune; the rules are engine/host/src/prop_finds.rs, compiled into the app. Only with the build switch outfits. A dungeon's boss always has one. What the follower finds: src/follower_finds.json (dungeon_kinds.props, day_props_percent).",
+  "run_percent": 35,
+  "battle_percent": 25,
+  "_run_percent": "How many runs have one among their loot, besides the boss's.",
+  "_battle_percent": "The chance that it turns up after a battle won in that run, each time until it has."
+}

@@ -57,17 +57,21 @@ int duo_partner_tier_var(void);
 /* The currency items (engine/capi/src/currency.rs, docs/CURRENCY_ITEMS.md): the engine keeps the
  * rules, the app shows ABLE / NOT ABLE and hands the game the new bytes.
  * duo_currency_job: an item's job (one of the numbers below), 0 = not a currency item.
+ * duo_currency_puts: the affix (its id) a Fragment's job puts on, 0 = every other job.
  * duo_currency_verdicts: for `count` (0-6) party records, 220 bytes each as in RAM: out[0-5] =
  *   DUO_CURRENCY_ABLE or why not (past `count`: NO_POKEMON). 0 = answered, -1 = bad arguments.
- * duo_currency_use: the job on one record: out = its nine new bytes (record 0x43; 0x44-0x47;
- *   0x64-0x67), the record itself unchanged. ABLE = done, another = not able, -1 = bad arguments or
+ * duo_currency_makes_way: a Fragment on this record without room for its affix: which one makes way, a
+ *   DUO_CURRENCY_WAY_*, for the screen to say before the use (every other job: NONE).
+ * duo_currency_use: the job on one record: out = what changes in it, the record itself unchanged. ABLE = done, another = not able, -1 = bad arguments or
  *   the engine isn't loaded yet; out is written only when done. The luck is the save's:
  *   trainer = its trainer ID | secret ID << 16, uses = how often it has used this job (IRONSAVE
  *   CurrencyRecord); the same three, the same result. */
 enum {
     DUO_CURRENCY_REROLL_ONE = 1, DUO_CURRENCY_REROLL_ALL = 2, DUO_CURRENCY_ADD_ONE = 3,
     DUO_CURRENCY_REMOVE_ONE = 4, DUO_CURRENCY_CHANCE = 5, DUO_CURRENCY_STEP_TRAINED = 6,
-    DUO_CURRENCY_STEP_GIFTED = 7, DUO_CURRENCY_STEP_CHAMPION = 8, DUO_CURRENCY_STEP_LEGENDARY = 9
+    DUO_CURRENCY_STEP_GIFTED = 7, DUO_CURRENCY_STEP_CHAMPION = 8, DUO_CURRENCY_STEP_LEGENDARY = 9,
+    DUO_CURRENCY_RAISE_GRADE = 10,
+    DUO_CURRENCY_PUT_TIME = 11, DUO_CURRENCY_PUT_SPACE = 12  /* the Fragments: their own affix on it */
 };
 enum {
     DUO_CURRENCY_ABLE = 0,
@@ -76,15 +80,115 @@ enum {
     DUO_CURRENCY_AFFIXES_OFF = 3,   /* the new-game setting */
     DUO_CURRENCY_PLAIN = 4,         /* no rarity: no affixes to change */
     DUO_CURRENCY_WRONG_RARITY = 5,  /* a step or the chance item: not the rarity it works on */
-    DUO_CURRENCY_NO_AFFIX = 6,      /* reroll one: it has none */
+    DUO_CURRENCY_NO_AFFIX = 6,      /* reroll one, raise a grade: it has none */
     DUO_CURRENCY_FULL = 7,          /* add one: as many as its rarity may have */
     DUO_CURRENCY_AT_FEWEST = 8,     /* remove one: as few as its rarity must have */
-    DUO_CURRENCY_BROKEN = 9         /* our own data doesn't allow it (the build's checks rule it out) */
+    DUO_CURRENCY_BROKEN = 9,        /* our own data doesn't allow it (the build's checks rule it out) */
+    DUO_CURRENCY_ONLY_MOVE = 10,    /* the job could take Mew's move, and it knows no other */
+    /* raise a grade: each affix is at its top, or does nothing on it for good */
+    DUO_CURRENCY_AT_TOP = 11,
+    DUO_CURRENCY_HAS_IT = 12        /* a Fragment: it has that affix */
 };
+/* duo_currency_makes_way: which of its affixes makes way */
+enum {
+    DUO_CURRENCY_WAY_NONE = 0,      /* none: the job takes no affix's place */
+    DUO_CURRENCY_WAY_FULL = 1,      /* any of them: as many as its rarity may have */
+    DUO_CURRENCY_WAY_SIDE_FULL = 2  /* one of its prefixes: that side is full (its rarity may be too) */
+};
+/* What a use does to the four moves, when "Taught by Mew" comes or goes */
+enum {
+    DUO_TAUGHT_KEEP = 0,
+    DUO_TAUGHT_PUT = 1,      /* `learned` into `slot`, full PP; `gone` was there (0: it was free) */
+    DUO_TAUGHT_FORGET = 2,   /* `gone` out of `slot`, the ones after it up */
+    DUO_TAUGHT_WAIT = 3      /* four moves already: `learned` waits on the Moves page */
+};
+typedef struct DuoCurrencyUse {
+    uint8_t affixes[9];      /* record 0x43; 0x44-0x47; 0x64-0x67 */
+    uint8_t step, slot;      /* DUO_TAUGHT_* */
+    uint16_t taught;         /* the move Mew taught it, kept in the record (0: none) */
+    uint16_t learned, gone;  /* 0: none */
+} DuoCurrencyUse;
 int duo_currency_job(uint16_t item);
+int duo_currency_puts(int job);
 int duo_currency_verdicts(int job, const uint8_t* records, int count, int affixes_off, uint8_t* out /* 6 */);
+int duo_currency_makes_way(int job, const uint8_t* record /* 220 */);
 int duo_currency_use(const DuoEngine* engine, int job, const uint8_t* record /* 220 */, int affixes_off,
-                     uint32_t trainer, uint16_t uses, uint8_t* out /* 9 */);
+                     uint32_t trainer, uint16_t uses, DuoCurrencyUse* out);
+/* The dressed Pokemon and the props the player owns (engine/capi/src/wardrobe.rs, docs/DRESS_UP.md "The
+ * dressing room's rules"). `wardrobe` = the save's, `len` its bytes (IRONSAVE WardrobeRecord), read from the
+ * game's memory; after a change that is done the caller writes it back. A place is in the sprite's pixels from
+ * the point of its slot, y down, 31 at most each way, and tilted by steps of 15 degrees, clockwise, 3 at
+ * most each way.
+ * duo_outfit_find: what it wears, as it shows on the sprite it has now (that form's own look, else its everyday
+ *   one; places made on another sprite are 0 here). 1 = out is filled, 0 = nothing, -1 = bad arguments.
+ * duo_outfit_put: its everyday look becomes this, whatever the player owns (tests; an outfit from
+ *   elsewhere); nothing on = undressed. FULL = 64 looks are kept.
+ * duo_props_give: `count` more of a prop for the player: how many were taken (99 of one at most; 0 for an id
+ *   from 128 on), -1 = bad arguments. The game's own DuoProps_Give does the same. */
+enum {
+    DUO_OUTFIT_EAR_RIGHT, DUO_OUTFIT_EAR_LEFT, DUO_OUTFIT_HEAD, DUO_OUTFIT_FACE,
+    DUO_OUTFIT_BODY, DUO_OUTFIT_WAIST, DUO_OUTFIT_HAND_RIGHT, DUO_OUTFIT_HAND_LEFT, DUO_OUTFIT_SLOTS
+};
+enum { DUO_OUTFIT_BAD = -1, DUO_OUTFIT_FULL = 0, DUO_OUTFIT_DONE = 1 };
+typedef struct { uint32_t pid, trainer /* ID | secret ID << 16 */; uint16_t species; uint8_t form; } DuoOutfitWho;
+typedef struct { int8_t x, y; uint8_t hidden; int8_t tilt; } DuoOutfitPlace;
+typedef struct { uint8_t on, prop /* src/dressup/props.json */; DuoOutfitPlace front, back; } DuoWorn;
+typedef struct { DuoWorn worn[DUO_OUTFIT_SLOTS]; } DuoOutfit;
+int duo_outfit_find(const uint8_t* wardrobe, size_t len, const DuoOutfitWho* who, DuoOutfit* out);
+int duo_outfit_put(uint8_t* wardrobe, size_t len, const DuoOutfitWho* who, const DuoOutfit* outfit);
+int duo_props_give(uint8_t* wardrobe, size_t len, int prop, int count);
+/* The props a dungeon run has (engine/host/src/prop_finds.rs; docs/DRESS_UP_PLAN.md "Finding props while playing").
+ * run = record 4 (RunRecord), follower = record 8 (FollowerRecord), NULL = the save has none. out[0], out[1]:
+ *   the boss's and the loot's, as the record keeps them, when the run's aren't drawn yet: 1. 0 = nothing to
+ *   draw (they are left as they were), -1 = a null pointer. The same save always has the same ones.
+ * duo_run_props_percent: the chance that the loot's turns up after a battle won. */
+#define DUO_WARDROBE 3460
+#define DUO_RUN_RECORD 188
+int duo_run_props(const uint8_t* wardrobe, const uint8_t* run, const uint8_t* follower, uint8_t* out /* 2 */);
+int duo_run_props_percent(void);
+/* The dressing room: what the player may do. The app asks through melonDS's DressingRoom.
+ * DuoDressBody: the Pokemon (`who`: as it is now), the form dressed (`who.form`, or its Mega's: that one gets
+ *   a look of its own with its first change, as does another form than the one it was first dressed as), and
+ *   `fits`: `props` bytes, by prop id the slots it has a place in on that form (bit n = slot n).
+ * duo_dressing_new / _free: one Pokemon's stay in the room, which is what Undo can take back.
+ * duo_dressing_change: one change: DUO_DRESS_DONE, or why not (nothing changed). slot -1 for PUT_ON: the
+ *   first free one the prop fits, else the first it fits. MOVE and TILT stop at the furthest. Moves of one prop
+ *   are one change for Undo until duo_dressing_let_go.
+ * duo_dressing_undo: the newest change is taken back: the form it was made on, for the room to show; -1 = there
+ *   was none, or bad arguments.
+ * duo_dressing_view: 1 = out is filled: the outfit in that form, the slots the body has (places), those whose prop
+ *   has no place on it (unseen), whether the form has its own look, whether the player owns no prop at
+ *   all, and `closed`: DUO_DRESS_DONE, or EGG or FULL when nothing can be put on.
+ * duo_dressing_props: the first `count` props by id (128 at most): owned, how many more could go on (spare), the
+ *   slots it fits and is in, and `no`: DUO_DRESS_DONE, NOT_OWNED, NO_PLACE or ALL_WORN. Returns how many.
+ * duo_dressing_evolved: the party as it is now (form = who.form): those that evolved since they were
+ *   dressed have their props at their starting spots, and the player has back those without a place there. Returns
+ *   how many Pokemon that was. */
+enum {
+    DUO_DRESS_BAD = -1, DUO_DRESS_DONE = 0, DUO_DRESS_EGG = 1, DUO_DRESS_NO_PLACE = 2, DUO_DRESS_NOT_OWNED = 3,
+    DUO_DRESS_ALL_WORN = 4, DUO_DRESS_NOTHING_THERE = 5, DUO_DRESS_FULL = 6
+};
+enum {
+    DUO_DRESS_PUT_ON = 0 /* prop, slot */, DUO_DRESS_TAKE_OFF = 1 /* slot */, DUO_DRESS_MOVE = 2 /* slot, back, x, y */,
+    DUO_DRESS_TILT = 3 /* slot, back, steps */, DUO_DRESS_HIDE = 4 /* slot, back, hidden */,
+    DUO_DRESS_LIKE_EVERYDAY = 5 /* the form's own look goes */,
+    DUO_DRESS_MOVE_OVER = 6 /* slot, to: the props in the two trade places (one without a place there comes off) */
+};
+typedef struct DuoDressing DuoDressing;
+typedef struct { DuoOutfitWho who; uint8_t form, egg; const uint8_t* fits; size_t props; } DuoDressBody;
+typedef struct { DuoOutfit outfit; uint8_t places, unseen, own_look, owns_nothing; int closed; } DuoDressView;
+typedef struct { uint8_t owned, spare, places, worn; int no; } DuoDressProp;
+typedef struct { int what, slot, prop, back, x, y, steps, hidden, to; } DuoDressChange;
+/* (duo_dressing_give_back, which asks the Pocket's store too: after DuoPocket below) */
+DuoDressing* duo_dressing_new(const DuoOutfitWho* who);
+void duo_dressing_free(DuoDressing* visit);
+int duo_dressing_change(DuoDressing* visit, uint8_t* wardrobe, size_t len, const DuoDressBody* body, const DuoDressChange* change);
+void duo_dressing_let_go(DuoDressing* visit);
+int duo_dressing_can_undo(const DuoDressing* visit);
+int duo_dressing_undo(DuoDressing* visit, uint8_t* wardrobe, size_t len);
+int duo_dressing_view(const uint8_t* wardrobe, size_t len, const DuoDressBody* body, DuoDressView* out);
+int duo_dressing_props(const uint8_t* wardrobe, size_t len, const DuoDressBody* body, DuoDressProp* out, size_t count);
+int duo_dressing_evolved(uint8_t* wardrobe, size_t len, const DuoDressBody* party, size_t count);
 /* The wild Pokemon at a zone for a party tier (JSON: tier, tier_word, dungeon, odds {plain, ...},
    row, find_share, tier_finds, tier_only [{species, form, name, from, from_word, from_index,
    percent, levels (at the tier; null = the party's level), reached}]; a dungeon adds strong_odds,
@@ -102,21 +206,26 @@ int duo_wild_level(int zone, int tier, int level);
 typedef struct DuoWildLevels { uint8_t ordinary[2], strong[2]; } DuoWildLevels;
 int duo_wild_levels(int zone, int tier, int strongest, const uint8_t ground[2], const uint8_t patches[2], const uint8_t others[2], DuoWildLevels* out);
 
-/* A dungeon run's effects (docs/DUNGEON_REVAMP.md, engine/capi/src/runs.rs). A roll is record 4's
-   numbers: up to four uint16_t, each list << 12 | id (list 1 buff, 2 debuff, 3 neutral; 0 = empty).
-   duo_run_draw: dungeon (src/dungeons.json id)'s roll from seed into out[0..4]; returns how many
-     effects (unused slots 0), -1 for a dungeon without run effects or a null out. Same seed, same roll.
+/* A dungeon run's effects (docs/DUNGEON_REVAMP.md, engine/capi/src/runs.rs). A Roll is record 4's
+   numbers: four uint16_t, each list << 12 | id (list 1 buff, 2 debuff, 3 neutral; 0 = empty); a run's
+   Rolls (up to three) stand one after the other: twelve numbers.
+   duo_run_draw: Roll `index` (0 to 2) of a run in dungeon (src/dungeons.json id) from the run's seed
+     into out[0..4]; returns how many effects (unused slots 0), -1 for a dungeon without run effects,
+     another index or a null out. Same seed and index, same Roll.
    duo_run_card: the card's words for a roll (JSON array of {list, id, code, key, name, text,
      built_by}; empty and unknown slots left out). duo_run_effects: every effect, the same way.
      Free both with duo_string_free. */
-int duo_run_draw(uint16_t dungeon, uint64_t seed, uint16_t* out /* 4 */);
+int duo_run_draw(uint16_t dungeon, uint64_t seed, uint32_t index, uint16_t* out /* 4 */);
 char* duo_run_card(const uint16_t* codes, size_t count);
 /* duo_run_view: what the app's run card and badge show for dungeon `dungeon` (its id; 0 none) and
-   its roll: {"dungeon": name, "fixed": no draw (Dialga's, Palkia's: D16), "effects": [as
-   duo_run_card], "words": {the run's words: src/dungeons.json "lines"}, "materials": {id: name}
+   its Rolls: {"dungeon": name, "fixed": the first is no draw (Dialga's, Palkia's: D16), "effects": [as
+   duo_run_card, each with "roll": which Roll brought it, from 0], "words": {the run's words: src/dungeons.json "lines"}, "materials": {id: name}
    (the Pocket's catalog: a run loot line of kind Material)}. */
 char* duo_run_view(uint16_t dungeon, const uint16_t* codes, size_t count);
 char* duo_run_effects(void);
+/* duo_run_open_again: the notice that a new badge opened dungeons again ("Floccesy Woods and the Rift
+   Grotto are open again!"), bit id - 1 of `reopened` for each (the game's IRONRUNS); null: none. */
+char* duo_run_open_again(uint32_t reopened);
 
 /* Engine 11: battle logs and replays (docs/BATTLE_ENGINE.md "Engine 11"). Every engine battle keeps
  * a record (setup with the seed, every choice, the log, the host's notes, the game's view each
@@ -152,6 +261,29 @@ char* duo_ondevice_step(const DuoOnDevice* job);
 char* duo_ondevice_error(const DuoOnDevice* job);
 char* duo_ondevice_summary(const DuoOnDevice* job);
 void duo_ondevice_free(DuoOnDevice* job);
+
+/* The game's screen parts and fonts for the app's own menus, read from the player's ROM file into
+ * memory (engine/capi/src/screen_art.rs, docs/UI_LOOK_BUILD.md). Once open it never changes: any thread
+ * may ask it. open never fails: what can't be read is
+ * missing (their number; the report says {"parts", "bytes", "missing": {name: why}, "without": {name: why}};
+ * without: pictures of the game's 3D models, which a screen can do without: not counted as missing). */
+typedef struct DuoScreenArt DuoScreenArt;
+typedef struct DuoTone { const char* role; uint32_t colour; } DuoTone;   /* 0xAARRGGBB */
+typedef struct DuoGlyph {
+    uint8_t left, width, advance;   /* blank columns before it, its width, to the next letter */
+    uint8_t wide, high;             /* the cell: wide * high shades, row by row */
+    uint8_t shades[256];            /* 0 clear, 1 letter, 2 shadow */
+} DuoGlyph;
+DuoScreenArt* duo_screen_art_open(const char* rom_path);
+void duo_screen_art_free(DuoScreenArt* art);
+int duo_screen_art_missing(const DuoScreenArt* art);
+char* duo_screen_art_report(const DuoScreenArt* art);
+/* a part in the size *wide x *high (0 x 0: its own, written back), 0xAARRGGBB into out (NULL: only the size);
+ * 1 = done, 0 = not (duo_last_error: no such part, a role it hasn't got, a size it can't be made in, cap too small) */
+int duo_screen_art_part(const DuoScreenArt* art, const char* name, const DuoTone* tones, size_t tone_count,
+                        int* wide, int* high, uint32_t* out, size_t cap);
+/* face: 0 the dialogue's font, 1 the small one, 2 the outlined capitals; 1 = out is filled, 2 = with its "?" (it hasn't got the letter) */
+int duo_screen_art_glyph(const DuoScreenArt* art, int face, uint32_t letter, DuoGlyph* out);
 
 /* ---- The game data reader (engine/capi/src/reader.rs, engine/reader, docs/GAME_DATA_READER.md) ----
  * Every screen reads the game's Pokemon and battle_data.tsv's names through these; none keeps a
@@ -189,6 +321,8 @@ typedef struct DuoMon {
     uint8_t pp[4], pp_ups[4], ivs[6], evs[6];
     uint8_t prefix_count, suffix_count; /* affix ids this build knows */
     uint8_t prefixes[4], suffixes[4];
+    uint8_t prefix_grades[4], suffix_grades[4];   /* each affix's grade, beside its id: 1-3 */
+    uint16_t taught;                              /* the move Mew taught it (0: it hasn't got that affix) */
 } DuoMon;
 
 int duo_reader_decode(const uint8_t* bytes, size_t len, DuoMon* out);   /* 220 or 136 bytes */
@@ -200,8 +334,25 @@ int duo_record_set_evs(uint8_t* bytes, size_t len, const uint8_t evs[6]);   /* t
 int duo_record_set_level(uint8_t* bytes, size_t len, uint8_t level);         /* EXP at the level's start, HP full */
 /* a Pokemon's stats (HP, Atk, Def, Spe, SpA, SpD) with its affixes' lasting changes in (the Swift's
  * Speed), as the battle uses them; by = the affix that changes each (0 none). How many it changes,
- * -1 a null pointer */
-int duo_affix_stats(const uint8_t* ids, size_t count, const uint16_t stats[6], uint16_t out[6], uint8_t by[6]);
+ * -1 a null pointer.
+ * At the Pokemon's own grades; evs_count not 0 = the player's own Pokemon,
+ *   whose EVs (mon->evs) make its affixes stronger. The stats that go in are mon->stats. */
+int duo_mon_affix_stats(const DuoMon* mon, int evs_count, uint16_t out[6], uint8_t by[6]);
+/* how much of each stat (HP, Atk, Def, Spe, SpA, SpD) the Pokemon's EVs give (duo_data_open first).
+ * 1 = done, 0 = a null pointer or a species the tables don't know (out stays as it was). */
+int duo_mon_ev_stats(const DuoMon* mon, uint16_t out[6]);
+/* what each of a Pokemon's affixes does in numbers (docs/BATTLE_ENGINE.md "Affix grades" -> "For the
+ * screens"): a JSON array, prefixes first, one object per affix:
+ *   {"id": 27, "name": "the Swift II", "detail": "Its Speed is 17.5% higher.", "split":
+ *    "15% + 2.5% from Speed EVs", "now": "17.5%", "most": "20%", "grade": 2, "grades": 3,
+ *    "ev_stats": ["spe"], "evs": 126, "numbers": [{"name": "factor", "grade": {"num": 23, "den": 20},
+ *    "now": {"num": 47, "den": 40}, "most": {"num": 6, "den": 5}}]}
+ * name, detail, split = what a screen shows while Shift is held (split empty when no EVs count; the
+ * Veteran's keep "%type%" for the screen to fill); its own now and most = the numbers EVs move, in
+ * the same words (empty: EVs move none), for the EVs page; ev_stats = the stats whose EVs make it
+ * stronger as it is now (of two, the one with more; both while they have as many); in numbers: grade = what the grade alone
+ * makes a number, now = with the EVs counted, most = with full EVs (exact fractions). evs_count as above. NULL for a null mon; free with duo_string_free. */
+char* duo_mon_affix_strengths(const DuoMon* mon, int evs_count);
 /* either form (220 or 136 bytes; only the first 136 change): the summary's move swap (moves,
  * PP and PP Ups of places a and b, 0-3; 1 done, 0 a place empty / not a record) and markings
  * (mark 0-5; 1 on now, 0 off now, -1 not a record) */
@@ -225,13 +376,16 @@ int duo_learnable(const uint8_t* personal, size_t personal_len, const uint8_t* l
 int duo_reader_party(const DuoGameMemory* mem, uint32_t addr, DuoMon* out);
 /* the party of the game whose field's player state is at player_state, as co-op sends it to the partner's game:
  * its 220-byte records into out (6 * 220 bytes), which version of the party that is into *print (never 0; what a
- * battle uses or writes back changes it, walking doesn't), how many; -1 = can't be read whole right now (no
+ * battle uses or writes back changes it, walking doesn't), how many can fight (HP left, no Egg) into *able
+ * (NULL = not wanted), how many there are; -1 = can't be read whole right now (no
  * party, or not the one the game's own stamp is of, the co-op mailbox's partyStamp: a Pokemon of it is half
  * open; ask again next frame). duo_party_print: the same number for records
  * in hand, 0 = not a party's */
 int duo_party_read(const DuoGameMemory* mem, uint32_t player_state, uint32_t stamp, uint8_t* out,
-                   uint32_t* print);
+                   uint32_t* print, int* able);
 uint32_t duo_party_print(const uint8_t* records, int count);
+/* how many of the records in hand can fight; -1 = not a party's */
+int duo_party_able(const uint8_t* records, int count);
 /* the party's strongest as a dungeon's strong wild Pokemon measure it: the highest level of those
  * (Eggs don't count), at most the level cap (1-100, 100 none); 0 = nobody, or no cap known */
 int duo_party_strongest(const DuoMon* party, int count, int cap);
@@ -270,7 +424,8 @@ enum {
     DUO_TEXT_TEST_FORM = 18, DUO_TEXT_TEST_PICTURE_SIDE = 19, DUO_TEXT_CREDIT_SIDE = 20,
     DUO_TEXT_CREDIT_KIND = 21, DUO_TEXT_CREDIT_ARTISTS = 22, DUO_TEXT_CREDIT_ANIMATORS = 23,
     DUO_TEXT_CREDIT_SHINY = 24, DUO_TEXT_CREDIT_CONFIDENCE = 25, DUO_TEXT_CREDIT_REVIEWERS = 26,
-    DUO_TEXT_CREDIT_EARLIER = 27, DUO_TEXT_CREDIT_FORM_NAME = 28
+    DUO_TEXT_CREDIT_EARLIER = 27, DUO_TEXT_CREDIT_FORM_NAME = 28,
+    DUO_TEXT_AFFIX_SUBTITLE = 29 /* the line under its name; 0 long: none */
 };
 size_t duo_data_text(int kind, int32_t id, char* buf, size_t cap);
 
@@ -437,6 +592,12 @@ typedef struct DuoLinkState {
      * Medicine, Q8): the battle panel greys them (hosted here only), and the whole Bag button
      * when the game says no ball can be thrown now (its own canBall) */
     uint8_t run_refuses_items;
+    /* a battle together's one Mega Evolution is the partner's (picked this turn, or used): our Mega
+     * button is off */
+    uint8_t mega_taken;
+    /* the last battle that asked was a shared one that ended before its first turn was played here (the
+     * partner declined it or left, or the engine couldn't take it): it ends as ran away */
+    uint8_t called_off;
 } DuoLinkState;
 
 typedef struct DuoLinkPreviewMon {
@@ -444,7 +605,7 @@ typedef struct DuoLinkPreviewMon {
     uint32_t gender;             /* 0 male, 1 female, 2 none */
     uint32_t item, hp, max_hp;   /* ours only (0 for the foe's) */
     uint16_t nick[11];           /* ours: the nickname in the game's text units (0 = none) */
-    uint16_t pad;
+    uint16_t egg;                /* 1 = an Egg: it can't be picked, every other field is 0 */
 } DuoLinkPreviewMon;
 
 typedef struct DuoLinkPreview {
@@ -496,8 +657,8 @@ void duo_link_partner_event(DuoLink* link, int event);
  * move. 1: the button as it is now while the player picks (the panel's numbers follow). */
 void duo_link_set_mega(DuoLink* link, uint32_t place, int on, int panel_only);
 /* The dungeon run that is on, for the battles from the next one on: dungeon = record 4's dungeon id
- * (0 = no run), codes / count its roll (record 4's numbers). A battle in the dungeon's rooms plays
- * with it (never a VS battle). Hand it in whenever it changes. */
+ * (0 = no run), codes / count its Rolls (record 4's numbers, four a Roll). A battle in the dungeon's rooms plays
+ * with them all (never a VS battle). Hand it in whenever it changes. */
 void duo_link_set_run(DuoLink* link, uint16_t dungeon, const uint16_t* codes, size_t count);
 /* A run's loot drops (Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"): a battle in the run's
  * rooms holds its drops for the run instead of the Bag. Up to `max` of them since the last call
@@ -509,12 +670,17 @@ typedef struct DuoRunFind {
 } DuoRunFind;
 size_t duo_link_take_run_finds(DuoLink* link, DuoRunFind* out, size_t max);
 /* The battle panel's numbers / the Pokemon's rarity and affixes as the player may see them
- * (JSON), or NULL. Free with duo_string_free. Cheap every frame. */
+ * (JSON), or NULL. Free with duo_string_free. Cheap every frame. An affix list's `numbers` (grade and
+ * numbers ready to print) is only ever filled for a player's Pokemon on our side; `auras`: the ids of
+ * the legendaries among the affixes, the one whose aura shows first. */
 char* duo_link_panel(DuoLink* link);
 char* duo_link_affixes(DuoLink* link);
 /* Level sync: the battle's Pokemon IDs whose HP box shows the "Synced" mark (above their
  * player's level cap, battling at the cap), as a JSON array, or NULL. Free with duo_string_free. */
 char* duo_link_synced(DuoLink* link);
+/* The move a wild Pokemon (by PID) gave up for the one "Taught by Mew" gave it, in this battle or the
+ * last one (0: a free slot took that one, or it was taught none). */
+uint16_t duo_link_made_room(const DuoLink* link, uint32_t pid);
 /* Pick four's team preview screen into out: 1 = show it, 0 = don't. */
 int duo_link_team_preview(const DuoLink* link, DuoLinkPreview* out);
 /* Its picks: party places 0-5 in pick order, leads first (handed in on the next frame). */
@@ -522,6 +688,18 @@ void duo_link_send_team_preview(DuoLink* link, const uint8_t* picks, size_t coun
 /* The Pokemon IDs of the ability pop-ups handed to the game since the last call, in order: how
  * many were written to out[0..cap] (at most 32 are kept). */
 size_t duo_link_take_popups(DuoLink* link, uint8_t* out, size_t cap);
+/* The legendaries' affixes that acted on the screen since the last call, in order (at most 32 are
+ * kept): each in the frame the game starts to show what it did. pokemon = BattleMon +0x19, affix =
+ * its id in src/affixes.json, changed = the Pokemon it changed, a bit for each ID (Dialga: the foes whose
+ * Speed fell; 0: the battle's log names none), spent = 1: it won't act again in this battle. */
+typedef struct DuoAffixAct
+{
+    uint8_t pokemon;
+    uint8_t affix;
+    uint32_t changed;
+    uint8_t spent;
+} DuoAffixAct;
+size_t duo_link_take_affix_acts(DuoLink* link, DuoAffixAct* out, size_t cap);
 
 /* ---- The opening scene (engine/capi/src/opening.rs, docs/OPENING_SCENE_PLAN.md) ----
  * An opening timeline (a src/opening/ file) flown over the town read from the ROM bytes the app
@@ -551,6 +729,8 @@ size_t duo_link_take_popups(DuoLink* link, uint8_t* out, size_t cap);
  * Context lost (Android drops it with the surface; Qt may make a new one): duo_opening_gl_lost
  *   forgets the GPU side without any GL call (its objects went with the context), then
  *   duo_opening_gl_init on the new one.
+ * duo_opening_ring: from the next draw on a ring lies on the floor round the boy (1) or the girl (2), in their
+ *   colours, behind whoever stands in front of it; 0 = nobody (so it begins). 0 = done, -1 = not loaded / a bad who.
  * duo_opening_pick: the player picks the boy (1) or the girl (2) at t (the prologue's choice).
  * The JSON (exact keys: opening.rs's Info / State, pinned by tests/opening.rs). Free each string
  *   with duo_string_free.
@@ -588,6 +768,7 @@ char* duo_opening_error(DuoOpening* opening);
 char* duo_opening_info(DuoOpening* opening);
 int duo_opening_gl_init(DuoOpening* opening, DuoGlLoader loader, void* user);
 int duo_opening_draw(DuoOpening* opening, float t, int w, int h);
+int duo_opening_ring(DuoOpening* opening, int who);
 int duo_opening_pick(DuoOpening* opening, int who, float t);
 char* duo_opening_state(DuoOpening* opening, float t, int w, int h);
 void duo_opening_gl_free(DuoOpening* opening);
@@ -599,14 +780,53 @@ void duo_opening_free(DuoOpening* opening);
  *   that owns the cart, while the cart is there); NULL for a NULL rom or len 0. The bytes stay
  *   valid and unchanged until duo_rom_lease_end has returned.
  * duo_rom_lease_share: another share of the same lease (for a loader's owner); _drop lets one go.
+ * duo_rom_lease_same: 1 = both are shares of one lease: the same cart, still the one put in then.
  * duo_rom_lease_end: before the cart goes: waits for any loader still reading (only the engine's
  *   own loading threads: never the app's), then every later read fails ("the cart has gone").
  *   Ends and drops this share. */
 typedef struct DuoRomLease DuoRomLease;
 DuoRomLease* duo_rom_lease_new(const uint8_t* rom, size_t len);
 DuoRomLease* duo_rom_lease_share(const DuoRomLease* lease);
+int duo_rom_lease_same(const DuoRomLease* a, const DuoRomLease* b);
 void duo_rom_lease_drop(DuoRomLease* lease);
 void duo_rom_lease_end(DuoRomLease* lease);
+
+/* ---- The view out of a room's way out (engine/capi/src/outlook.rs, docs/WORLD_EFFECTS.md) ----
+ * The place a gate's door leads to, read from the cart's ROM and drawn once as a picture with
+ * depth, seen from the room's camera, in the light of midday and without a sky.
+ *
+ * duo_outlook_load: starts reading on a thread of its own, through a share of the cart's lease (it
+ *   keeps its own while it reads). NULL: a null argument, no such season (duo_last_error).
+ * duo_outlook_status: 0 reading, 1 ready, -1 failed (duo_outlook_error: no door at that way out, the
+ *   cart gone ...; free it with duo_string_free).
+ * duo_outlook_draw: on the thread whose context (3.3 core+ / GLES 3) is current: uploads, draws, reads back and
+ *   frees everything on the card. rgba: w * h * 8 bytes, top row first: the picture, then as large a one of the
+ *   distances along the line of sight (red * 256 + green, 0 = range[0] .. 65535 = range[1]; blue 255 = nothing
+ *   there). Their alphas: how much of a lamp is seen there; how much light the lamps throw there. 0 = done, -1 = error.
+ * duo_outlook_free: waits for the thread if it still reads. */
+typedef struct DuoOutlook DuoOutlook;
+typedef struct DuoOutlookDoor {
+    int zone;           /* the room's */
+    int season;         /* outside: 0 spring, 1 summer, 2 autumn, 3 winter */
+    float at[3];        /* the middle of the opening, on the floor: the room's world units */
+    float out[2];       /* the way out, east and south, one long */
+} DuoOutlookDoor;
+typedef struct DuoOutlookView {
+    float eye[3];       /* the camera, in the room's world units */
+    float axes[3][3];   /* its right, up and back, each one long */
+    float scale[2];     /* a point d from the eye is at dot(d, right) / -dot(d, back) * scale[0] (-1..1), up alike */
+    float range[2];     /* the distances 0 and 65535 mean */
+    int zone;           /* the zone it shows */
+    float blown[4][4];  /* what the wind can bring in from there this season: leaves, petals, sand, snow, each
+                           red, green, blue and how much of it there is (0..1) */
+    float tints[4][3];  /* the colours of the season's leaves */
+    float plenty;       /* how much there is in the air, times */
+} DuoOutlookView;
+DuoOutlook* duo_outlook_load(const DuoRomLease* rom, const DuoOutlookDoor* door);
+int duo_outlook_status(DuoOutlook* outlook);
+char* duo_outlook_error(DuoOutlook* outlook);
+int duo_outlook_draw(DuoOutlook* outlook, DuoGlLoader loader, void* user, uint8_t* rgba, int w, int h, DuoOutlookView* view);
+void duo_outlook_free(DuoOutlook* outlook);
 
 /* ---- The Pocket Dimension's island (engine/capi/src/island.rs, docs/POCKET_DIMENSION.md) ----
  * The island (its places as floating plates on a tile grid, the stations, the decorations and the
@@ -723,6 +943,104 @@ void duo_island_gl_free(DuoIsland* island);
 void duo_island_gl_lost(DuoIsland* island);
 void duo_island_free(DuoIsland* island);
 
+/* ---- The dressing room (engine/capi/src/room.rs, docs/DRESS_UP.md "The room") ----
+ * The room a Pokemon is dressed in, built from the game's own models and pictures read from the
+ * cart's ROM through a lease (not copied; nothing written), drawn by Map Studio's renderer into the
+ * framebuffer bound when duo_room_draw is called. Nothing in it moves but the camera: draw it again
+ * only when the camera or the size changed. The Pokemon, its shadow and its other side in the
+ * mirror are the app's to draw over it, where duo_room_view says.
+ *
+ * duo_room_load: starts building it on a thread of its own (NULL: no rom, or a shader_dir that
+ *   isn't a folder: duo_last_error). rom: a share of the cart's lease (the room keeps its own);
+ *   shader_dir: as duo_opening_load.
+ * duo_room_status 0 loading, 1 ready, -1 failed (duo_room_error).
+ * duo_room_view: where things are in a w x h picture seen with camera; 0 = done, -1 = not ready.
+ * duo_room_gl_init / _draw / _gl_free / _gl_lost: as duo_island_*.
+ * duo_room_free: one still loading is stopped first; call duo_room_gl_free before (context current). */
+typedef struct DuoRoom DuoRoom;
+typedef struct DuoRoomCamera {
+    float turned;           /* 0 = seen from the front .. 1 = from the back */
+    float feet_x, feet_y;   /* where its feet are, in shares of the picture from its top left */
+    float zoom;             /* 1 = as near as the room's file says, 2 = twice as near */
+} DuoRoomCamera;
+typedef struct DuoRoomView {
+    float feet[2];          /* pixels of the picture from its top left */
+    float unit;             /* pixels a room unit is where the Pokemon stands */
+    float glass[8];         /* the mirror's glass, x and y each: top left, top right, bottom right, bottom left */
+    float mirrored_feet[2]; /* its feet in the mirror */
+    float mirrored_unit;    /* pixels a room unit is where it stands in the mirror */
+} DuoRoomView;
+DuoRoom* duo_room_load(const DuoRomLease* rom, const char* shader_dir);
+int duo_room_status(DuoRoom* room);
+char* duo_room_error(DuoRoom* room);
+int duo_room_view(DuoRoom* room, const DuoRoomCamera* camera, int w, int h, DuoRoomView* out);
+int duo_room_gl_init(DuoRoom* room, DuoGlLoader loader, void* user);
+int duo_room_draw(DuoRoom* room, const DuoRoomCamera* camera, int w, int h);
+void duo_room_gl_free(DuoRoom* room);
+void duo_room_gl_lost(DuoRoom* room);
+void duo_room_free(DuoRoom* room);
+
+/* ---- A place behind a page (engine/capi/src/place.rs, docs/EMULATOR_BATTLE_UI.md "The place behind
+ * the team preview") ----
+ * A zone of the game with its people, read from the cart's ROM and drawn by Map Studio's renderer,
+ * seen by a camera the app moves. The team preview draws a Leader's Gym with it, and for every
+ * other trainer the place where the player stands (ask.meeting).
+ *
+ * duo_place_load: starts reading on a thread of its own, through a share of the cart's lease (it
+ *   keeps its own while it reads). shader_dir: as duo_opening_load. NULL: a null argument, no such
+ *   season, no such folder (duo_last_error).
+ * duo_place_status / _error / _gl_init / _gl_free / _gl_lost: as the dressing room's.
+ * duo_place_subject: whom the player faces in a loaded meeting's place, and from where a camera sees
+ *   them. 0 = out is filled, -1 = not loaded, or asked for without a meeting.
+ * duo_place_draw: the place `seconds` in, as camera sees it, into the bound framebuffer, all of its
+ *   w x h pixels. 0 = drawn, -1 = error.
+ * duo_place_view: how the last duo_place_draw saw it, for a pass of the app's own over the picture.
+ *   0 = out is filled, -1 = nothing drawn yet.
+ * duo_place_free: waits for the reading if it isn't done; duo_place_gl_free first (context current). */
+typedef struct DuoPlace DuoPlace;
+typedef struct DuoPlaceMeeting {
+    int x, z;               /* the player's tile: east, south */
+    int facing;             /* 0 up, 1 down, 2 left, 3 right */
+    int trainer;            /* whom they are about to battle */
+    int visitor;            /* another player's overworld model, in the trainer's place; below 0: none */
+} DuoPlaceMeeting;
+typedef struct DuoPlaceSubject {
+    float x, z, floor;      /* their tile, and the floor's height there */
+    float away, up;         /* a camera so far south of them, so far over the floor, sees them */
+    int somebody;           /* 0: nobody there; the tile is the player's own */
+} DuoPlaceSubject;
+typedef struct DuoPlaceAsk {
+    int zone;
+    int season;             /* 0 spring, 1 summer, 2 autumn, 3 winter */
+    int hour;               /* the DS clock's, 0-23: the light outside */
+    int flag_count;
+    const uint16_t* flags;  /* the story flags that are set: whoever one of them hides isn't there */
+    const DuoPlaceMeeting* meeting;   /* NULL: the zone alone. Else the map round the player, across zones */
+} DuoPlaceAsk;
+typedef struct DuoPlaceCamera {
+    float eye[3];           /* in tiles: east, up, south */
+    float look[3];          /* what it looks at */
+    float fov;              /* across the height, degrees */
+} DuoPlaceCamera;
+typedef struct DuoPlaceView {
+    float view[16];         /* world to camera, column-major; world units: 16 a tile, x east, y up, z south */
+    float proj[16];         /* camera to clip space, column-major */
+    float eye[3];
+    uint32_t framebuffer;   /* holds the scene's depth (24 bits; 1 = nothing there). The place's own:
+                             * to read from, until the next draw */
+    int w, h;               /* its size in pixels */
+} DuoPlaceView;
+DuoPlace* duo_place_load(const DuoRomLease* rom, const DuoPlaceAsk* ask, const char* shader_dir);
+int duo_place_status(DuoPlace* place);
+char* duo_place_error(DuoPlace* place);
+int duo_place_subject(DuoPlace* place, DuoPlaceSubject* out);
+int duo_place_gl_init(DuoPlace* place, DuoGlLoader loader, void* user);
+int duo_place_draw(DuoPlace* place, const DuoPlaceCamera* camera, float seconds, int w, int h);
+int duo_place_view(DuoPlace* place, DuoPlaceView* out);
+void duo_place_gl_free(DuoPlace* place);
+void duo_place_gl_lost(DuoPlace* place);
+void duo_place_free(DuoPlace* place);
+
 /* ---- The Pocket Dimension's store file (engine/capi/src/pocket.rs, engine/pocket-keep,
  * docs/POCKET_DIMENSION.md "Built: the store's own file") ----
  * One file per save beside it (Duotone.slot2.sav -> Duotone.slot2.pocket, its backup
@@ -767,8 +1085,17 @@ void duo_island_free(DuoIsland* island);
  * duo_pocket_rename_save: a save and its store to another save's names (a delete keeps it as
  *   <save>.deleted-<date>; a store file the source lacks is moved aside at the destination, and
  *   a failed rename is undone). 0 / -1.
+ * duo_pocket_store_names: the names of a save's store files (the store, its backup), one a line,
+ *   there or not. NULL for a NULL sav; free with duo_string_free.
  * -1: duo_last_error says why. */
 typedef struct DuoPocket DuoPocket;
+/* The dressing room's (docs/DRESS_UP.md):
+ * duo_dressing_give_back: the props of Pokemon that are gone are the player's again: neither in the save data in
+ *   memory (`party` = its party's address) nor in the Pocket's store (pocket_on: the game has the Pocket; the
+ *   handle is needed without it too). Not in a battle or a trade, when a Pokemon can be out of both. Returns how
+ *   many Pokemon; -1 = it can't be told now, nothing changed: a store refused, stuck, missing, another one's or not
+ *   serving the game, a record that doesn't read, or bad arguments. */
+int duo_dressing_give_back(uint8_t* wardrobe, size_t len, const DuoGameMemory* mem, uint32_t party, const DuoPocket* pocket, int pocket_on);
 typedef struct DuoPocketTie {
     uint32_t generation;
     uint32_t pokemon;
@@ -782,6 +1109,7 @@ int duo_pocket_import(DuoPocket* pocket, const char* from, const uint8_t* bytes,
 int duo_pocket_retarget(DuoPocket* pocket, const char* sav);
 void duo_pocket_free(DuoPocket* pocket);
 int duo_pocket_rename_save(const char* from, const char* to);
+char* duo_pocket_store_names(const char* sav);
 
 /* ---- The Pocket link (engine/capi/src/pocket_link.rs; the game's side src/code/pocket, built in
  * while the build switch pocket_store is on; mailbox src/mailboxes/IRONPOCK.json;
@@ -1057,6 +1385,96 @@ int duo_pocket_fit_tip(const DuoPocket* pocket);
  *   block copy, or no such record. The seal isn't checked. */
 int duo_save_record(const uint8_t* sav, size_t len, uint16_t id, uint8_t* out, size_t cap, uint16_t* version);
 
+/* ---- The daily Rifts (engine/capi/src/rift.rs; docs/RIFTS_PLAN.md "Built: the day") ----
+ * duo_rift_offer: the Rift of day `day` (days since 1970-01-01 on the device's own calendar) for
+ * the player the game asks for: 1 and its bytes in `out`, 0 = none that day (nothing written). The
+ * bytes are the game's own (IRONRIFT_reader.h): the mailbox's RiftPlayer, record 5 (RiftRecord), and
+ * a RiftDay out. Whether the player may still go in is the game's to decide.
+ * duo_rift_spot: where a spot's tear is (RiftDay.spot): {"key", "name", "zone", "x", "z"}, NULL for one
+ * these lists don't have. Free with duo_string_free. */
+#define DUO_RIFT_PLAYER 20
+#define DUO_RIFT_RECORD 144
+#define DUO_RIFT_DAY 116
+int duo_rift_offer(uint32_t day, const uint8_t* player, const uint8_t* record, uint8_t* out);
+char* duo_rift_spot(uint8_t spot);
+
+/* ---- The gates' live lines (engine/capi/src/boards.rs; docs/GATE_BOARDS.md "Live lines") ----
+ * duo_boards_takes: 1 = a feed (docs/BOARDS_FEED.md) this app can take, 0 = not one, or one for a newer app.
+ * duo_boards_lines: its lines that are on at `now` (Unix seconds), as the game's mailbox keeps them
+ * (IRONBORD_reader.h): how many, and all of `lines` in out. -1 = nothing written (not a feed, a NULL art
+ * or out). gates: the mailbox's table, gate_count of them. Letters and widths come from art's font. */
+#define DUO_BOARDS_GATE 16
+#define DUO_BOARDS_LINES 2880
+int duo_boards_takes(const uint8_t* feed, size_t len);
+int duo_boards_lines(const DuoScreenArt* art, const uint8_t* feed, size_t len, int64_t now, const uint8_t* gates,
+                     size_t gate_count, uint8_t* out);
+
+/* ---- Gifts from the account service (engine/capi/src/gifts.rs; docs/GIFTS_PLAN.md) ----
+ * What to do now so that a gift is neither lost nor given twice, and what the game is asked to put into the
+ * save. No request is made here and no memory of the game is touched.
+ *
+ * DuoGift: the service's own words, each ended by a 0 (cut if longer: then it isn't one this build knows).
+ * item_count: how many the service named, also when they are more than DUO_GIFTS_ITEMS.
+ *
+ * duo_gifts_next: the step, -1 = a NULL pointer, not a state, or not two ledgers of one save. memory and
+ * saved: what IRONGIFT's `ledger` and `saved` point at. in_file: the last save has reached the file. Ask
+ * again after every step.
+ *   LEAVE         nothing to do, and nothing to show
+ *   TAKE          the player may have it: once they say so, ask the service; if it says yes, it is TAKEN
+ *   GIVE          put duo_gifts_order's bytes into the mailbox and send CmdGiftTake with "and save"
+ *   WAIT          saved, but not in the file yet
+ *   CONFIRM       tell the service
+ *   NEEDS_UPDATE  something in it is newer than this build: take nothing
+ *   LIST_FULL     no place left in the save's list: take nothing
+ * duo_gifts_next_thanks: the same for the thank-you: GIVE, WAIT, and LEAVE once it is in the file.
+ * duo_gifts_order / duo_gifts_thanks: 1 and DUO_GIFTS_ORDER bytes in out, 0 = nothing written.
+ * affixes_on: whether this game has affixes. balls: with the Master Balls. */
+#define DUO_GIFTS_LEDGER 2072
+#define DUO_GIFTS_ORDER 60
+#define DUO_GIFTS_ITEMS 7
+#define DUO_GIFT_NEW 0
+#define DUO_GIFT_UNFINISHED 1
+#define DUO_GIFT_TAKEN 2
+#define DUO_GIFT_LEAVE 0
+#define DUO_GIFT_TAKE 1
+#define DUO_GIFT_GIVE 2
+#define DUO_GIFT_WAIT 3
+#define DUO_GIFT_CONFIRM 4
+#define DUO_GIFT_NEEDS_UPDATE 5
+#define DUO_GIFT_LIST_FULL 6
+typedef struct
+{
+    char id[24];
+    char period[16];                      /* "2027-01" for a monthly gift, else "" */
+    char pokemon[24];                     /* "" = none */
+    uint32_t items[DUO_GIFTS_ITEMS][2];   /* number, count */
+    uint32_t item_count;
+    uint32_t state;                       /* DUO_GIFT_NEW, _UNFINISHED or _TAKEN */
+} DuoGift;
+int duo_gifts_next(const DuoGift* gift, const uint8_t* memory, const uint8_t* saved, int in_file);
+int duo_gifts_next_thanks(const uint8_t* memory, const uint8_t* saved, int in_file);
+int duo_gifts_order(const DuoGift* gift, int affixes_on, uint8_t* out);
+int duo_gifts_thanks(int balls, uint8_t* out);
+
+/* ---- The follower Pokemon's finds (engine/capi/src/follower.rs; docs/FOLLOWERS_PLAN.md "Built: the
+ * finds") ----
+ * duo_follower_next: what the follower does now: 1 and the bytes of the mailbox's `answer` in `out`,
+ * 0 = a null pointer (nothing written). The bytes are the game's own (IRONFIND_reader.h): the
+ * mailbox and record 8 (FollowerRecord) in, a FindAnswer out. today = days since 1970-01-01 on the
+ * device's own calendar, 0 = not known. at_once != 0 (a developer's tool): it runs off now, to a
+ * find if there is one to collect. wardrobe, run = the save's records 7 (WardrobeRecord) and 4
+ * (RunRecord), NULL = it has none: without a wardrobe it finds no outfit props. */
+#define DUO_FOLLOWER_BOX 76
+#define DUO_FOLLOWER_RECORD 40
+#define DUO_FOLLOWER_ANSWER 32
+int duo_follower_next(const uint8_t* box, const uint8_t* record, const uint8_t* wardrobe, const uint8_t* run,
+                      uint32_t today, int at_once, uint8_t* out);
+
+/* What kind an item is, for the Bag's and the Shop's filters (engine/capi/src/item_kinds.rs; the list:
+ * src/ui/item_kinds.json, docs/ITEMS.md "The kinds"): "balls", "hp", "status", ...; "" when no filter shows
+ * it, or when its kind isn't the item's own (a TM's is its move's). Never null; stays as long as the program. */
+const char* duo_item_kind(uint16_t item);
+
 /* ---- The layouts, checked on this side too ----
  * The Rust side checks the same sizes and offsets (engine/capi/tests/link.rs, reader.rs): a C
  * compiler that lays a struct out otherwise stops here instead of passing the engine bad bytes.
@@ -1069,14 +1487,20 @@ int duo_save_record(const uint8_t* sav, size_t len, uint16_t id, uint8_t* out, s
 #define DUO_LAYOUT(cond)
 #endif
 DUO_LAYOUT(sizeof(DuoGameMemory) == 3 * sizeof(void*));
-DUO_LAYOUT(sizeof(DuoMon) == 152);
+DUO_LAYOUT(sizeof(DuoMon) == 160);
+DUO_LAYOUT(sizeof(DuoRoomCamera) == 16);
+DUO_LAYOUT(sizeof(DuoRoomView) == 56);
+DUO_LAYOUT(sizeof(DuoGift) == 128);
 DUO_LAYOUT(offsetof(DuoMon, species) == 16);
 DUO_LAYOUT(offsetof(DuoMon, nickname) == 54);
 DUO_LAYOUT(offsetof(DuoMon, form) == 96);
 DUO_LAYOUT(offsetof(DuoMon, veteran_type) == 104);
 DUO_LAYOUT(offsetof(DuoMon, met_date) == 114);
 DUO_LAYOUT(offsetof(DuoMon, prefixes) == 142);
+DUO_LAYOUT(offsetof(DuoMon, prefix_grades) == 150);
 DUO_LAYOUT(sizeof(DuoLinkSettings) == 16);
+DUO_LAYOUT(sizeof(DuoOutlookDoor) == 28);
+DUO_LAYOUT(sizeof(DuoOutlookView) == 184);
 DUO_LAYOUT(offsetof(DuoLinkFrame, mode) == 12);
 DUO_LAYOUT(offsetof(DuoLinkFrame, engine) == 16);
 DUO_LAYOUT(sizeof(DuoLinkFrame) == (sizeof(void*) == 8 ? 32 : 24));
@@ -1091,8 +1515,11 @@ DUO_LAYOUT(offsetof(DuoLinkState, inbox) == 40);
 DUO_LAYOUT(offsetof(DuoLinkState, poke_con) == 60);
 DUO_LAYOUT(offsetof(DuoLinkState, ours) == 80);
 DUO_LAYOUT(offsetof(DuoLinkState, run_refuses_items) == 128);
+DUO_LAYOUT(offsetof(DuoLinkState, mega_taken) == 129);
+DUO_LAYOUT(offsetof(DuoLinkState, called_off) == 130);
 DUO_LAYOUT(sizeof(DuoLinkState) == 132);
 DUO_LAYOUT(sizeof(DuoRunFind) == 4);
+DUO_LAYOUT(offsetof(DuoLinkPreviewMon, egg) == 50);
 DUO_LAYOUT(sizeof(DuoLinkPreviewMon) == 52);
 DUO_LAYOUT(offsetof(DuoLinkPreview, ours) == 24);
 DUO_LAYOUT(offsetof(DuoLinkPreview, last_send) == 648);
@@ -1100,6 +1527,8 @@ DUO_LAYOUT(offsetof(DuoLinkPreview, error) == 652);
 DUO_LAYOUT(sizeof(DuoLinkPreview) == 940);
 DUO_LAYOUT(offsetof(DuoOpeningWho, partner_model) == 6);
 DUO_LAYOUT(sizeof(DuoOpeningWho) == 8);
+DUO_LAYOUT(sizeof(DuoGlyph) == 261);
+DUO_LAYOUT(sizeof(DuoTone) == 2 * sizeof(void*));
 DUO_LAYOUT(sizeof(DuoPocketTie) == 24);
 DUO_LAYOUT(offsetof(DuoPocketTie, hash) == 8);
 #undef DUO_LAYOUT

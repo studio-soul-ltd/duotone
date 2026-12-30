@@ -395,17 +395,169 @@ fn the_c_structs_have_the_layout_the_header_says() {
     assert_eq!(offset_of!(CoopLanGame, room), 96);
     assert_eq!(offset_of!(CoopLanGame, version), 104);
     assert_eq!(offset_of!(CoopLanGame, compatible), 114);
-    //   CoopRunHere: owner 0, number 4, roll 8..16, dungeon 16, joined 18, rolled 19 = 20
+    //   CoopRunHere: owner 0, number 4, rolls 8..32, dungeon 32, joined 34, roll_count 35,
+    //                rolled 36, pad 37..40 = 40
     //   CoopRunOrders: join_owner 0, join_number 4, join_dungeon 8, help_dungeon 10,
-    //                  help_roll 12..20, roll 20..28, rolled 28, pad 29..32 = 32
+    //                  help_rolls 12..36, rolls 36..60, rolled 60, join_rolls 61, pad 62..64 = 64
     use coop_client::ffi::{CoopRunHere, CoopRunOrders};
-    assert_eq!(size_of::<CoopRunHere>(), 20);
-    assert_eq!(offset_of!(CoopRunHere, dungeon), 16);
-    assert_eq!(size_of::<CoopRunOrders>(), 32);
+    assert_eq!(size_of::<CoopRunHere>(), 40);
+    assert_eq!(offset_of!(CoopRunHere, dungeon), 32);
+    assert_eq!(offset_of!(CoopRunHere, rolled), 36);
+    assert_eq!(size_of::<CoopRunOrders>(), 64);
     assert_eq!(offset_of!(CoopRunOrders, help_dungeon), 10);
-    assert_eq!(offset_of!(CoopRunOrders, help_roll), 12);
-    assert_eq!(offset_of!(CoopRunOrders, roll), 20);
-    assert_eq!(offset_of!(CoopRunOrders, rolled), 28);
+    assert_eq!(offset_of!(CoopRunOrders, help_rolls), 12);
+    assert_eq!(offset_of!(CoopRunOrders, rolls), 36);
+    assert_eq!(offset_of!(CoopRunOrders, rolled), 60);
+    assert_eq!(offset_of!(CoopRunOrders, join_rolls), 61);
+    //   CoopFollower: species 0, form 2, sex 3, personality 4, out 5, away 6, list 7, moments 8, zone 10,
+    //                 x 12, z 14, height 16, count 20, pad 21..24, acts 24..56, name 56..80 = 80
+    use coop_client::ffi::CoopFollower;
+    assert_eq!(size_of::<CoopFollower>(), 80);
+    assert_eq!(offset_of!(CoopFollower, moments), 8);
+    assert_eq!(offset_of!(CoopFollower, height), 16);
+    assert_eq!(offset_of!(CoopFollower, acts), 24);
+    assert_eq!(offset_of!(CoopFollower, name), 56);
+}
+
+// --- the players' follower Pokemon (client/src/follower.rs) --------------------------------------
+
+/// A follower as the game's mailbox has it.
+fn follower_now(list: u8) -> coop_client::ffi::CoopFollower {
+    let mut name = [0xFFFF; 12];
+    for (to, letter) in name.iter_mut().zip("Sparky".encode_utf16()) {
+        *to = letter;
+    }
+    let mut acts = [0; 32];
+    acts[..3].copy_from_slice(&[2, 10, 6]);
+    coop_client::ffi::CoopFollower {
+        species: 25,
+        personality: 3,
+        out: 1,
+        away: 1,
+        list,
+        moments: 0x8001,
+        zone: 437,
+        x: 54,
+        z: 696,
+        height: -4096,
+        count: 3,
+        acts,
+        name,
+        ..Default::default()
+    }
+}
+
+/// Through the C API, as the emulator does it: every frame each says its own and reads the other's.
+#[test]
+fn each_player_sees_the_others_follower_and_it_leaves_with_them() {
+    use coop_client::ffi::{coop_follower_frame, coop_peer_follower, CoopFollower};
+    // SAFETY: a live client and a local struct.
+    let say = |c: &Client, mine: &CoopFollower| unsafe { coop_follower_frame(c, mine) };
+    let theirs = |c: &Client| {
+        let mut out = CoopFollower::default();
+        // SAFETY: a live client and a local struct.
+        unsafe { coop_peer_follower(c, 0, &mut out) };
+        out
+    };
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    // (the app says `engine` first; that the game has followers is known only once its mailbox is found)
+    nate.send_engine_on(true, 20, false).unwrap();
+    rosa.send_engine_on(true, 20, false).unwrap();
+    let in_its_ball = CoopFollower { out: 0, ..follower_now(0) };
+    wait_for("Rosa to see his, whole", || {
+        say(&nate, &follower_now(1));
+        say(&rosa, &in_its_ball);
+        theirs(&rosa) == follower_now(1)
+    });
+    assert_eq!(theirs(&nate), CoopFollower::default(), "hers is in its ball");
+
+    // a drop: it is gone meanwhile, and back as it is by then
+    rosa.break_connection_for_test();
+    wait_for("Rosa to be back, and to hear it afresh", || {
+        say(&nate, &follower_now(2));
+        say(&rosa, &in_its_ball);
+        let _ = nate.send_engine_on(true, 20, false);
+        let _ = rosa.send_engine_on(true, 20, false); // (fails until she is back)
+        theirs(&rosa) == follower_now(2)
+    });
+
+    // it goes into its ball, and out again; then he leaves for good
+    wait_for("it to go in", || {
+        say(&nate, &in_its_ball);
+        theirs(&rosa).out == 0
+    });
+    wait_for("it to come out", || {
+        say(&nate, &follower_now(3));
+        theirs(&rosa) == follower_now(3)
+    });
+    drop(nate);
+    wait_for("it to leave with him", || theirs(&rosa) == CoopFollower::default());
+}
+
+// --- what the players' Pokemon wear (client/src/outfits.rs) ---------------------------------------
+
+/// Through the C API, as the emulator does it.
+#[test]
+fn each_player_sees_what_the_others_pokemon_wear() {
+    use coop_client::ffi::{coop_outfits_frame, coop_peer_outfits};
+    use coop_protocol::{Outfit, MAX_OUTFITS, OUTFIT_BYTES};
+    // SAFETY: a live client; whole entries, as many as said.
+    let say = |c: &Client, mine: &[Outfit]| unsafe {
+        coop_outfits_frame(c, mine.as_ptr().cast(), mine.len() as i32);
+    };
+    let theirs = |c: &Client| {
+        let mut out = vec![[0; OUTFIT_BYTES]; MAX_OUTFITS];
+        // SAFETY: a live client, and room for as many as there can be.
+        let count = unsafe { coop_peer_outfits(c, 0, out.as_mut_ptr().cast()) };
+        out.truncate(usize::try_from(count).unwrap());
+        out
+    };
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    // (the app says `engine` first; whether the game has outfits is known only once its save is read)
+    nate.send_engine_on(true, 20, false).unwrap();
+    rosa.send_engine_on(true, 20, false).unwrap();
+    let mut hat: Outfit = [0; OUTFIT_BYTES];
+    hat[0] = 7;
+    let whole = vec![[0xFF; OUTFIT_BYTES]; MAX_OUTFITS];
+    wait_for("each to see the other's", || {
+        say(&nate, &[hat, [2; OUTFIT_BYTES]]);
+        say(&rosa, &whole);
+        theirs(&rosa) == [hat, [2; OUTFIT_BYTES]] && theirs(&nate) == whole
+    });
+
+    // a drop: back as they are by then
+    rosa.break_connection_for_test();
+    wait_for("Rosa to be back, and to hear it afresh", || {
+        say(&nate, &[hat]);
+        say(&rosa, &whole);
+        let _ = nate.send_engine_on(true, 20, false);
+        let _ = rosa.send_engine_on(true, 20, false); // (fails until she is back)
+        theirs(&rosa) == [hat]
+    });
+
+    // undressed; then a game without outfits, which shows nobody's
+    wait_for("nothing on", || {
+        say(&nate, &[]);
+        theirs(&rosa).is_empty()
+    });
+    wait_for("dressed again", || {
+        say(&nate, &[hat]);
+        theirs(&rosa) == [hat]
+    });
+    // SAFETY: a live client; no entries.
+    unsafe { coop_outfits_frame(&rosa, std::ptr::null(), -1) };
+    assert!(theirs(&rosa).is_empty());
+    say(&rosa, &[]);
+    wait_for("dressed again", || {
+        say(&nate, &[hat]);
+        theirs(&rosa) == [hat]
+    });
+    drop(nate);
+    wait_for("them to leave with him", || theirs(&rosa).is_empty());
 }
 
 // --- one dungeon run for two players (client/src/run.rs) --------------------------------------
@@ -413,7 +565,8 @@ fn the_c_structs_have_the_layout_the_header_says() {
 /// A run that is on in dungeon 1, as the game would say it.
 fn run_on(owner: u32, number: u32, joined: bool) -> Option<coop_protocol::RunSync> {
     use coop_protocol::{RunId, RunOn, RunSync};
-    let on = Some(RunOn { dungeon: 1, run: RunId { owner, number }, joined, roll: None });
+    let on =
+        Some(RunOn { dungeon: 1, run: RunId { owner, number }, joined, roll_count: 2, ..RunOn::default() });
     Some(RunSync { on })
 }
 
@@ -443,7 +596,8 @@ fn a_run_is_joined_and_shared_across_a_real_relay() {
     });
     assert_eq!(rosa.dungeon_frame(0, false, WOODS | JOIN, 9999), 1);
     let orders = rosa.run_frame(Some(RunSync::default()));
-    assert_eq!(orders.join, Some((1, RunId { owner: 100, number: 5 })));
+    let joins = coop_client::run::Join { dungeon: 1, run: RunId { owner: 100, number: 5 }, roll_count: 2 };
+    assert_eq!(orders.join, Some(joins));
 
     // both in it. Rosa's connection drops; Nate blacks out and goes in again meanwhile, on a new
     // run. Once she is back they are two runs: hers stands, and they fight apart
@@ -463,38 +617,146 @@ fn a_run_is_joined_and_shared_across_a_real_relay() {
     });
 }
 
-#[test]
-fn a_game_from_before_the_runs_never_gets_one_and_stays_connected() {
-    use coop_protocol::{read_message, write_message, Message, RoomRequest, RunSync};
-    use std::io::{BufReader, Write};
-    use std::net::TcpStream;
-    // both ends by hand, so that the sender breaks the rule and sends a run to a game that never
-    // said it reads them: the relay keeps it back
-    let address = start_relay(2);
-    let open = |version: u32, name: &str, room: RoomRequest| {
-        let mut stream = TcpStream::connect(&address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        write_message(&mut stream, &Message::Hello { version, name: name.into(), room }).unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let welcome = read_message(&mut reader).unwrap().unwrap();
-        let Message::Welcome { room, .. } = welcome else { panic!("not let in: {welcome:?}") };
-        (stream, reader, room)
-    };
-    let (mut nate, mut to_nate, code) = open(coop_protocol::PROTOCOL_VERSION, "Nate", RoomRequest::Create);
-    // 0.2.0's own words: protocol 22, and no `runs` in its engine message
-    let (mut old, mut to_old, _) = open(22, "Old", RoomRequest::Join { code });
-    old.write_all(b"{\"type\":\"engine\",\"player_id\":1,\"on\":true,\"panel\":true,\"level_cap\":20}\n")
+/// A game played by hand: its connection, both ways, and the room's code.
+fn by_hand(
+    address: &str,
+    name: &str,
+    room: coop_protocol::RoomRequest,
+) -> (std::net::TcpStream, std::io::BufReader<std::net::TcpStream>, String) {
+    use coop_protocol::{read_message, write_message, Message, PROTOCOL_VERSION};
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    write_message(&mut stream, &Message::Hello { version: PROTOCOL_VERSION, name: name.into(), room })
         .unwrap();
-    while !matches!(read_message(&mut to_nate).unwrap().unwrap(), Message::Engine { runs: false, .. }) {}
-    write_message(&mut nate, &Message::RunSync { player_id: 0, run: RunSync::default() }).unwrap();
+    let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+    let welcome = read_message(&mut reader).unwrap().unwrap();
+    let Message::Welcome { room, .. } = welcome else { panic!("not let in: {welcome:?}") };
+    (stream, reader, room)
+}
+
+/// The relay passes on only a follower that can be shown, and not too often: both ends by hand, the
+/// sender breaking every rule.
+#[test]
+fn the_relay_checks_followers() {
+    use coop_protocol::{read_message, write_message, Follower, Message, RoomRequest};
+    let sound = Follower { species: 25, name: "Sparky".into(), acts: vec![10], ..Follower::default() };
+    let address = start_relay(2);
+    let (mut nate, _to_nate, code) = by_hand(&address, "Nate", RoomRequest::Create);
+    let (_rosa, mut to_rosa, _) = by_hand(&address, "Rosa", RoomRequest::Join { code });
+
+    let mut say = |follower| write_message(&mut nate, &Message::Follower { player_id: 7, follower }).unwrap();
+    say(Some(sound.clone()));
+    say(Some(Follower { acts: vec![coop_protocol::ACTS], ..sound.clone() })); // (an act nobody knows)
+    say(Some(Follower { species: 0, ..sound.clone() }));
+    say(None);
+    for list in 0..100 {
+        say(Some(Follower { list, ..sound.clone() })); // (far more than a game ever says)
+    }
     write_message(&mut nate, &Message::Chat { player_id: 0, text: "after".into() }).unwrap();
+    let mut got = vec![];
     loop {
-        match read_message(&mut to_old).unwrap().expect("still connected") {
-            Message::RunSync { .. } => panic!("a message 0.2.0 doesn't know"),
+        match read_message(&mut to_rosa).unwrap().expect("still connected") {
+            Message::Follower { player_id, follower } => {
+                assert_eq!(player_id, 0, "the sender's real number");
+                got.push(follower);
+            }
             Message::Chat { .. } => break,
             _ => {}
         }
     }
+    assert_eq!(
+        got[..4],
+        [Some(sound), None, None, None],
+        "the sound one; the two that can't be, as in its ball; and in its ball"
+    );
+    assert!((20..30).contains(&got.len()), "{} of a hundred passed", got.len());
+}
+
+/// Outfits, in the same way.
+#[test]
+fn the_relay_checks_outfits() {
+    use coop_protocol::{outfits_to_text, read_message, write_message, Message, RoomRequest, OUTFIT_BYTES};
+    let sound = outfits_to_text(&[[1; OUTFIT_BYTES]]);
+    let too_many = vec![sound[0].clone(); 65];
+    let address = start_relay(2);
+    let (mut nate, _to_nate, code) = by_hand(&address, "Nate", RoomRequest::Create);
+    let (_rosa, mut to_rosa, _) = by_hand(&address, "Rosa", RoomRequest::Join { code });
+
+    let mut say = |outfits: &[String]| {
+        write_message(&mut nate, &Message::Outfits { player_id: 7, outfits: outfits.to_vec() }).unwrap();
+    };
+    say(&sound);
+    say(&too_many);
+    say(&["not an outfit".into()]);
+    for _ in 0..100 {
+        say(&sound); // (far more than a game ever says)
+    }
+    write_message(&mut nate, &Message::Chat { player_id: 0, text: "after".into() }).unwrap();
+    let mut got = vec![];
+    loop {
+        match read_message(&mut to_rosa).unwrap().expect("still connected") {
+            Message::Outfits { player_id, outfits } => {
+                assert_eq!(player_id, 0, "the sender's real number");
+                got.push(outfits);
+            }
+            Message::Chat { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(got[..3], [sound.clone(), vec![], vec![]], "what is no wardrobe: nobody is dressed");
+    assert!((6..12).contains(&got.len()), "{} of a hundred passed", got.len());
+}
+
+// --- games and relays of another version (protocol 24) -----------------------------------------
+
+/// Every released game before 0.3.0 speaks 22 or less. Its own hello, for a new room and for a
+/// friend's: it gets no further, reads what to do, and the friend never hears of it.
+#[test]
+fn a_game_from_before_0_3_0_is_told_to_update() {
+    use std::io::{BufRead, Write};
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let join = format!(r#"{{"kind":"join","code":"{}"}}"#, nate.room());
+    for version in [19, 22, 23] {
+        for room in [r#"{"kind":"create"}"#, &join] {
+            let mut old = std::net::TcpStream::connect(&address).unwrap();
+            old.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            writeln!(old, r#"{{"type":"hello","version":{version},"name":"Old","room":{room}}}"#).unwrap();
+            let mut answers = std::io::BufReader::new(old).lines();
+            assert_eq!(
+                answers.next().unwrap().unwrap(),
+                r#"{"type":"rejected","reason":"Update Duotone to play together (this relay needs 0.3.0 or newer)"}"#
+            );
+            assert!(answers.next().is_none(), "the relay hangs up");
+        }
+    }
+    // the place in the room is still free
+    let _rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    wait_for("Nate to see her", || nate.peers().iter().any(|p| p.name == "Rosa"));
+    assert_eq!(nate.arrivals(), 1, "nobody else came");
+}
+
+#[test]
+fn an_older_relay_turns_this_game_away_and_the_reason_is_told() {
+    use coop_protocol::{protocol_compatible, read_message, write_message, Message};
+    // a relay of 0.2.5 as this game meets it: it reads the hello and answers in its own words
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let relay = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let hello = read_message(&mut std::io::BufReader::new(stream.try_clone().unwrap())).unwrap();
+        let Some(Message::Hello { version, .. }) = hello else { panic!("{hello:?}") };
+        assert!(!(19..=22).contains(&version) && protocol_compatible(version));
+        let reason = format!("this relay speaks protocol 19-22, your game speaks {version}");
+        write_message(&mut stream, &Message::Rejected { reason }).unwrap();
+    });
+    let Err(e) = Client::connect(&address, "Nate") else { panic!("let in") };
+    relay.join().unwrap();
+    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        e.to_string(),
+        "This relay is older than your game (this relay speaks protocol 19-22, your game speaks 24)"
+    );
 }
 
 // --- coming back, and slow players (protocol 14) ---------------------------------------------
@@ -733,24 +995,11 @@ fn engine_battle_pieces_arrive_in_order_and_whole() {
         .is_err());
 }
 
-/// Protocol 19 removed the link battle's messages and reshaped `battle_start`: a game speaking an
-/// older version is refused at its hello, with the versions in the reason (the game shows it).
-/// `engine`'s `panel` (16) and `affixes` (17) are still said by every game.
+/// `engine`'s `panel` (16) and `affixes` (17) are said by every game.
 #[test]
-fn a_game_older_than_19_is_refused_and_a_19_game_says_panel_and_affixes() {
-    use std::io::{BufRead, Write};
+fn every_game_says_panel_and_affixes() {
     let address = start_relay(2);
     let nate = Client::connect(&address, "Nate").unwrap();
-    let mut old = std::net::TcpStream::connect(&address).unwrap();
-    let hello = format!(
-        "{{\"type\":\"hello\",\"version\":18,\"name\":\"Rosa\",\"room\":{{\"kind\":\"join\",\"code\":\"{}\"}}}}\n",
-        nate.room()
-    );
-    old.write_all(hello.as_bytes()).unwrap();
-    let mut answer = String::new();
-    std::io::BufReader::new(old).read_line(&mut answer).unwrap();
-    assert!(answer.contains("rejected") && answer.contains("speaks 18"), "{answer}");
-
     let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
     rosa.send_engine_on(true, 0, false).unwrap();
     wait_for("Nate to hear Rosa's engine", || {

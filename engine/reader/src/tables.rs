@@ -16,7 +16,7 @@
 //! | Z / Q / R | zone, encounter file, place name / place, name / zone, trainer ids (commas) |
 //! | E | encounter file, season, method, species, lowest level, highest, chance % |
 //! | N | trainer, class, name |
-//! | A | affix, kind, weight, name, text |
+//! | A | affix, kind, weight, name, text, subtitle (only when it has one) |
 //! | L | badges, level cap, leader's trainer id |
 //! | X | species (−1 the Egg), form, base entry, palette, shiny palette (a/0/0/4) |
 //! | V | species, form, side, kind, artists, animators, shiny colours, confidence, reviewers, earlier versions, form name |
@@ -102,6 +102,8 @@ pub struct Affix {
     /// May hold `%type%` (the Veteran's type).
     pub name: String,
     pub text: String,
+    /// The line under its name; often empty.
+    pub subtitle: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -371,7 +373,10 @@ impl Tables {
             }
             "A" => {
                 let id = c.num("affix")?;
-                let a = Affix { kind: c.string(), weight: c.string(), name: c.string(), text: c.string() };
+                let (kind, weight, name) = (c.string(), c.string(), c.string());
+                // (a line break in the text is written as the two characters \n)
+                let a =
+                    Affix { kind, weight, name, text: c.string().replace("\\n", "\n"), subtitle: c.string() };
                 self.affixes.insert(id, a);
             }
             "L" => self.level_caps.push(LevelCap {
@@ -449,7 +454,8 @@ mod tests {
         Z\t29\t12\tRoute 19\nZ\t30\t-1\tFloccesy Town\nQ\t1\tMystery Zone\nR\t29\t734,736,737\n\
         E\t12\t0\tgrass\t506\t2\t4\t40\n\
         N\t1\tSmasher\tElena\n\
-        A\t1\tprefix\trare\tTouched by Dialga\tWhen it comes out, both foes' Speed falls.\n\
+        A\t1\tprefix\trare\tTouched by Dialga\tWhen it comes out, both\\nfoes' Speed falls.\n\
+        A\t2\tsuffix\tcommon\tthe Swift\tMore Speed.\tThe fast one\n\
         L\t0\t17\t156\n\
         X\t-1\t0\t14440\t14458\t14459\n\
         V\t3\t1\tback\tstill\tG.E.Z.\t\t\tconfirmed\t\tearlier version by Noscium\tMega\n\
@@ -489,6 +495,8 @@ mod tests {
         assert_eq!(t.encounters[&12][0].species, 506);
         assert_eq!(t.trainers[&1], Trainer { class: "Smasher".into(), name: "Elena".into() });
         assert_eq!(t.affixes[&1].name, "Touched by Dialga");
+        assert_eq!(t.affixes[&1].text, "When it comes out, both\nfoes' Speed falls.", "its line break");
+        assert_eq!((t.affixes[&1].subtitle.as_str(), t.affixes[&2].subtitle.as_str()), ("", "The fast one"));
         assert_eq!(t.level_cap(0), Some(17));
         assert_eq!(t.sprites[0].species, -1);
         assert_eq!((t.credits[0].artists.as_str(), t.credits[0].form_name.as_str()), ("G.E.Z.", "Mega"));

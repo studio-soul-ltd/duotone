@@ -9,10 +9,12 @@
 #      data), then its libraries inside it and signed (tools/release/mac_bundle.py: runs without
 #      Homebrew), checked: nothing ROM-made, no developer tools, IRON_CONTROL=1 opens nothing,
 #      nothing loaded from outside the app (started with /opt/homebrew unreadable)
+# DUOTONE_VERSION=X.Y.Z = the version this release is (required: the app writes it in its reports).
 # DUOTONE_SHIP = the build switches this update ships on purpose (docs/RELEASE.md "Build switches").
 # DUOTONE_ALLOW_DEV_KEY=1 = a trial run with the public development seal key (never to ship).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+: "${DUOTONE_VERSION:?set DUOTONE_VERSION=X.Y.Z (this release; a trial: 0.1.0)}"
 PY=.venv/bin/python
 # The real seal key lives outside the repo (~/.duotone/release_seal_key, 32 hex digits, mode 600,
 # backed up off the Mac by the lead) and is used for release builds only: dev builds keep the public

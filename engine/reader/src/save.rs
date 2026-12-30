@@ -57,6 +57,8 @@ pub struct SaveInRam {
 }
 
 impl SaveInRam {
+    /// The main save's data, whole.
+    pub const BYTES: usize = 0x2_6000;
     pub const PARTY: u32 = 0x18E00;
     pub const BOXES: u32 = 0x400;
     pub const BOX_BYTES: u32 = 0x1000;

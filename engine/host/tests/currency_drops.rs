@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use duo_engine::Engine;
-use duo_engine::affixes::{self, Affixes, Dice};
+use duo_engine::affixes::Affixes;
 use duo_engine::currency;
 use duo_engine::own_items;
 use duo_engine::party_tier::Tier;
@@ -41,9 +41,10 @@ fn line(key: &str) -> u32 {
     v["set"][key]["line"].as_u64().unwrap() as u32
 }
 
-/// A rolled set of this rarity (0 = plain).
+/// A set of this rarity (0 = plain) that changes no battle here: the Unshaken alone, not a rolled
+/// set, which would be another one whenever the affix list grows. A drop asks for the rarity only.
 fn rarity(rarity: u8) -> Affixes {
-    affixes::roll_set(rarity, &[0], &mut Dice::new(1))
+    Affixes { rarity, ids: if rarity == 0 { vec![] } else { vec![26] }, ..Default::default() }
 }
 
 /// A weak wild Patrat (ID 12) of this rarity.

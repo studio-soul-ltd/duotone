@@ -195,6 +195,46 @@ pub const MSG_END: u32 = 0xFFFF_0000;
 /// `0x5F n`: skip n bytes (a slot the game's server reserved and didn't fill).
 pub const SKIP: u16 = 0x5F;
 
+/// The first byte of a **note** of ours in the queue: a [`SKIP`] whose bytes the game passes over, for
+/// the Battle link, which reports it when the game's client reads past it (link/notes.rs). In the
+/// queue it reaches a Guest's game too, at its place among the commands.
+const NOTE_AFFIX_ACTS: u8 = 0xA5;
+
+/// An affix (its id) of a Pokémon acts here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AffixAct {
+    /// Its ID in the game's battle.
+    pub pokemon: u8,
+    pub affix: u8,
+    /// The Pokémon it changed, a bit for each ID (Dialga: the foes whose Speed fell); 0 when the log
+    /// names none.
+    pub changed: u32,
+    /// This was its last time in the battle ([`duo_engine::affixes::Def::times`]).
+    pub spent: bool,
+}
+
+impl AffixAct {
+    /// As a command for [`encode`].
+    pub fn command(self) -> Command {
+        let mut bytes = vec![NOTE_AFFIX_ACTS, self.pokemon, self.affix, u8::from(self.spent)];
+        bytes.extend(self.changed.to_be_bytes());
+        (SKIP, bytes.into_iter().map(u32::from).collect())
+    }
+
+    /// From a [`SKIP`]'s bytes; `None`: a slot the game skips.
+    pub fn read(skipped: &[u8]) -> Option<AffixAct> {
+        match *skipped {
+            [NOTE_AFFIX_ACTS, pokemon, affix, spent, a, b, c, d] => Some(AffixAct {
+                pokemon,
+                affix,
+                changed: u32::from_be_bytes([a, b, c, d]),
+                spent: spent != 0,
+            }),
+            _ => None,
+        }
+    }
+}
+
 /// Message commands: 0x5A standard, 0x5B set, 0x5C / 0x5D the same with a sound effect.
 pub fn is_message(cmd: u16) -> bool {
     (0x5A..=0x5D).contains(&cmd)
@@ -217,7 +257,8 @@ pub type Command = (u16, Vec<u32>);
 ///
 /// A message (0x5A–0x5D): u16 message number (0x5C / 0x5D: + u16 sound effect), then each
 /// argument as a u32, then [`MSG_END`]. 0x33 (damage to several Pokémon): its packed fields,
-/// then one byte per Pokémon ID (the last `args[0]` arguments).
+/// then one byte per Pokémon ID (the last `args[0]` arguments). [`SKIP`]: how many bytes, then those
+/// (each argument one).
 pub fn encode(commands: &[Command]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     for (cmd, args) in commands {
@@ -235,6 +276,11 @@ pub fn encode(commands: &[Command]) -> Result<Vec<u8>> {
                 }
             }
             out.extend_from_slice(&MSG_END.to_be_bytes());
+            continue;
+        }
+        if cmd == SKIP {
+            out.push(args.len() as u8);
+            out.extend(args.iter().map(|&byte| byte as u8));
             continue;
         }
         let format = FORMAT_OF.get(usize::from(cmd)).copied().unwrap_or(0);
@@ -542,6 +588,16 @@ mod tests {
     fn a_skip_is_skipped() {
         let mut data = vec![0x00, 0x5F, 2, 0xAA, 0xBB];
         data.extend(encode(&[(0x56, vec![0])]).unwrap());
+        assert_eq!(decode(&data).unwrap(), vec![(0x56, vec![0])]);
+    }
+
+    #[test]
+    fn a_note_of_ours_is_a_skip_to_the_game() {
+        let act = AffixAct { pokemon: 12, affix: 4, changed: 1 << 13 | 1, spent: true };
+        let data = encode(&[act.command(), (0x56, vec![0])]).unwrap();
+        assert_eq!(&data[..11], &[0x00, 0x5F, 8, NOTE_AFFIX_ACTS, 12, 4, 1, 0, 0, 0x20, 1]);
+        assert_eq!(AffixAct::read(&data[3..11]), Some(act));
+        assert_eq!(AffixAct::read(&[0xAA, 0xBB]), None);
         assert_eq!(decode(&data).unwrap(), vec![(0x56, vec![0])]);
     }
 

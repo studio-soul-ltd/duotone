@@ -15,7 +15,8 @@ use super::game::{self, *};
 use super::state::{PreviewMon, record_in_ram};
 use super::{FrameInput, Link, Refuse, Role, Side, popups};
 use crate::host::{
-    ACMD_SERVER_COMMANDS, EndMon, EndReward, MonBytes, Request, Snapshot, TeamPreview, places_of_clients,
+    ACMD_SERVER_COMMANDS, EndMon, EndReward, MonBytes, Request, SetWrite, Snapshot, TeamPreview,
+    places_of_clients,
 };
 use crate::mailbox::*;
 
@@ -62,6 +63,9 @@ impl<'e> Link<'e> {
     pub(super) fn battle_frame(&mut self, mem: &mut impl GameMemoryWrite, input: &FrameInput<'e>) {
         let mailbox = self.mailbox;
         self.feed();
+        let main = u32_at(mem, mailbox + OFF_MAIN_MODULE as u32);
+        let client = game::client_queue(mem, main);
+        self.affix_notes.frame(client);
         // the whole mailbox is copied for the step (a version 1 mailbox is shorter: the extra
         // bytes are whatever follows, and the step reads the version)
         let copy = game::bytes(mem, mailbox, SIZE);
@@ -101,6 +105,7 @@ impl<'e> Link<'e> {
         let gave_up = match stepped {
             Stepped::Nothing => return,
             Stepped::Request(Request::Send { cmd, data, mask }) => {
+                self.first_turn = self.first_turn.after(cmd);
                 if !data.is_empty() {
                     game::write(mem, u32_at(mem, mailbox + OFF_DATA_ADDR as u32), &data);
                     if cmd == ACMD_SERVER_COMMANDS {
@@ -108,6 +113,7 @@ impl<'e> Link<'e> {
                         self.popups.extend(popups::ability_popups(&data));
                         let extra = self.popups.len().saturating_sub(popups::KEPT);
                         self.popups.drain(..extra);
+                        self.affix_notes.sent(&data, client);
                     }
                 }
                 write_u32(mem, mailbox + OFF_REQUEST as u32, REQUEST_SEND);
@@ -285,6 +291,7 @@ impl<'e> Link<'e> {
                 hp: u32::from(m.hp),
                 max_hp: u32::from(m.max_hp),
                 nick: [0; 11],
+                egg: m.egg,
             };
             // (a place past the team's end: all 0, as the C interface's zeroed struct was)
             let empty = PreviewMon { gender: 0, ..PreviewMon::default() };
@@ -308,7 +315,7 @@ impl<'e> Link<'e> {
                 }
                 let ours = &mut p.ours[i as usize];
                 if u32_at(mem, battle_mon + BATTLE_MON_SPECIES) & 0xFFFF != ours.species {
-                    continue; // (not the same order: no names)
+                    continue; // (not the same order, or an Egg, whose species isn't said: no names)
                 }
                 let Some(mon) = read_record(mem, record, true).filter(|m| m.is_some() && m.nicknamed) else {
                     continue;
@@ -359,30 +366,26 @@ impl<'e> Link<'e> {
 
     /// The records the battle wants changed in Game memory, each handed out once.
     fn take_record_writes(&mut self) -> Vec<RecordWrite> {
-        match &mut self.battle {
-            Some(Side::Host(h)) => {
-                let mut writes: Vec<RecordWrite> = h
-                    .take_affix_writes()
-                    .into_iter()
-                    .map(|(pid, a)| RecordWrite { pid, affixes: Some(a), set: None })
-                    .collect();
-                // a dungeon's patch Pokémon's hand set (2026-12-02): beside the affixes, or alone
-                for (pid, set) in h.take_set_writes() {
-                    match writes.iter_mut().find(|w| w.pid == pid) {
-                        Some(w) => w.set = Some(set),
-                        None => writes.push(RecordWrite { pid, affixes: None, set: Some(set) }),
-                    }
-                }
-                writes
-            }
+        let (affixes, sets) = match &mut self.battle {
+            Some(Side::Host(h)) => (h.take_affix_writes(), h.take_set_writes()),
             // (coop protocol 17: the Host's rolls, so our game keeps them if it catches the Pokémon)
-            Some(Side::Guest(g)) => g
-                .take_affix_writes()
-                .into_iter()
-                .map(|(pid, a)| RecordWrite { pid, affixes: Some(a), set: None })
-                .collect(),
-            None => Vec::new(),
+            Some(Side::Guest(g)) => (g.take_affix_writes(), g.take_set_writes()),
+            None => return Vec::new(),
+        };
+        let mut writes: Vec<RecordWrite> =
+            affixes.into_iter().map(|(pid, a)| RecordWrite { pid, affixes: Some(a), set: None }).collect();
+        // a dungeon's patch Pokémon's hand set, or the moves of one Mew taught: beside the affixes, or
+        // alone
+        for SetWrite { pid, set, made_room } in sets {
+            if let Some(gone) = made_room {
+                self.made_room.insert(pid, gone);
+            }
+            match writes.iter_mut().find(|w| w.pid == pid) {
+                Some(w) => w.set = Some(set),
+                None => writes.push(RecordWrite { pid, affixes: None, set: Some(set) }),
+            }
         }
+        writes
     }
 
     /// Engine 9 (docs/BATTLE_ENGINE.md "Engine 9: affixes"): a wild Pokémon's rolled rarity and

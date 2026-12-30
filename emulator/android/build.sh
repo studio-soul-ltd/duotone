@@ -14,7 +14,7 @@
 # DUOTONE_ANDROID_PACKAGE=<id> (e.g. com.duotone.melonds.test) = a test app with its own package id
 # (not with --release): it installs beside the player's app with its own data folder
 # (Android/data/<id>/files) and is built in its own folder: build/Duotone.<id>.apk.
-# DUOTONE_VERSION=X.Y.Z = the app's version name (default 0.1.0, as the Windows exe's); version
+# DUOTONE_VERSION=X.Y.Z = the app's version name (default 0.1.0; --release: required); version
 # code = X*10000 + Y*100 + Z (each part < 100; must only ever go up, or phones refuse the update).
 # Signing: the player's APK is signed with the release keystore when there is one, OUTSIDE the
 # repo: DUOTONE_ANDROID_KEYSTORE (default ~/.duotone/android-release.keystore), alias
@@ -38,6 +38,7 @@ cd "$(dirname "$0")/../.."
 ROOT=$PWD
 RELEASE=0; INSTALL=0; DEVPUSH=0
 for a in "$@"; do case "$a" in --release) RELEASE=1 ;; --install) INSTALL=1 ;; --dev-push) DEVPUSH=1 ;; esac; done
+[ $RELEASE = 0 ] || : "${DUOTONE_VERSION:?set DUOTONE_VERSION=X.Y.Z (this release; a trial: 0.1.0)}"
 BUILT=$ROOT/build; [ $RELEASE = 1 ] && BUILT=$ROOT/build/release   # (where the patch is made)
 TP=$ROOT/third_party
 SDK=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}
@@ -168,7 +169,7 @@ elif [ -f "$ROOT/build/Duotone.nds" ]; then
     if [ ! -f "$ROOT/build/Duotone.bps" ] || [ "$ROOT/build/Duotone.nds" -nt "$ROOT/build/Duotone.bps" ]; then
         "$ROOT/.venv/bin/python" "$ROOT/tools/make_patch.py"
     fi
-    bash "$ROOT/tools/release/bundle.sh" "$BUNDLE" "$ROOT/build/Duotone.bps" --platform android   # (no official art, even here)
+    bash "$ROOT/tools/release/bundle.sh" "$BUNDLE" "$ROOT/build/Duotone.bps" --developer --platform android   # (no official art, even here)
 fi
 # co-op: the Rust client (coop/) built for Android arm64 with rustup's toolchain (Homebrew's
 # cargo has no Android standard library): brew install rustup, then

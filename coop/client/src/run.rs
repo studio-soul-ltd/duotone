@@ -1,7 +1,7 @@
 //! # One dungeon run for two players
 //!
 //! Lead's decision Q1 (docs/DUNGEON_REVAMP.md; the plan: docs/RUN_COOP_PLAN.md): a player may join the
-//! run their partner has on in a dungeon. What the two then share is the run's name and its **Roll**,
+//! run their partner has on in a dungeon. What the two then share is the run's name and its **Rolls**,
 //! nothing else: each game owns its own run (its save's record 4: the flags to put back, the loot
 //! held), and every end is one's own. Whoever beats the boss wins alone, whoever blacks out goes out
 //! alone (Playwright, 2026-12-23), and whoever went out may come back in. This file only decides what
@@ -22,10 +22,11 @@
 //! one another have the same trainer number and may both be at run 5. So at least one of the two
 //! must have `joined`.
 //!
-//! ## One Roll for everybody in a dungeon
+//! ## The same Rolls for everybody in a dungeon
 //!
 //! Whoever comes in while the partner has a run on joins it, also after having left it (a blackout, a
-//! walk out): nobody draws a new Roll while the other still plays by the old one. Which run that is
+//! walk out): nobody draws new Rolls while the other still plays by the old ones. A joined run has as
+//! many Rolls as its first player's milestones gave. Which run that is
 //! isn't remembered from the way in's question: it is worked out every frame from where the two are
 //! (we hold the dungeon, have no run on, and the partner is inside it with one). Two different runs
 //! side by side can still happen (both were inside before they met, one went in again while the
@@ -33,19 +34,28 @@
 //! apart ([`SharedRun::apart`]), so no battle ever has two Rolls.
 
 use crate::dungeon::Place;
-use coop_protocol::{RunId, RunOn, RunSync};
+use coop_protocol::{Roll, Rolls, RunId, RunOn, RunSync};
 use std::collections::HashMap;
+
+/// A partner's run to join.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Join {
+    pub dungeon: u16,
+    pub run: RunId,
+    /// How many Rolls it has in all (0: its game doesn't say).
+    pub roll_count: u8,
+}
 
 /// What our game and engine should do about the partner's run. Worked out afresh every frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Orders {
     /// The next run our game starts in this dungeon is this one, joined.
-    pub join: Option<(u16, RunId)>,
-    /// For the run we have on: its roll, when the partner's game has it and ours doesn't.
-    pub roll: Option<[u16; 4]>,
+    pub join: Option<Join>,
+    /// For the run we have on: its Rolls that the partner's game has and ours doesn't.
+    pub rolls: Rolls,
     /// We have no run (we cleared this dungeon before) but stand in it with a partner who has one:
-    /// that dungeon and its roll so far, for the battles our engine hosts.
-    pub helping: Option<(u16, [u16; 4])>,
+    /// that dungeon and its Rolls so far, for the battles our engine hosts.
+    pub helping: Option<(u16, Rolls)>,
 }
 
 /// The shared run of one game's connection (see the module notes).
@@ -58,7 +68,7 @@ pub struct SharedRun {
     /// True when ours must be sent: it changed, or somebody new reads it.
     dirty: bool,
     /// The run to join, as last worked out: it stands while the connection is cut.
-    joining: Option<(u16, RunId)>,
+    joining: Option<Join>,
 }
 
 /// Two runs that are on are one.
@@ -75,7 +85,7 @@ impl SharedRun {
     /// Player `id` reads `run_sync` (`reads`), or doesn't: they hear ours.
     pub fn reads(&mut self, id: u8, reads: bool) {
         if reads {
-            // (also when they say it again: the relay passes nothing on to them before they said it)
+            // (also when they only say it again, as when their level cap changes: harmless)
             self.others.entry(id).or_default();
             self.dirty = true;
         } else {
@@ -128,14 +138,16 @@ impl SharedRun {
         if !place.held || mine.is_none() || on.is_some() {
             self.joining = None;
         } else if !self.others.is_empty() {
-            self.joining = theirs.map(|t| (t.dungeon, t.run));
+            self.joining = theirs.map(|t| Join { dungeon: t.dungeon, run: t.run, roll_count: t.roll_count });
         }
 
         let mut orders = Orders { join: self.joining, ..Orders::default() };
         if let Some(on) = on {
-            orders.roll = self.others.iter().find_map(|(id, o)| roll_from(&on, me, o.on.as_ref()?, *id));
+            orders.rolls = std::array::from_fn(|i| {
+                self.others.iter().find_map(|(id, o)| roll_from(i, &on, me, o.on.as_ref()?, *id))
+            });
         } else if let Some(theirs) = theirs.filter(|_| place.inside && mine.is_some()) {
-            orders.helping = Some((theirs.dungeon, theirs.roll.unwrap_or_default()));
+            orders.helping = Some((theirs.dungeon, theirs.rolls));
         }
 
         let send = if self.dirty && !self.others.is_empty() { mine } else { None };
@@ -146,16 +158,16 @@ impl SharedRun {
     }
 }
 
-/// The roll to take from player `id`'s side of our run `on`: theirs when we have none. If both have
+/// Roll `i` to take from player `id`'s side of our run `on`: theirs when we have none. If both have
 /// one and they differ (two versions of the app), the run's first player's counts.
-fn roll_from(on: &RunOn, me: u8, theirs: &RunOn, id: u8) -> Option<[u16; 4]> {
+fn roll_from(i: usize, on: &RunOn, me: u8, theirs: &RunOn, id: u8) -> Option<Roll> {
     if !same(on, theirs) {
         return None;
     }
-    let roll = theirs.roll?;
+    let roll = theirs.rolls[i]?;
     // the first player didn't join; when both did (the first walked out and came back), the leader
     let they_lead = if on.joined == theirs.joined { id < me } else { on.joined };
-    match on.roll {
+    match on.rolls[i] {
         None => Some(roll),
         Some(ours) if ours != roll && they_lead => Some(roll),
         Some(_) => None,
@@ -168,7 +180,7 @@ fn roll_from(on: &RunOn, me: u8, theirs: &RunOn, id: u8) -> Option<[u16; 4]> {
 mod tests {
     use super::*;
     use crate::dungeon::{Answer, Gate, Here, OtherNow, JOIN_ASK};
-    use coop_protocol::DungeonClaim;
+    use coop_protocol::{DungeonClaim, MAX_ROLLS};
 
     const WOODS_ZONE: u16 = 220;
     const WOODS: u16 = 1;
@@ -185,7 +197,8 @@ mod tests {
     struct Record {
         run: RunId,
         joined: bool,
-        roll: Option<[u16; 4]>,
+        roll_count: u8,
+        rolls: Rolls,
     }
 
     /// One game: its dungeon script and run, as src/code/coop/dungeon.cpp and
@@ -205,7 +218,10 @@ mod tests {
         /// In a battle or a menu: no field steps, so the run stands still.
         busy: bool,
         boss_beaten: bool,
-        roll_point: bool,
+        /// The Roll points reached.
+        reached: [bool; MAX_ROLLS],
+        /// How many Rolls this player's milestones give.
+        milestones: u8,
         /// A game from before the runs: its app says nothing about them.
         old: bool,
         /// Every end, in order: "cleared", "blackout", "walked out".
@@ -215,7 +231,13 @@ mod tests {
 
     impl Game {
         fn sync(&self) -> RunSync {
-            let on = self.on.map(|r| RunOn { dungeon: WOODS, run: r.run, joined: r.joined, roll: r.roll });
+            let on = self.on.map(|r| RunOn {
+                dungeon: WOODS,
+                run: r.run,
+                joined: r.joined,
+                roll_count: r.roll_count,
+                rolls: r.rolls,
+            });
             RunSync { on }
         }
 
@@ -250,15 +272,22 @@ mod tests {
             if self.inside && self.on.is_none() && !self.boss_beaten {
                 self.number += 1;
                 let own = RunId { owner: self.owner, number: self.number };
-                let run = self.orders.join.map_or(own, |(_, run)| run);
-                self.on = Some(Record { run, joined: self.orders.join.is_some(), roll: None });
+                let join = self.orders.join;
+                self.on = Some(Record {
+                    run: join.map_or(own, |j| j.run),
+                    joined: join.is_some(),
+                    roll_count: join.map_or(self.milestones, |j| j.roll_count),
+                    rolls: Rolls::default(),
+                });
             }
             if let Some(r) = self.on.as_mut() {
-                if self.orders.roll.is_some() {
-                    r.roll = self.orders.roll;
-                } else if self.roll_point && r.roll.is_none() {
-                    // (the engine's draw: the same seed gives the same roll)
-                    r.roll = Some([r.run.owner as u16, r.run.number as u16, 0, 0]);
+                for (i, roll) in r.rolls.iter_mut().enumerate() {
+                    if self.orders.rolls[i].is_some() {
+                        *roll = self.orders.rolls[i];
+                    } else if self.reached[i] && roll.is_none() {
+                        // (the engine's draw: the same seed gives the same Roll)
+                        *roll = Some([r.run.owner as u16, r.run.number as u16, i as u16, 0]);
+                    }
                 }
             }
         }
@@ -276,7 +305,7 @@ mod tests {
 
     impl Pair {
         fn new(delay: u32) -> Pair {
-            let game = |owner| Game { owner, number: 4, ..Game::default() };
+            let game = |owner| Game { owner, number: 4, milestones: (owner / 100) as u8, ..Game::default() };
             let mut p = Pair {
                 games: [game(100), game(200)],
                 gates: Default::default(),
@@ -398,7 +427,7 @@ mod tests {
             let [a, b] = [self.games[0].on.unwrap(), self.games[1].on.unwrap()];
             assert_eq!(a.run, b.run);
             assert!(a.joined || b.joined);
-            assert_eq!(a.roll, b.roll);
+            assert_eq!((a.rolls, a.roll_count), (b.rolls, b.roll_count));
         }
     }
 
@@ -413,17 +442,41 @@ mod tests {
                         RunId { owner: [100, 200][first], number: 5 }
                     );
                     // one of them reaches the roll point: both have the roll
-                    p.games[reaches].roll_point = true;
+                    p.games[reaches].reached[0] = true;
                     p.settle();
                     p.assert_one_run();
-                    assert!(p.games[0].on.unwrap().roll.is_some());
+                    assert!(p.games[0].on.unwrap().rolls[0].is_some());
                 }
                 // both at once
                 let mut p = Pair::sharing(delay, first);
-                p.games[0].roll_point = true;
-                p.games[1].roll_point = true;
+                p.games[0].reached[0] = true;
+                p.games[1].reached[0] = true;
                 p.settle();
                 p.assert_one_run();
+            }
+        }
+    }
+
+    #[test]
+    fn every_roll_is_one_whoever_reaches_its_point_first() {
+        for delay in DELAYS {
+            for first in 0..2 {
+                // the first player draws the first Roll, the other the third and then the second
+                let mut p = Pair::sharing(delay, first);
+                assert_eq!(p.games[1 - first].on.unwrap().roll_count, p.games[first].milestones);
+                for (who, i) in [(first, 0), (1 - first, 2), (1 - first, 1)] {
+                    p.games[who].reached[i] = true;
+                    p.settle();
+                    p.assert_one_run();
+                    assert!(p.games[1 - who].on.unwrap().rolls[i].is_some(), "Roll {i}, delay {delay}");
+                }
+                // each reaches another point at once
+                let mut p = Pair::sharing(delay, first);
+                p.games[0].reached[0] = true;
+                p.games[1].reached[1] = true;
+                p.settle();
+                p.assert_one_run();
+                assert_eq!(p.games[0].on.unwrap().rolls.map(|r| r.is_some()), [true, true, false]);
             }
         }
     }
@@ -458,7 +511,7 @@ mod tests {
                 for loser in 0..2 {
                     for rolled in [true, false] {
                         let mut p = Pair::sharing(delay, first);
-                        p.games[first].roll_point = rolled;
+                        p.games[first].reached[0] = rolled;
                         p.settle();
                         let other = p.games[1 - loser].on.unwrap();
                         p.games[loser].black_out();
@@ -466,7 +519,10 @@ mod tests {
                         assert_eq!(p.games[loser].ends, ["blackout"]);
                         let still = &p.games[1 - loser];
                         assert!(still.ends.is_empty() && still.inside);
-                        assert_eq!((still.on.unwrap().run, still.on.unwrap().roll), (other.run, other.roll));
+                        assert_eq!(
+                            (still.on.unwrap().run, still.on.unwrap().rolls),
+                            (other.run, other.rolls)
+                        );
                         // back in while they are inside: a new run of one's own, by the same roll
                         assert_eq!(p.ask(loser, 1), Answer::Join);
                         assert_eq!(p.ask(loser, 2), Answer::Go);
@@ -508,7 +564,7 @@ mod tests {
             for winner in 0..2 {
                 for goes in ["stays", "walks out", "is cut off"] {
                     let mut p = Pair::sharing(delay, 0);
-                    p.games[0].roll_point = true;
+                    p.games[0].reached[0] = true;
                     p.settle();
                     let run = p.games[1 - winner].on.unwrap();
                     p.games[winner].boss_beaten = true;
@@ -523,14 +579,14 @@ mod tests {
                     // the other's run goes on, under its name and with its roll
                     let other = &p.games[1 - winner];
                     assert!(other.ends.is_empty() && other.inside);
-                    assert_eq!((other.on.unwrap().run, other.on.unwrap().roll), (run.run, run.roll));
+                    assert_eq!((other.on.unwrap().run, other.on.unwrap().rolls), (run.run, run.rolls));
                     // the winner may go back in, to fight beside them
                     if goes == "walks out" {
                         assert_eq!(p.ask(winner, 1), Answer::Join);
                         assert_eq!(p.ask(winner, 2), Answer::Go);
                         p.settle();
                     }
-                    let helps = (goes != "is cut off").then_some((WOODS, run.roll.unwrap()));
+                    let helps = (goes != "is cut off").then_some((WOODS, run.rolls));
                     assert_eq!(p.games[winner].orders.helping, helps);
                     // and the other wins too
                     p.games[1 - winner].boss_beaten = true;
@@ -557,7 +613,7 @@ mod tests {
                 p.settle();
                 let on = p.games[loser].on.expect("a run of their own");
                 assert!(!on.joined && on.run != first);
-                assert_eq!(p.games[winner].orders.helping, Some((WOODS, [0; 4])));
+                assert_eq!(p.games[winner].orders.helping, Some((WOODS, Rolls::default())));
                 // walking out of that one, and back in: another new one
                 p.games[loser].inside = false;
                 p.settle();
@@ -668,7 +724,7 @@ mod tests {
         for delay in DELAYS {
             for walker in 0..2 {
                 let mut p = Pair::sharing(delay, 0);
-                p.games[0].roll_point = true;
+                p.games[0].reached[0] = true;
                 p.settle();
                 let run = p.games[1 - walker].on.unwrap();
                 p.games[walker].inside = false;
@@ -680,7 +736,7 @@ mod tests {
                 p.settle();
                 p.assert_one_run();
                 assert_eq!(p.games[walker].on.unwrap().run, run.run);
-                assert_eq!(p.games[walker].on.unwrap().roll, run.roll);
+                assert_eq!(p.games[walker].on.unwrap().rolls, run.rolls);
             }
         }
     }
@@ -692,7 +748,7 @@ mod tests {
                 for stands in [0, 1, 200] {
                     for rolled in [true, false] {
                         let mut p = Pair::sharing(delay, 0);
-                        p.games[0].roll_point = rolled;
+                        p.games[0].reached[0] = rolled;
                         p.settle();
                         let run = p.games[1 - walker].on.unwrap();
                         p.games[walker].walk_out();
@@ -702,7 +758,7 @@ mod tests {
                         p.settle();
                         p.assert_one_run();
                         let on = p.games[walker].on.unwrap();
-                        assert_eq!((on.run, on.joined, on.roll), (run.run, true, run.roll));
+                        assert_eq!((on.run, on.joined, on.rolls), (run.run, true, run.rolls));
                         assert!(!p.runs[0].apart(1) && !p.runs[1].apart(0));
                     }
                 }
@@ -755,12 +811,12 @@ mod tests {
             // in the same run: nothing happens, and the roll drawn meanwhile arrives
             let mut p = Pair::sharing(3, 0);
             p.disconnect();
-            p.games[gone].roll_point = true;
+            p.games[gone].reached[0] = true;
             p.settle();
             p.connect();
             p.settle();
             p.assert_one_run();
-            assert!(p.games[1 - gone].on.unwrap().roll.is_some());
+            assert!(p.games[1 - gone].on.unwrap().rolls[0].is_some());
             assert!(!p.runs[0].apart(1) && !p.runs[1].apart(0));
             // one blacks out and goes in again meanwhile, on a new run: two runs side by side, each
             // keeps its own, and they fight apart
@@ -826,10 +882,10 @@ mod tests {
         assert_eq!(p.ask(1, 1), Answer::Join);
         assert_eq!(p.ask(1, 2), Answer::Go);
         p.settle();
-        assert_eq!(p.games[1].orders.helping, Some((WOODS, [0; 4])));
-        p.games[0].roll_point = true;
+        assert_eq!(p.games[1].orders.helping, Some((WOODS, Rolls::default())));
+        p.games[0].reached[0] = true;
         p.settle();
-        assert_eq!(p.games[1].orders.helping, Some((WOODS, p.games[0].on.unwrap().roll.unwrap())));
+        assert_eq!(p.games[1].orders.helping, Some((WOODS, p.games[0].on.unwrap().rolls)));
         assert!(p.games[1].on.is_none());
         // the partner leaves: nothing to help with
         p.games[0].inside = false;
@@ -864,11 +920,11 @@ mod tests {
     fn two_rolls_that_differ_settle_on_the_first_players() {
         for first in 0..2 {
             let mut p = Pair::sharing(3, first);
-            p.games[first].on.as_mut().unwrap().roll = Some([1, 0, 0, 0]);
-            p.games[1 - first].on.as_mut().unwrap().roll = Some([2, 0, 0, 0]);
+            p.games[first].on.as_mut().unwrap().rolls[1] = Some([1, 0, 0, 0]);
+            p.games[1 - first].on.as_mut().unwrap().rolls[1] = Some([2, 0, 0, 0]);
             p.settle();
             for g in &p.games {
-                assert_eq!(g.on.unwrap().roll, Some([1, 0, 0, 0]));
+                assert_eq!(g.on.unwrap().rolls, [None, Some([1, 0, 0, 0]), None]);
             }
         }
     }

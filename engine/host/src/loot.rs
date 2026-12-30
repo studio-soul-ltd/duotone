@@ -54,7 +54,7 @@ pub struct LootItem {
 }
 
 /// A rarity's number (0 plain … 4 Legendary) from its name (`party_tier::RARITIES`, any case).
-fn rarity_of(name: &str) -> Result<u8> {
+pub(crate) fn rarity_of(name: &str) -> Result<u8> {
     // Rust note: `position` gives the index of the first match, as an `Option`.
     party_tier::RARITIES
         .iter()
@@ -99,33 +99,39 @@ impl Loot {
         Loot { drops: self.drops, items }
     }
 
+    /// One of its items by weight, among those `rarity` may drop; `None`: there is none.
+    pub fn pick(&self, rarity: u8, dice: &mut Dice) -> Option<&str> {
+        // Rust note: a closure that makes a fresh iterator each time, because an iterator can be
+        // walked only once; `filter` keeps the items this rarity may drop.
+        let pool = || self.items.iter().filter(|i| i.min <= rarity && i.weight > 0);
+        let total: u64 = pool().map(|i| u64::from(i.weight)).sum();
+        if total == 0 {
+            return None;
+        }
+        let mut at = dice.below(total);
+        for i in pool() {
+            if at < u64::from(i.weight) {
+                return Some(&i.item);
+            }
+            at -= u64::from(i.weight);
+        }
+        None
+    }
+
     /// What one Pokémon of `rarity` drops (item names, maybe none), from `seed`, each roll's
     /// chance multiplied by `boost` (1 = as written). A chance past 100 % drops one for sure and
     /// rolls the rest for a second, so the drops expected grow by exactly `boost`.
     pub fn roll(&self, rarity: u8, seed: u64, boost: f64) -> Vec<&str> {
         let mut dice = Dice::new(seed);
         let (chance, rolls) = self.drops[usize::from(rarity.min(4))];
-        // Rust note: `filter` keeps the items this rarity may drop.
-        let pool: Vec<&LootItem> = self.items.iter().filter(|i| i.min <= rarity && i.weight > 0).collect();
-        let total: u64 = pool.iter().map(|i| u64::from(i.weight)).sum();
         let mut out = Vec::new();
         for _ in 0..rolls {
-            if total == 0 {
-                continue;
-            }
             // (a chance of 150 %: one sure drop, then a roll at 50 % for another; each try draws
             // its percent, so without a boost the dice fall as they always did)
             let mut left = chance * boost;
             while dice.percent() < left {
                 left -= 100.0;
-                let mut x = dice.below(total);
-                for i in &pool {
-                    if x < u64::from(i.weight) {
-                        out.push(i.item.as_str());
-                        break;
-                    }
-                    x -= u64::from(i.weight);
-                }
+                out.extend(self.pick(rarity, &mut dice));
                 if left <= 0.0 {
                     break;
                 }
@@ -319,6 +325,24 @@ impl Table {
     pub fn of_the_place(loot: &'static Loot, boost: f64) -> Table {
         Table { loot: Cow::Borrowed(loot), boost, salt: 0, said: LOOT_DROP, count: ONE }
     }
+
+    /// The table with these items left out; the others' weights stay.
+    pub fn without(mut self, names: &[String]) -> Table {
+        self.loot.to_mut().items.retain(|i| !names.contains(&i.item));
+        self
+    }
+
+    /// One thing of it for sure, whatever its chances (what a follower finds: crate::follower): an
+    /// item a Pokémon of `rarity` may drop at the player's `level_cap`, and how many. `None`: the
+    /// table has none.
+    pub fn one(&self, rarity: u8, level_cap: u32, dice: &mut Dice) -> Option<(String, u8)> {
+        let item = self.loot.at_cap(level_cap).pick(rarity, dice)?.to_owned();
+        Some((item, self.how_many(dice)))
+    }
+
+    fn how_many(&self, dice: &mut Dice) -> u8 {
+        self.count.start() + dice.below(u64::from(self.count.end() - self.count.start()) + 1) as u8
+    }
 }
 
 /// One drop: the item (the game's number), how many of it, and the set message that says it.
@@ -363,8 +387,7 @@ impl LootRoller {
             let mut counts = Dice::new(seed ^ t.salt ^ COUNT_SALT);
             for name in t.loot.roll(rarity, seed ^ t.salt, t.boost) {
                 let Some(&item) = self.ids.get(name) else { continue };
-                let more = counts.below(u64::from(t.count.end() - t.count.start()) + 1) as u8;
-                let count = t.count.start() + more;
+                let count = t.how_many(&mut counts);
                 out.push(Dropped { item, count, said: if count > 1 { SEVERAL } else { t.said } });
             }
         }
@@ -525,6 +548,27 @@ mod tests {
         for i in &drops.loot.items {
             let id = names.items.id(&i.item).unwrap_or_else(|| panic!("{:?} isn't an item", i.item));
             assert!(duo_engine::currency::job_of(id).is_some(), "{:?} has no job on a Pokémon", i.item);
+        }
+    }
+
+    /// Where the Startled Heart comes from (Playwright, 2026-12-26); how often is a draft.
+    #[test]
+    fn only_champion_and_legendary_pokemon_drop_a_startled_heart() {
+        let drops = WildDrops::builtin().unwrap();
+        let hearts = |rarity| {
+            let all: Vec<_> = (0..40_000u64).flat_map(|seed| drops.loot.roll(rarity, seed, 1.0)).collect();
+            (all.iter().filter(|item| **item == "Startled Heart").count(), all.len())
+        };
+        for rarity in 0..=2 {
+            assert_eq!(hearts(rarity).0, 0, "rarity {rarity}");
+        }
+        let items = &drops.loot.items;
+        let heart = items.iter().find(|i| i.item == "Startled Heart").unwrap();
+        let want = f64::from(heart.weight) / items.iter().map(|i| f64::from(i.weight)).sum::<f64>();
+        for rarity in 3..=4 {
+            let (n, all) = hearts(rarity);
+            let share = n as f64 / all as f64;
+            assert!((share / want - 1.0).abs() < 0.2, "rarity {rarity}: {n} of {all}, want {want}");
         }
     }
 

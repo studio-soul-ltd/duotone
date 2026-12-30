@@ -134,6 +134,14 @@ fn a_rename_takes_the_store_along() {
 }
 
 #[test]
+fn a_saves_store_names_are_asked_for() {
+    let sav = std::path::Path::new("somewhere/Duotone.slot2.sav");
+    // SAFETY: a CString kept alive for the call.
+    let names = take(unsafe { duo_pocket_store_names(c(sav).as_ptr()) });
+    assert_eq!(names, "Duotone.slot2.pocket\nDuotone.slot2.pocket.bak");
+}
+
+#[test]
 fn an_import_reopens_with_the_imported_store() {
     let dir = tempfile::tempdir().unwrap();
     let (theirs, mine) = (dir.path().join("phone.sav"), dir.path().join("Duotone.slot2.sav"));
@@ -168,6 +176,7 @@ fn bad_arguments_are_refused() {
         assert!(CStr::from_ptr(duo_last_error()).to_str().unwrap().contains("null"));
         assert!(duo_pocket_info(std::ptr::null()).is_null());
         assert_eq!(duo_pocket_rename_save(std::ptr::null(), std::ptr::null()), -1);
+        assert!(duo_pocket_store_names(std::ptr::null()).is_null());
         assert_eq!(duo_pocket_frame(std::ptr::null_mut(), std::ptr::null(), std::ptr::null()), 0);
         duo_pocket_forget_game(std::ptr::null_mut());
         duo_pocket_link_test(std::ptr::null_mut(), 0, 0);

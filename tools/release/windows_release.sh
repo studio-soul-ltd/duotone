@@ -20,15 +20,19 @@
 #      refused, modules from the folder or Windows only), then a first start on an empty data folder
 #      with the player's Black 2 named in its config (read in place, never copied): it must make the
 #      game and its files and boot.
-# DUOTONE_MELONDS_SRC / DUOTONE_VERSION as emulator/windows/build.sh. --no-run: skip step 4's runs.
+# DUOTONE_VERSION=X.Y.Z is required (pc_run.sh doesn't carry the Mac's: put `env DUOTONE_VERSION=X.Y.Z`
+# in its command). DUOTONE_MELONDS_SRC as emulator/windows/build.sh. --no-run: skip step 4's runs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+: "${DUOTONE_VERSION:?set DUOTONE_VERSION=X.Y.Z (this release; a trial: 0.1.0)}"
 PATCH=build/release/Duotone.bps
 RUN=--run
 for a in "$@"; do case "$a" in --no-run) RUN="" ;; *) PATCH=$a ;; esac; done
 [ -f "$PATCH" ] || { echo "error: $PATCH not found: make it on the Mac (make release) and copy it here" >&2; exit 1; }
 PY=.venv/Scripts/python
 SRC=${DUOTONE_MELONDS_SRC:-third_party/melonDS}
+DATA_SUFFIX=""   # what the data folder's name has more in a tester's build (docs/RELEASE.md "Testers' builds")
+[ "${DUOTONE_TESTER:-OFF}" = ON ] && DATA_SUFFIX=" Beta"
 
 bash emulator/windows/build.sh --release
 APPDIR=$SRC/build-release/app
@@ -44,7 +48,7 @@ cp "$SRC/LICENSE" "$PKG/LICENSE-melonDS.txt"
 # the third-party notices next to the exe too (the full texts stay in duotone/LICENSES/)
 cp "$PKG/duotone/THIRD_PARTY_NOTICES.txt" "$PKG/THIRD_PARTY_NOTICES.txt"
 # README.txt in Windows line endings (Notepad), the bundle's version filled in
-sed "s/@VERSION@/${DUOTONE_VERSION:-0.1.0} ($(cat "$PKG/duotone/VERSION"))/" tools/release/windows_readme.txt | sed 's/$/\r/' > "$PKG/README.txt"
+sed "s/@VERSION@/$DUOTONE_VERSION ($(cat "$PKG/duotone/VERSION"))/" tools/release/windows_readme.txt | sed "s/%LOCALAPPDATA%.Duotone/&$DATA_SUFFIX/" | sed 's/$/\r/' > "$PKG/README.txt"
 "$PY" tools/release/check.py win "$PKG"
 
 ZIP=build/release/Duotone-windows.zip

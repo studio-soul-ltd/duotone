@@ -1,0 +1,173 @@
+{
+  "_note": "Where daylight comes into the game's rooms, for the world effects (docs/WORLD_EFFECTS.md \"Light in rooms\"). Written by hand, only for windows the game draws. `maps`: the ROM's map files, one entry for every room built from it; our own rooms by `zones`. A window: `into` the way its light goes, `at` its lower corner with the least x and z, `size` [along the wall, up], `panes` [across, up], `glass` the clear share of a pane's width. `inside`: the room between its walls, [west, north, east, south]. An opening's `posts`: how wide it really is, between its posts, and a room's `air`: its free floor, both for what the wind brings in (an opening's `size` is the light's). `way`: [into the room, towards the camera] a unit down, for light the game painted on the floor: it keeps still. World units: 16 a tile, x east, y up, z south, from the map file's north-west corner. How bright and what colour, by hour: world_look.json's `room` numbers. melonDS reads the file again while it runs.",
+  "rooms": [
+    {
+      "name": "Pokemon Center",
+      "maps": [827],
+      "inside": [12, -4, 228, 304],
+      "_walls": "Glass on both sides, two rows of eight. The lower rows' northern halves are behind the stairs and under the upper floor. The ceiling's lamps aren't drawn, so their light only brightens; the wide, weak one over the desk throws everybody's shadow: they all fall into the hall, side by side.",
+      "lights": [
+        {"window": {"into": "east", "at": [12, 67, 16], "size": [288, 13], "panes": [8, 1], "glass": 0.75}},
+        {"window": {"into": "east", "at": [12, 22, 160], "size": [144, 13], "panes": [4, 1], "glass": 0.75}},
+        {"window": {"into": "west", "at": [228, 67, 16], "size": [288, 13], "panes": [8, 1], "glass": 0.75}, "strength": 0.35},
+        {"window": {"into": "west", "at": [228, 22, 160], "size": [144, 13], "panes": [4, 1], "glass": 0.75}, "strength": 0.35},
+        {"lamp": {"at": [120, 64, 160], "reach": 50, "colour": "#ffcf9c", "shades": false}},
+        {"lamp": {"at": [120, 90, 160], "reach": 215, "colour": "#ffcf9c", "shades": 280}, "strength": 0.25},
+        {"lamp": {"at": [120, 90, 300], "reach": 44, "colour": "#ffcf9c", "shades": false}, "strength": 0.7},
+        {"lamp": {"at": [120, 90, 240], "reach": 58, "colour": "#ffcf9c", "shades": false}},
+        {"lamp": {"at": [40, 90, 284], "reach": 44, "colour": "#ffcf9c", "shades": false}},
+        {"lamp": {"at": [188, 90, 268], "reach": 48, "colour": "#ffcf9c", "shades": false}},
+        {"lamp": {"at": [40, 90, 208], "reach": 40, "colour": "#ffcf9c", "shades": false}},
+        {"lamp": {"at": [204, 90, 208], "reach": 40, "colour": "#ffcf9c", "shades": false}},
+        {"lamp": {"at": [120, 90, 92], "reach": 46, "colour": "#ffcf9c", "shades": false, "floor": 44}},
+        {"lamp": {"at": [40, 90, 100], "reach": 40, "colour": "#ffcf9c", "shades": false, "floor": 44}},
+        {"lamp": {"at": [200, 90, 100], "reach": 40, "colour": "#ffcf9c", "shades": false, "floor": 44}},
+        {"screen": {"faces": "south", "at": [66, 20.3, 182.6], "size": [12, 11.4], "colour": "#5fd6e6", "reach": 40, "fill": 0.45}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}},
+        {"screen": {"faces": "south", "at": [108.4, 27.5, 122.5], "size": [23.2, 10.7], "colour": "#9fe8ff", "reach": 44, "fill": 0.6}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}}
+      ]
+    },
+    {
+      "name": "Small house",
+      "maps": [846],
+      "lights": [
+        {"window": {"into": "south", "at": [29, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "west", "at": [190, 25, 85], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Player's home",
+      "maps": [973],
+      "lights": [
+        {"window": {"into": "south", "at": [21, 25, 10], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "west", "at": [270, 25, 53], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Aspertia house",
+      "maps": [1049],
+      "lights": [
+        {"window": {"into": "south", "at": [69, 25, 10], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "east", "at": [2, 25, 77], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "east", "at": [2, 25, 125], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Aspertia houses with one window",
+      "maps": [974, 978],
+      "lights": [
+        {"window": {"into": "south", "at": [165, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Floccesy and Virbank houses",
+      "maps": [977],
+      "lights": [
+        {"window": {"into": "south", "at": [53, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"screen": {"faces": "south", "at": [151.1, 10.7, 39], "size": [33.8, 10.6], "colour": "#8fe6f4", "reach": 76, "fill": 0.3}, "strength": 1.3, "hours": {"evening": 0.5, "night": 1, "late_night": 1}}
+      ]
+    },
+    {
+      "name": "Virbank house with two windows",
+      "maps": [976],
+      "lights": [
+        {"window": {"into": "south", "at": [21, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "south", "at": [165, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Virbank house with instruments",
+      "maps": [1022],
+      "lights": [
+        {"window": {"into": "south", "at": [30, 11, 15], "size": [62.8, 27], "panes": [2, 2], "glass": 0.82}, "strength": 0.8},
+        {"window": {"into": "east", "at": [14, 11, 25.4], "size": [62.8, 27], "panes": [2, 2], "glass": 0.82}, "strength": 0.8}
+      ]
+    },
+    {
+      "name": "Striaton, Nimbasa, Accumula and Route 4 houses",
+      "maps": [828],
+      "lights": [
+        {"window": {"into": "south", "at": [77, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "south", "at": [181, 25, 58], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "... the other way round",
+      "maps": [829],
+      "lights": [
+        {"window": {"into": "south", "at": [45, 25, 58], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "south", "at": [205, 25, 26], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Mistralton, Icirrus and Anville houses",
+      "maps": [848],
+      "lights": [
+        {"window": {"into": "south", "at": [37.1, 25, 27.5], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "east", "at": [18, 25, 69], "size": [22, 13], "panes": [2, 1], "glass": 0.86}},
+        {"window": {"into": "west", "at": [158, 25, 69], "size": [22, 13], "panes": [2, 1], "glass": 0.86}}
+      ]
+    },
+    {
+      "name": "Trainers' School",
+      "maps": [853],
+      "_walls": "The west windows are the ones the game draws with the sun in them, and paints their light on the floor.",
+      "lights": [
+        {"window": {"into": "east", "at": [12, 22.5, 123.5], "size": [23, 17], "panes": [2, 2], "glass": 0.86}, "way": [1, 0]},
+        {"window": {"into": "east", "at": [12, 22.5, 188.5], "size": [23, 17], "panes": [2, 2], "glass": 0.86}, "way": [1, 0]},
+        {"window": {"into": "east", "at": [12, 22.5, 252.5], "size": [23, 17], "panes": [2, 2], "glass": 0.86}, "way": [1, 0]}
+      ]
+    },
+    {
+      "name": "Gate, north to south",
+      "maps": [826, 906],
+      "air": [32, 20, 144, 236],
+      "_walls": "No windows: a way out at both ends. The game leaves the near one's wall out. The far one's white wall stands 16 units behind it and measures 13.8 to 16.2 as one walks: `beyond` keeps clear of it. At night one big light hangs in the middle (Playwright), not one over each of the four spots painted on the floor.",
+      "lights": [
+        {"opening": {"into": "south", "at": [56, 4, 16], "size": [64, 60], "beyond": 12, "posts": 96}, "strength": 0.45},
+        {"opening": {"into": "north", "at": [56, 4, 232], "size": [64, 60], "beyond": 16, "posts": 96}, "strength": 0.35},
+        {"lamp": {"at": ["middle", 110], "reach": 105, "colour": "#ffcf9c", "shades": 200}},
+        {"screen": {"faces": "east", "at": [24, 49, 81], "size": [110, 14.5], "colour": "#ff9a3c", "reach": 56}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}},
+        {"screen": {"faces": "east", "at": [23, 19, 117], "size": [38, 22], "colour": "#a8dcff", "reach": 50, "fill": 0.15}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}}
+      ]
+    },
+    {
+      "name": "Gate, west to east",
+      "maps": [852],
+      "air": [32, 56, 240, 132],
+      "_walls": "No windows: the ways out at both ends. One big light at night, as in the other.",
+      "lights": [
+        {"opening": {"into": "east", "at": [32, 4, 52], "size": [64, 60], "beyond": 14, "posts": 104}, "strength": 0.45},
+        {"opening": {"into": "west", "at": [240, 4, 52], "size": [64, 60], "beyond": 14, "posts": 104}, "strength": 0.35},
+        {"lamp": {"at": ["middle", 110], "reach": 105, "colour": "#ffcf9c", "shades": 200}},
+        {"screen": {"faces": "south", "at": [81, 49, 48], "size": [110, 14.5], "colour": "#ff9a3c", "reach": 56}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}},
+        {"screen": {"faces": "south", "at": [117, 19, 47], "size": [38, 22], "colour": "#a8dcff", "reach": 50, "fill": 0.15}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}}
+      ]
+    },
+    {
+      "name": "Gate to Skyarrow Bridge, west to north",
+      "maps": [904],
+      "air": [32, 60, 240, 124],
+      "_walls": "A corner: the ways out are in the west and the north.",
+      "lights": [
+        {"opening": {"into": "east", "at": [32, 4, 56], "size": [56, 60], "beyond": 14}, "strength": 0.45},
+        {"opening": {"into": "south", "at": [188, 4, 8], "size": [56, 60], "beyond": 14}, "strength": 0.35},
+        {"lamp": {"at": [136, 110, 92], "reach": 105, "colour": "#ffcf9c", "shades": 200}},
+        {"screen": {"faces": "south", "at": [81, 49, 56], "size": [110, 14.5], "colour": "#ff9a3c", "reach": 56}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}},
+        {"screen": {"faces": "south", "at": [117, 19, 55], "size": [38, 22], "colour": "#a8dcff", "reach": 50, "fill": 0.15}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}}
+      ]
+    },
+    {
+      "name": "Gate to Skyarrow Bridge, west to south",
+      "maps": [905],
+      "air": [32, 48, 200, 172],
+      "_walls": "A corner: the ways out are in the west and the south.",
+      "lights": [
+        {"opening": {"into": "east", "at": [32, 4, 44], "size": [56, 60], "beyond": 14, "posts": 64}, "strength": 0.45},
+        {"opening": {"into": "north", "at": [124, 4, 176], "size": [56, 60], "beyond": 16}, "strength": 0.35},
+        {"lamp": {"at": [120, 110, 72], "reach": 105, "colour": "#ffcf9c", "shades": 200}},
+        {"screen": {"faces": "south", "at": [65, 49, 40], "size": [110, 14.5], "colour": "#ff9a3c", "reach": 56}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}},
+        {"screen": {"faces": "south", "at": [101, 19, 39], "size": [38, 22], "colour": "#a8dcff", "reach": 50, "fill": 0.15}, "hours": {"evening": 0.5, "night": 1, "late_night": 1}}
+      ]
+    }
+  ]
+}

@@ -293,16 +293,17 @@ pub struct LanGame {
     pub room: String,
     pub players: u8,
     pub max_players: u8,
-    /// the host's protocol version; [`coop_protocol::protocol_compatible`] ones can join
+    /// the host's protocol version ([`LanGame::compatible`])
     pub version: u32,
     /// how long ago we last heard from it
     pub age: Duration,
 }
 
 impl LanGame {
-    /// Whether this game can join it (a protocol version we still speak).
+    /// Whether this game can join it: the host's game is the relay, one of an earlier version refuses
+    /// ours at the hello, and what a later one takes we can't know.
     pub fn compatible(&self) -> bool {
-        coop_protocol::protocol_compatible(self.version)
+        self.version == PROTOCOL_VERSION
     }
 }
 

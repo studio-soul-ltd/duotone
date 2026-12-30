@@ -1,0 +1,2162 @@
+{
+  "avenger/0/0": {
+    "acted": 0,
+    "hash": "9f568c80db04f4d7",
+    "lines": 364
+  },
+  "avenger/0/1": {
+    "acted": 2,
+    "hash": "4da2f10603712c98",
+    "lines": 266
+  },
+  "avenger/0/2": {
+    "acted": 1,
+    "hash": "c87c8da09b6ae5db",
+    "lines": 251
+  },
+  "avenger/0/3": {
+    "acted": 1,
+    "hash": "2b43be2553a31ebd",
+    "lines": 348
+  },
+  "avenger/0/4": {
+    "acted": 2,
+    "hash": "6d2329c51a743251",
+    "lines": 425
+  },
+  "avenger/0/5": {
+    "acted": 1,
+    "hash": "fc6b5b4f6cbb7214",
+    "lines": 234
+  },
+  "avenger/1/0": {
+    "acted": 2,
+    "hash": "739e1610662366b6",
+    "lines": 288
+  },
+  "avenger/1/1": {
+    "acted": 0,
+    "hash": "805463604f8d5502",
+    "lines": 433
+  },
+  "avenger/1/2": {
+    "acted": 1,
+    "hash": "9ae7465f9b0a23c3",
+    "lines": 373
+  },
+  "avenger/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "avenger/1/4": {
+    "acted": 1,
+    "hash": "77c118d8266b584e",
+    "lines": 245
+  },
+  "avenger/1/5": {
+    "acted": 3,
+    "hash": "697cf7c47173005a",
+    "lines": 284
+  },
+  "bodyguard/0/0": {
+    "acted": 1,
+    "hash": "eb05933f7429ff6f",
+    "lines": 382
+  },
+  "bodyguard/0/1": {
+    "acted": 1,
+    "hash": "b183e32ebbf402d1",
+    "lines": 265
+  },
+  "bodyguard/0/2": {
+    "acted": 1,
+    "hash": "7e46a28a7df279ba",
+    "lines": 270
+  },
+  "bodyguard/0/3": {
+    "acted": 1,
+    "hash": "447e5b94a25e534a",
+    "lines": 348
+  },
+  "bodyguard/0/4": {
+    "acted": 1,
+    "hash": "df98db8c18c0b4b9",
+    "lines": 257
+  },
+  "bodyguard/0/5": {
+    "acted": 1,
+    "hash": "6793bd0a1af1c0df",
+    "lines": 234
+  },
+  "bodyguard/1/0": {
+    "acted": 1,
+    "hash": "c77fc3c8980642f8",
+    "lines": 268
+  },
+  "bodyguard/1/1": {
+    "acted": 1,
+    "hash": "83243f051b596406",
+    "lines": 335
+  },
+  "bodyguard/1/2": {
+    "acted": 1,
+    "hash": "14c17d849e62e52f",
+    "lines": 279
+  },
+  "bodyguard/1/3": {
+    "acted": 1,
+    "hash": "84b8df419fee458a",
+    "lines": 320
+  },
+  "bodyguard/1/4": {
+    "acted": 1,
+    "hash": "2219f4adf084aa71",
+    "lines": 245
+  },
+  "bodyguard/1/5": {
+    "acted": 1,
+    "hash": "33395dcb9696d1db",
+    "lines": 245
+  },
+  "brawler/0/0": {
+    "acted": 1,
+    "hash": "98e6b91bac1fec87",
+    "lines": 365
+  },
+  "brawler/0/1": {
+    "acted": 1,
+    "hash": "c9bea7a2a5ef0081",
+    "lines": 265
+  },
+  "brawler/0/2": {
+    "acted": 0,
+    "hash": "134b0c6a12aec43f",
+    "lines": 269
+  },
+  "brawler/0/3": {
+    "acted": 1,
+    "hash": "472fb872caae86f4",
+    "lines": 348
+  },
+  "brawler/0/4": {
+    "acted": 1,
+    "hash": "889fb2ed5907f797",
+    "lines": 257
+  },
+  "brawler/0/5": {
+    "acted": 0,
+    "hash": "2e72f84647c3d8bd",
+    "lines": 233
+  },
+  "brawler/1/0": {
+    "acted": 0,
+    "hash": "10dabf411857f46f",
+    "lines": 267
+  },
+  "brawler/1/1": {
+    "acted": 1,
+    "hash": "0358ce6cccd67a46",
+    "lines": 335
+  },
+  "brawler/1/2": {
+    "acted": 1,
+    "hash": "4863889676050540",
+    "lines": 373
+  },
+  "brawler/1/3": {
+    "acted": 1,
+    "hash": "b4f0b3a43ee8b3ae",
+    "lines": 227
+  },
+  "brawler/1/4": {
+    "acted": 1,
+    "hash": "eae019fd27c322f1",
+    "lines": 245
+  },
+  "brawler/1/5": {
+    "acted": 1,
+    "hash": "18d3a2c81bb01e1f",
+    "lines": 412
+  },
+  "cobalion/0/0": {
+    "acted": 1,
+    "hash": "45466494ae7200dc",
+    "lines": 359
+  },
+  "cobalion/0/1": {
+    "acted": 1,
+    "hash": "66731128afbeedab",
+    "lines": 272
+  },
+  "cobalion/0/2": {
+    "acted": 1,
+    "hash": "e308c26887edfbb6",
+    "lines": 251
+  },
+  "cobalion/0/3": {
+    "acted": 0,
+    "hash": "60add417f3ae656c",
+    "lines": 347
+  },
+  "cobalion/0/4": {
+    "acted": 0,
+    "hash": "97f65a72ee8f5ae9",
+    "lines": 424
+  },
+  "cobalion/0/5": {
+    "acted": 1,
+    "hash": "d17c5c43f5f1f513",
+    "lines": 234
+  },
+  "cobalion/1/0": {
+    "acted": 0,
+    "hash": "6464a1dd000141e8",
+    "lines": 326
+  },
+  "cobalion/1/1": {
+    "acted": 1,
+    "hash": "98fa29447e9b345f",
+    "lines": 358
+  },
+  "cobalion/1/2": {
+    "acted": 0,
+    "hash": "77f275f19fe32857",
+    "lines": 210
+  },
+  "cobalion/1/3": {
+    "acted": 0,
+    "hash": "fd44d7bdd857711c",
+    "lines": 215
+  },
+  "cobalion/1/4": {
+    "acted": 0,
+    "hash": "8602fb969245eb8b",
+    "lines": 298
+  },
+  "cobalion/1/5": {
+    "acted": 0,
+    "hash": "8d5916b479b08281",
+    "lines": 258
+  },
+  "cresselia/0/0": {
+    "acted": 23,
+    "hash": "0a7d89cae9b3586d",
+    "lines": 372
+  },
+  "cresselia/0/1": {
+    "acted": 13,
+    "hash": "75b22519db5cf98e",
+    "lines": 299
+  },
+  "cresselia/0/2": {
+    "acted": 9,
+    "hash": "bc23b83b5ccccb30",
+    "lines": 243
+  },
+  "cresselia/0/3": {
+    "acted": 13,
+    "hash": "3aa34e210c56cdf5",
+    "lines": 381
+  },
+  "cresselia/0/4": {
+    "acted": 17,
+    "hash": "dca96a99d318a20a",
+    "lines": 250
+  },
+  "cresselia/0/5": {
+    "acted": 9,
+    "hash": "0482ba181bb7a0fb",
+    "lines": 220
+  },
+  "cresselia/1/0": {
+    "acted": 7,
+    "hash": "2d20961bea8327b9",
+    "lines": 256
+  },
+  "cresselia/1/1": {
+    "acted": 49,
+    "hash": "7e0c5037777348a4",
+    "lines": 599
+  },
+  "cresselia/1/2": {
+    "acted": 21,
+    "hash": "89c5301df5f44d2a",
+    "lines": 467
+  },
+  "cresselia/1/3": {
+    "acted": 11,
+    "hash": "2af24452996f61b0",
+    "lines": 332
+  },
+  "cresselia/1/4": {
+    "acted": 41,
+    "hash": "4b8f83dbfbdd6d66",
+    "lines": 569
+  },
+  "cresselia/1/5": {
+    "acted": 13,
+    "hash": "d0985ea61b59c597",
+    "lines": 369
+  },
+  "darkrai/0/0": {
+    "acted": 0,
+    "hash": "762741429ff25842",
+    "lines": 288
+  },
+  "darkrai/0/1": {
+    "acted": 0,
+    "hash": "3e6a81ddbbaf7b00",
+    "lines": 234
+  },
+  "darkrai/0/2": {
+    "acted": 0,
+    "hash": "134b0c6a12aec43f",
+    "lines": 269
+  },
+  "darkrai/0/3": {
+    "acted": 3,
+    "hash": "eec0886a4bab7a66",
+    "lines": 323
+  },
+  "darkrai/0/4": {
+    "acted": 1,
+    "hash": "98785ed0b32cd03b",
+    "lines": 317
+  },
+  "darkrai/0/5": {
+    "acted": 0,
+    "hash": "ba48b14b43612ca4",
+    "lines": 182
+  },
+  "darkrai/1/0": {
+    "acted": 1,
+    "hash": "e8544c09c451afd6",
+    "lines": 242
+  },
+  "darkrai/1/1": {
+    "acted": 0,
+    "hash": "19fa13e61a724a05",
+    "lines": 336
+  },
+  "darkrai/1/2": {
+    "acted": 1,
+    "hash": "dde809972bf2fea8",
+    "lines": 317
+  },
+  "darkrai/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "darkrai/1/4": {
+    "acted": 1,
+    "hash": "d76a47b69e305109",
+    "lines": 210
+  },
+  "darkrai/1/5": {
+    "acted": 2,
+    "hash": "b266fe362d075764",
+    "lines": 307
+  },
+  "dialga/0/0": {
+    "acted": 3,
+    "hash": "e49e7c07edb1bf15",
+    "lines": 395
+  },
+  "dialga/0/1": {
+    "acted": 3,
+    "hash": "f251d31ba7d4a6ce",
+    "lines": 267
+  },
+  "dialga/0/2": {
+    "acted": 3,
+    "hash": "6e17abecd3a72c16",
+    "lines": 192
+  },
+  "dialga/0/3": {
+    "acted": 6,
+    "hash": "937c8edca54f2d90",
+    "lines": 343
+  },
+  "dialga/0/4": {
+    "acted": 12,
+    "hash": "5fb476a2cd2ff82b",
+    "lines": 406
+  },
+  "dialga/0/5": {
+    "acted": 3,
+    "hash": "0b7eb12b3512c0e2",
+    "lines": 268
+  },
+  "dialga/1/0": {
+    "acted": 5,
+    "hash": "9966a0a99f0651f6",
+    "lines": 302
+  },
+  "dialga/1/1": {
+    "acted": 3,
+    "hash": "6ad4161b02cf7642",
+    "lines": 436
+  },
+  "dialga/1/2": {
+    "acted": 6,
+    "hash": "eabe300dee5b6091",
+    "lines": 480
+  },
+  "dialga/1/3": {
+    "acted": 3,
+    "hash": "2b909138ae60acd6",
+    "lines": 227
+  },
+  "dialga/1/4": {
+    "acted": 3,
+    "hash": "0cd53338fcce0492",
+    "lines": 226
+  },
+  "dialga/1/5": {
+    "acted": 3,
+    "hash": "3a352931fabe9281",
+    "lines": 258
+  },
+  "duelist/0/0": {
+    "acted": 0,
+    "hash": "9f568c80db04f4d7",
+    "lines": 364
+  },
+  "duelist/0/1": {
+    "acted": 1,
+    "hash": "e5384c0261cc16de",
+    "lines": 259
+  },
+  "duelist/0/2": {
+    "acted": 0,
+    "hash": "5bd9ac1655d2eb2c",
+    "lines": 250
+  },
+  "duelist/0/3": {
+    "acted": 0,
+    "hash": "60add417f3ae656c",
+    "lines": 347
+  },
+  "duelist/0/4": {
+    "acted": 1,
+    "hash": "d0510c65c372b60a",
+    "lines": 412
+  },
+  "duelist/0/5": {
+    "acted": 0,
+    "hash": "2e72f84647c3d8bd",
+    "lines": 233
+  },
+  "duelist/1/0": {
+    "acted": 0,
+    "hash": "8ca767e764cffbc0",
+    "lines": 267
+  },
+  "duelist/1/1": {
+    "acted": 0,
+    "hash": "805463604f8d5502",
+    "lines": 433
+  },
+  "duelist/1/2": {
+    "acted": 1,
+    "hash": "71a62235d6fe9a35",
+    "lines": 279
+  },
+  "duelist/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "duelist/1/4": {
+    "acted": 0,
+    "hash": "def952c286c78139",
+    "lines": 244
+  },
+  "duelist/1/5": {
+    "acted": 1,
+    "hash": "15a52bea94dcd065",
+    "lines": 276
+  },
+  "finisher/0/0": {
+    "acted": 1,
+    "hash": "e7fd36a688adb907",
+    "lines": 382
+  },
+  "finisher/0/1": {
+    "acted": 1,
+    "hash": "63d91a6844abc298",
+    "lines": 265
+  },
+  "finisher/0/2": {
+    "acted": 1,
+    "hash": "2425410c05aed790",
+    "lines": 251
+  },
+  "finisher/0/3": {
+    "acted": 1,
+    "hash": "f689e1745519f4bc",
+    "lines": 348
+  },
+  "finisher/0/4": {
+    "acted": 1,
+    "hash": "1dc6bcd86313c293",
+    "lines": 425
+  },
+  "finisher/0/5": {
+    "acted": 1,
+    "hash": "9676ef2acdcda06a",
+    "lines": 234
+  },
+  "finisher/1/0": {
+    "acted": 1,
+    "hash": "3f252ab5c9589d6c",
+    "lines": 268
+  },
+  "finisher/1/1": {
+    "acted": 1,
+    "hash": "2ce2a7be14ccc9e8",
+    "lines": 434
+  },
+  "finisher/1/2": {
+    "acted": 1,
+    "hash": "344b0c0ae7146937",
+    "lines": 373
+  },
+  "finisher/1/3": {
+    "acted": 1,
+    "hash": "7bb7dfa6f49c3268",
+    "lines": 362
+  },
+  "finisher/1/4": {
+    "acted": 1,
+    "hash": "26dbd9bdb5d49b12",
+    "lines": 245
+  },
+  "finisher/1/5": {
+    "acted": 1,
+    "hash": "73d02da2abe05fc8",
+    "lines": 282
+  },
+  "giratina/0/0": {
+    "acted": 1,
+    "hash": "ffb5693eb02b9d45",
+    "lines": 367
+  },
+  "giratina/0/1": {
+    "acted": 1,
+    "hash": "7c7a666985209215",
+    "lines": 265
+  },
+  "giratina/0/2": {
+    "acted": 1,
+    "hash": "79f33ab97ecec2a3",
+    "lines": 190
+  },
+  "giratina/0/3": {
+    "acted": 1,
+    "hash": "53665f0823627448",
+    "lines": 348
+  },
+  "giratina/0/4": {
+    "acted": 1,
+    "hash": "937ad225831fecd4",
+    "lines": 365
+  },
+  "giratina/0/5": {
+    "acted": 1,
+    "hash": "0b3ff011f2109ff1",
+    "lines": 234
+  },
+  "giratina/1/0": {
+    "acted": 1,
+    "hash": "b4fea6b407ad941c",
+    "lines": 268
+  },
+  "giratina/1/1": {
+    "acted": 1,
+    "hash": "537c3c0de1d70a3e",
+    "lines": 478
+  },
+  "giratina/1/2": {
+    "acted": 1,
+    "hash": "6d323a6eb1d896c7",
+    "lines": 279
+  },
+  "giratina/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "giratina/1/4": {
+    "acted": 1,
+    "hash": "7a2df7223099c54d",
+    "lines": 245
+  },
+  "giratina/1/5": {
+    "acted": 1,
+    "hash": "696ec0b47ef972a3",
+    "lines": 276
+  },
+  "hoarder/0/0": {
+    "acted": 1,
+    "hash": "6191d3011e7f7d18",
+    "lines": 354
+  },
+  "hoarder/0/1": {
+    "acted": 1,
+    "hash": "3acf6c81eb597019",
+    "lines": 268
+  },
+  "hoarder/0/2": {
+    "acted": 1,
+    "hash": "3c3c7601270b9d7a",
+    "lines": 254
+  },
+  "hoarder/0/3": {
+    "acted": 1,
+    "hash": "e2cf68788fc11573",
+    "lines": 377
+  },
+  "hoarder/0/4": {
+    "acted": 1,
+    "hash": "bea75810e624a1af",
+    "lines": 428
+  },
+  "hoarder/0/5": {
+    "acted": 1,
+    "hash": "bbd8b172a538df59",
+    "lines": 237
+  },
+  "hoarder/1/0": {
+    "acted": 1,
+    "hash": "c8232a3700d8f92e",
+    "lines": 276
+  },
+  "hoarder/1/1": {
+    "acted": 0,
+    "hash": "805463604f8d5502",
+    "lines": 433
+  },
+  "hoarder/1/2": {
+    "acted": 0,
+    "hash": "9c88feeb9d7fa707",
+    "lines": 278
+  },
+  "hoarder/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "hoarder/1/4": {
+    "acted": 0,
+    "hash": "def952c286c78139",
+    "lines": 244
+  },
+  "hoarder/1/5": {
+    "acted": 0,
+    "hash": "9dd0a7b242c88378",
+    "lines": 275
+  },
+  "hooh/0/0": {
+    "acted": 3,
+    "hash": "8119fa4c62c005a1",
+    "lines": 368
+  },
+  "hooh/0/1": {
+    "acted": 0,
+    "hash": "c4df2059ac6b82ed",
+    "lines": 264
+  },
+  "hooh/0/2": {
+    "acted": 3,
+    "hash": "196d7132d41f3737",
+    "lines": 251
+  },
+  "hooh/0/3": {
+    "acted": 3,
+    "hash": "8e3c87acf1b26825",
+    "lines": 356
+  },
+  "hooh/0/4": {
+    "acted": 0,
+    "hash": "97f65a72ee8f5ae9",
+    "lines": 424
+  },
+  "hooh/0/5": {
+    "acted": 3,
+    "hash": "9941a6efaa172c71",
+    "lines": 237
+  },
+  "hooh/1/0": {
+    "acted": 0,
+    "hash": "8ca767e764cffbc0",
+    "lines": 267
+  },
+  "hooh/1/1": {
+    "acted": 3,
+    "hash": "6d5572a08ad7bc3d",
+    "lines": 396
+  },
+  "hooh/1/2": {
+    "acted": 3,
+    "hash": "e5037d25ede15719",
+    "lines": 294
+  },
+  "hooh/1/3": {
+    "acted": 3,
+    "hash": "17b904539648bd3e",
+    "lines": 405
+  },
+  "hooh/1/4": {
+    "acted": 3,
+    "hash": "7696d9c728728189",
+    "lines": 248
+  },
+  "hooh/1/5": {
+    "acted": 3,
+    "hash": "7e8958c9aa23921b",
+    "lines": 289
+  },
+  "jirachi/0/0": {
+    "acted": 0,
+    "hash": "9f568c80db04f4d7",
+    "lines": 364
+  },
+  "jirachi/0/1": {
+    "acted": 0,
+    "hash": "c4df2059ac6b82ed",
+    "lines": 264
+  },
+  "jirachi/0/2": {
+    "acted": 0,
+    "hash": "5bd9ac1655d2eb2c",
+    "lines": 250
+  },
+  "jirachi/0/3": {
+    "acted": 0,
+    "hash": "60add417f3ae656c",
+    "lines": 347
+  },
+  "jirachi/0/4": {
+    "acted": 0,
+    "hash": "97f65a72ee8f5ae9",
+    "lines": 424
+  },
+  "jirachi/0/5": {
+    "acted": 0,
+    "hash": "2e72f84647c3d8bd",
+    "lines": 233
+  },
+  "jirachi/1/0": {
+    "acted": 0,
+    "hash": "8ca767e764cffbc0",
+    "lines": 267
+  },
+  "jirachi/1/1": {
+    "acted": 0,
+    "hash": "805463604f8d5502",
+    "lines": 433
+  },
+  "jirachi/1/2": {
+    "acted": 0,
+    "hash": "9c88feeb9d7fa707",
+    "lines": 278
+  },
+  "jirachi/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "jirachi/1/4": {
+    "acted": 0,
+    "hash": "def952c286c78139",
+    "lines": 244
+  },
+  "jirachi/1/5": {
+    "acted": 0,
+    "hash": "9dd0a7b242c88378",
+    "lines": 275
+  },
+  "kyurem/0/0": {
+    "acted": 1,
+    "hash": "5bd78b90cd244051",
+    "lines": 289
+  },
+  "kyurem/0/1": {
+    "acted": 2,
+    "hash": "82d18adf94007aa6",
+    "lines": 236
+  },
+  "kyurem/0/2": {
+    "acted": 0,
+    "hash": "134b0c6a12aec43f",
+    "lines": 269
+  },
+  "kyurem/0/3": {
+    "acted": 3,
+    "hash": "6643e84e26137a40",
+    "lines": 251
+  },
+  "kyurem/0/4": {
+    "acted": 1,
+    "hash": "6ee5afbf8b7530d2",
+    "lines": 410
+  },
+  "kyurem/0/5": {
+    "acted": 0,
+    "hash": "ba48b14b43612ca4",
+    "lines": 182
+  },
+  "kyurem/1/0": {
+    "acted": 1,
+    "hash": "906395f6a1c40ec0",
+    "lines": 192
+  },
+  "kyurem/1/1": {
+    "acted": 2,
+    "hash": "838c94cbabbd3624",
+    "lines": 338
+  },
+  "kyurem/1/2": {
+    "acted": 1,
+    "hash": "cbcb58ebc639d05e",
+    "lines": 290
+  },
+  "kyurem/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "kyurem/1/4": {
+    "acted": 1,
+    "hash": "11564cc1c82de481",
+    "lines": 303
+  },
+  "kyurem/1/5": {
+    "acted": 2,
+    "hash": "344ee796ef155d34",
+    "lines": 339
+  },
+  "landorus/0/0": {
+    "acted": 1,
+    "hash": "ab09f228aa451b6f",
+    "lines": 365
+  },
+  "landorus/0/1": {
+    "acted": 0,
+    "hash": "c4df2059ac6b82ed",
+    "lines": 264
+  },
+  "landorus/0/2": {
+    "acted": 1,
+    "hash": "0be8a53f30a8e577",
+    "lines": 337
+  },
+  "landorus/0/3": {
+    "acted": 1,
+    "hash": "310696e693646bf2",
+    "lines": 278
+  },
+  "landorus/0/4": {
+    "acted": 1,
+    "hash": "3cf5307afdde49da",
+    "lines": 331
+  },
+  "landorus/0/5": {
+    "acted": 2,
+    "hash": "600537c60be0f1cf",
+    "lines": 221
+  },
+  "landorus/1/0": {
+    "acted": 1,
+    "hash": "2dc116bd1a1eaa46",
+    "lines": 327
+  },
+  "landorus/1/1": {
+    "acted": 1,
+    "hash": "36b2b619e9634409",
+    "lines": 369
+  },
+  "landorus/1/2": {
+    "acted": 2,
+    "hash": "de0e62e4913cd034",
+    "lines": 230
+  },
+  "landorus/1/3": {
+    "acted": 1,
+    "hash": "7580e7f23c9b0e5c",
+    "lines": 216
+  },
+  "landorus/1/4": {
+    "acted": 2,
+    "hash": "a5e21844c5d6f5c5",
+    "lines": 302
+  },
+  "landorus/1/5": {
+    "acted": 3,
+    "hash": "7bab5454ef3d1143",
+    "lines": 404
+  },
+  "marksman/0/0": {
+    "acted": 1,
+    "hash": "7e3b8c5a7eed19a1",
+    "lines": 414
+  },
+  "marksman/0/1": {
+    "acted": 1,
+    "hash": "8dbf652760c8e1c1",
+    "lines": 266
+  },
+  "marksman/0/2": {
+    "acted": 1,
+    "hash": "63adfbf2af4f254e",
+    "lines": 234
+  },
+  "marksman/0/3": {
+    "acted": 1,
+    "hash": "3368833c1b71c991",
+    "lines": 348
+  },
+  "marksman/0/4": {
+    "acted": 1,
+    "hash": "51825f44f522af01",
+    "lines": 363
+  },
+  "marksman/0/5": {
+    "acted": 1,
+    "hash": "379da878b011aa58",
+    "lines": 234
+  },
+  "marksman/1/0": {
+    "acted": 1,
+    "hash": "fa55d91c4be48093",
+    "lines": 244
+  },
+  "marksman/1/1": {
+    "acted": 1,
+    "hash": "362eb6bd2e07b085",
+    "lines": 432
+  },
+  "marksman/1/2": {
+    "acted": 0,
+    "hash": "9c88feeb9d7fa707",
+    "lines": 278
+  },
+  "marksman/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "marksman/1/4": {
+    "acted": 1,
+    "hash": "1f3cc86102682b3e",
+    "lines": 245
+  },
+  "marksman/1/5": {
+    "acted": 1,
+    "hash": "7b79c4354df58933",
+    "lines": 333
+  },
+  "medic/0/0": {
+    "acted": 7,
+    "hash": "b1b220e792486ff4",
+    "lines": 359
+  },
+  "medic/0/1": {
+    "acted": 9,
+    "hash": "d86f41841459ba8e",
+    "lines": 258
+  },
+  "medic/0/2": {
+    "acted": 7,
+    "hash": "8951438f9220d319",
+    "lines": 240
+  },
+  "medic/0/3": {
+    "acted": 13,
+    "hash": "7ddf9fe4cc2e6698",
+    "lines": 381
+  },
+  "medic/0/4": {
+    "acted": 7,
+    "hash": "39375006b857515c",
+    "lines": 335
+  },
+  "medic/0/5": {
+    "acted": 5,
+    "hash": "deb784fb5cbda819",
+    "lines": 199
+  },
+  "medic/1/0": {
+    "acted": 5,
+    "hash": "e3860fb1bd9e9534",
+    "lines": 228
+  },
+  "medic/1/1": {
+    "acted": 11,
+    "hash": "e65035e30eef4892",
+    "lines": 489
+  },
+  "medic/1/2": {
+    "acted": 23,
+    "hash": "6d68a6e0503e0055",
+    "lines": 505
+  },
+  "medic/1/3": {
+    "acted": 7,
+    "hash": "5c6f906988a5579c",
+    "lines": 326
+  },
+  "medic/1/4": {
+    "acted": 15,
+    "hash": "56ced121472b9e54",
+    "lines": 423
+  },
+  "medic/1/5": {
+    "acted": 9,
+    "hash": "bf0243c007d7a69a",
+    "lines": 423
+  },
+  "meloetta/0/0": {
+    "acted": 1,
+    "hash": "64082121ca42bf6a",
+    "lines": 367
+  },
+  "meloetta/0/1": {
+    "acted": 1,
+    "hash": "5f07a0532fbbddef",
+    "lines": 265
+  },
+  "meloetta/0/2": {
+    "acted": 1,
+    "hash": "08781ffd80a3eadc",
+    "lines": 270
+  },
+  "meloetta/0/3": {
+    "acted": 1,
+    "hash": "94a0a1374dc8901c",
+    "lines": 348
+  },
+  "meloetta/0/4": {
+    "acted": 1,
+    "hash": "b51f814968b890fd",
+    "lines": 257
+  },
+  "meloetta/0/5": {
+    "acted": 0,
+    "hash": "2e72f84647c3d8bd",
+    "lines": 233
+  },
+  "meloetta/1/0": {
+    "acted": 0,
+    "hash": "10dabf411857f46f",
+    "lines": 267
+  },
+  "meloetta/1/1": {
+    "acted": 0,
+    "hash": "7863271e94bfa279",
+    "lines": 334
+  },
+  "meloetta/1/2": {
+    "acted": 0,
+    "hash": "9c88feeb9d7fa707",
+    "lines": 278
+  },
+  "meloetta/1/3": {
+    "acted": 0,
+    "hash": "0580f389e5caa42e",
+    "lines": 319
+  },
+  "meloetta/1/4": {
+    "acted": 0,
+    "hash": "def952c286c78139",
+    "lines": 244
+  },
+  "meloetta/1/5": {
+    "acted": 0,
+    "hash": "3f230dd744beec1c",
+    "lines": 244
+  },
+  "opener/0/0": {
+    "acted": 1,
+    "hash": "5aea1b319235b28a",
+    "lines": 382
+  },
+  "opener/0/1": {
+    "acted": 1,
+    "hash": "c814b5d8363202db",
+    "lines": 265
+  },
+  "opener/0/2": {
+    "acted": 1,
+    "hash": "643bf0783ec931c5",
+    "lines": 272
+  },
+  "opener/0/3": {
+    "acted": 1,
+    "hash": "7dd653154a620fdc",
+    "lines": 322
+  },
+  "opener/0/4": {
+    "acted": 1,
+    "hash": "b3ab89baaacedb80",
+    "lines": 412
+  },
+  "opener/0/5": {
+    "acted": 1,
+    "hash": "2a00479728fe96b7",
+    "lines": 234
+  },
+  "opener/1/0": {
+    "acted": 1,
+    "hash": "9ad331b863b80ceb",
+    "lines": 291
+  },
+  "opener/1/1": {
+    "acted": 0,
+    "hash": "805463604f8d5502",
+    "lines": 433
+  },
+  "opener/1/2": {
+    "acted": 0,
+    "hash": "9c88feeb9d7fa707",
+    "lines": 278
+  },
+  "opener/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "opener/1/4": {
+    "acted": 0,
+    "hash": "def952c286c78139",
+    "lines": 244
+  },
+  "opener/1/5": {
+    "acted": 0,
+    "hash": "9dd0a7b242c88378",
+    "lines": 275
+  },
+  "palkia/0/0": {
+    "acted": 1,
+    "hash": "fbe9954078f7a4eb",
+    "lines": 382
+  },
+  "palkia/0/1": {
+    "acted": 1,
+    "hash": "0bda1e569e7ac726",
+    "lines": 265
+  },
+  "palkia/0/2": {
+    "acted": 1,
+    "hash": "533aba847b058857",
+    "lines": 272
+  },
+  "palkia/0/3": {
+    "acted": 1,
+    "hash": "dabec68840b7f696",
+    "lines": 322
+  },
+  "palkia/0/4": {
+    "acted": 1,
+    "hash": "e9de4618ada8f7f6",
+    "lines": 348
+  },
+  "palkia/0/5": {
+    "acted": 1,
+    "hash": "099e5422b883eede",
+    "lines": 159
+  },
+  "palkia/1/0": {
+    "acted": 1,
+    "hash": "270cc816f821f6c4",
+    "lines": 290
+  },
+  "palkia/1/1": {
+    "acted": 1,
+    "hash": "1fb95ecac52cf28f",
+    "lines": 411
+  },
+  "palkia/1/2": {
+    "acted": 0,
+    "hash": "9c88feeb9d7fa707",
+    "lines": 278
+  },
+  "palkia/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "palkia/1/4": {
+    "acted": 1,
+    "hash": "7acaeeacabab36f6",
+    "lines": 245
+  },
+  "palkia/1/5": {
+    "acted": 1,
+    "hash": "3221e98b624035b9",
+    "lines": 358
+  },
+  "reshiram/0/0": {
+    "acted": 0,
+    "hash": "762741429ff25842",
+    "lines": 288
+  },
+  "reshiram/0/1": {
+    "acted": 0,
+    "hash": "3e6a81ddbbaf7b00",
+    "lines": 234
+  },
+  "reshiram/0/2": {
+    "acted": 0,
+    "hash": "134b0c6a12aec43f",
+    "lines": 269
+  },
+  "reshiram/0/3": {
+    "acted": 2,
+    "hash": "82bae2a170de4ed0",
+    "lines": 303
+  },
+  "reshiram/0/4": {
+    "acted": 1,
+    "hash": "e093fb2b2d0aca23",
+    "lines": 347
+  },
+  "reshiram/0/5": {
+    "acted": 0,
+    "hash": "ba48b14b43612ca4",
+    "lines": 182
+  },
+  "reshiram/1/0": {
+    "acted": 1,
+    "hash": "678c5f4bd3d4bf48",
+    "lines": 260
+  },
+  "reshiram/1/1": {
+    "acted": 0,
+    "hash": "19fa13e61a724a05",
+    "lines": 336
+  },
+  "reshiram/1/2": {
+    "acted": 1,
+    "hash": "8ddb0924c5925d61",
+    "lines": 317
+  },
+  "reshiram/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "reshiram/1/4": {
+    "acted": 0,
+    "hash": "3846b29fcf8c7a5d",
+    "lines": 302
+  },
+  "reshiram/1/5": {
+    "acted": 1,
+    "hash": "9a262f131ab09937",
+    "lines": 317
+  },
+  "scrapper/0/0": {
+    "acted": 2,
+    "hash": "db61ac12cdb47646",
+    "lines": 383
+  },
+  "scrapper/0/1": {
+    "acted": 2,
+    "hash": "b9c001290b79c5fd",
+    "lines": 260
+  },
+  "scrapper/0/2": {
+    "acted": 2,
+    "hash": "c220b19bb6317e69",
+    "lines": 264
+  },
+  "scrapper/0/3": {
+    "acted": 2,
+    "hash": "be23074b70def1ec",
+    "lines": 323
+  },
+  "scrapper/0/4": {
+    "acted": 2,
+    "hash": "669f4d93b29f6e26",
+    "lines": 349
+  },
+  "scrapper/0/5": {
+    "acted": 2,
+    "hash": "7b78b7ec7b7615b3",
+    "lines": 160
+  },
+  "scrapper/1/0": {
+    "acted": 2,
+    "hash": "4b812394b8fa40d4",
+    "lines": 283
+  },
+  "scrapper/1/1": {
+    "acted": 2,
+    "hash": "221e2cd688511b4a",
+    "lines": 412
+  },
+  "scrapper/1/2": {
+    "acted": 2,
+    "hash": "e8592e413eef2cd7",
+    "lines": 374
+  },
+  "scrapper/1/3": {
+    "acted": 2,
+    "hash": "4aa52a2c5133d94d",
+    "lines": 363
+  },
+  "scrapper/1/4": {
+    "acted": 2,
+    "hash": "80b64921355c7f77",
+    "lines": 246
+  },
+  "scrapper/1/5": {
+    "acted": 2,
+    "hash": "e38a7c14ecdada9e",
+    "lines": 290
+  },
+  "sentinel/0/0": {
+    "acted": 1,
+    "hash": "34d073357241aca0",
+    "lines": 351
+  },
+  "sentinel/0/1": {
+    "acted": 0,
+    "hash": "c4df2059ac6b82ed",
+    "lines": 264
+  },
+  "sentinel/0/2": {
+    "acted": 1,
+    "hash": "47977315ac67f058",
+    "lines": 317
+  },
+  "sentinel/0/3": {
+    "acted": 1,
+    "hash": "686a10fb168507d4",
+    "lines": 379
+  },
+  "sentinel/0/4": {
+    "acted": 1,
+    "hash": "6baa7af9b1f65757",
+    "lines": 425
+  },
+  "sentinel/0/5": {
+    "acted": 1,
+    "hash": "c2540e79e1ad0d34",
+    "lines": 228
+  },
+  "sentinel/1/0": {
+    "acted": 1,
+    "hash": "a852a808884a7c04",
+    "lines": 327
+  },
+  "sentinel/1/1": {
+    "acted": 1,
+    "hash": "849cf0e3d88932d1",
+    "lines": 337
+  },
+  "sentinel/1/2": {
+    "acted": 1,
+    "hash": "8a184752f80cff74",
+    "lines": 211
+  },
+  "sentinel/1/3": {
+    "acted": 1,
+    "hash": "7878b9c49d12a7b5",
+    "lines": 388
+  },
+  "sentinel/1/4": {
+    "acted": 1,
+    "hash": "1fba71212d4d77b1",
+    "lines": 299
+  },
+  "sentinel/1/5": {
+    "acted": 1,
+    "hash": "86c1c0aaea7231c3",
+    "lines": 320
+  },
+  "stout/0/0": {
+    "acted": 0,
+    "hash": "73cb9ced48fc6c49",
+    "lines": 350
+  },
+  "stout/0/1": {
+    "acted": 0,
+    "hash": "b590d282081a196f",
+    "lines": 264
+  },
+  "stout/0/2": {
+    "acted": 0,
+    "hash": "c9afcbceb72eeb21",
+    "lines": 272
+  },
+  "stout/0/3": {
+    "acted": 0,
+    "hash": "665bf8225aeb30ee",
+    "lines": 347
+  },
+  "stout/0/4": {
+    "acted": 0,
+    "hash": "d85c07f092cec9f4",
+    "lines": 424
+  },
+  "stout/0/5": {
+    "acted": 0,
+    "hash": "c6f90177aa1bc13c",
+    "lines": 227
+  },
+  "stout/1/0": {
+    "acted": 0,
+    "hash": "9dc65d07c91a2872",
+    "lines": 299
+  },
+  "stout/1/1": {
+    "acted": 0,
+    "hash": "f24d428a4e6d75b1",
+    "lines": 433
+  },
+  "stout/1/2": {
+    "acted": 0,
+    "hash": "afca5c14185e8ad4",
+    "lines": 278
+  },
+  "stout/1/3": {
+    "acted": 0,
+    "hash": "b6ca26336e131754",
+    "lines": 236
+  },
+  "stout/1/4": {
+    "acted": 0,
+    "hash": "efed32fc66385b97",
+    "lines": 244
+  },
+  "stout/1/5": {
+    "acted": 0,
+    "hash": "1568668e5f8ee77d",
+    "lines": 275
+  },
+  "survivor/0/0": {
+    "acted": 1,
+    "hash": "82f63b01d3a8b6c1",
+    "lines": 365
+  },
+  "survivor/0/1": {
+    "acted": 0,
+    "hash": "c4df2059ac6b82ed",
+    "lines": 264
+  },
+  "survivor/0/2": {
+    "acted": 1,
+    "hash": "46baa0d20709585f",
+    "lines": 251
+  },
+  "survivor/0/3": {
+    "acted": 1,
+    "hash": "af92593c30e02f15",
+    "lines": 348
+  },
+  "survivor/0/4": {
+    "acted": 0,
+    "hash": "97f65a72ee8f5ae9",
+    "lines": 424
+  },
+  "survivor/0/5": {
+    "acted": 1,
+    "hash": "83bc6e369cb734f8",
+    "lines": 234
+  },
+  "survivor/1/0": {
+    "acted": 1,
+    "hash": "11facd1a830da0c3",
+    "lines": 336
+  },
+  "survivor/1/1": {
+    "acted": 1,
+    "hash": "56c62f7fa42ed6b1",
+    "lines": 434
+  },
+  "survivor/1/2": {
+    "acted": 1,
+    "hash": "b16641a0d67064fe",
+    "lines": 279
+  },
+  "survivor/1/3": {
+    "acted": 1,
+    "hash": "596b0f9f6967a93a",
+    "lines": 240
+  },
+  "survivor/1/4": {
+    "acted": 1,
+    "hash": "8b1c8217ca1fcf2c",
+    "lines": 245
+  },
+  "survivor/1/5": {
+    "acted": 1,
+    "hash": "5c4e169a5248e5d7",
+    "lines": 276
+  },
+  "swift/0/0": {
+    "acted": 0,
+    "hash": "fd50a184055f5c79",
+    "lines": 364
+  },
+  "swift/0/1": {
+    "acted": 0,
+    "hash": "9c515067ee6371a7",
+    "lines": 334
+  },
+  "swift/0/2": {
+    "acted": 0,
+    "hash": "f3d24d2611253f76",
+    "lines": 163
+  },
+  "swift/0/3": {
+    "acted": 0,
+    "hash": "5c286e63aebd5045",
+    "lines": 347
+  },
+  "swift/0/4": {
+    "acted": 0,
+    "hash": "e6d8f53b41ddec6e",
+    "lines": 360
+  },
+  "swift/0/5": {
+    "acted": 0,
+    "hash": "282ee9958cd78b8d",
+    "lines": 203
+  },
+  "swift/1/0": {
+    "acted": 0,
+    "hash": "a466ea9fbab32028",
+    "lines": 330
+  },
+  "swift/1/1": {
+    "acted": 0,
+    "hash": "903eee210eef16c3",
+    "lines": 400
+  },
+  "swift/1/2": {
+    "acted": 0,
+    "hash": "479fb321a71cb2d2",
+    "lines": 286
+  },
+  "swift/1/3": {
+    "acted": 0,
+    "hash": "ff05350fd80f0fb3",
+    "lines": 435
+  },
+  "swift/1/4": {
+    "acted": 0,
+    "hash": "080287f91cbd98e2",
+    "lines": 231
+  },
+  "swift/1/5": {
+    "acted": 0,
+    "hash": "a44402ea7adf0672",
+    "lines": 310
+  },
+  "terrakion/0/0": {
+    "acted": 0,
+    "hash": "9f568c80db04f4d7",
+    "lines": 364
+  },
+  "terrakion/0/1": {
+    "acted": 4,
+    "hash": "e59a13958dd2d709",
+    "lines": 262
+  },
+  "terrakion/0/2": {
+    "acted": 2,
+    "hash": "c38d597977829769",
+    "lines": 264
+  },
+  "terrakion/0/3": {
+    "acted": 2,
+    "hash": "f489d1c6397e2fce",
+    "lines": 349
+  },
+  "terrakion/0/4": {
+    "acted": 4,
+    "hash": "c6a14194cf499a59",
+    "lines": 427
+  },
+  "terrakion/0/5": {
+    "acted": 2,
+    "hash": "146729750b701ba1",
+    "lines": 160
+  },
+  "terrakion/1/0": {
+    "acted": 4,
+    "hash": "fe0894e86978e592",
+    "lines": 267
+  },
+  "terrakion/1/1": {
+    "acted": 0,
+    "hash": "805463604f8d5502",
+    "lines": 433
+  },
+  "terrakion/1/2": {
+    "acted": 2,
+    "hash": "a3efc2a0d390de4f",
+    "lines": 374
+  },
+  "terrakion/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "terrakion/1/4": {
+    "acted": 2,
+    "hash": "2afaef3bf9b98783",
+    "lines": 246
+  },
+  "terrakion/1/5": {
+    "acted": 4,
+    "hash": "d7cf531222d43bdf",
+    "lines": 324
+  },
+  "thundurus/0/0": {
+    "acted": 1,
+    "hash": "cc0842aec8fb73de",
+    "lines": 365
+  },
+  "thundurus/0/1": {
+    "acted": 1,
+    "hash": "54585379218d36c6",
+    "lines": 265
+  },
+  "thundurus/0/2": {
+    "acted": 1,
+    "hash": "df1a2eb2d7fb3a02",
+    "lines": 190
+  },
+  "thundurus/0/3": {
+    "acted": 1,
+    "hash": "6d38b497b6b197e9",
+    "lines": 348
+  },
+  "thundurus/0/4": {
+    "acted": 1,
+    "hash": "cb7f31e89480671e",
+    "lines": 425
+  },
+  "thundurus/0/5": {
+    "acted": 1,
+    "hash": "7960895c8de58922",
+    "lines": 234
+  },
+  "thundurus/1/0": {
+    "acted": 1,
+    "hash": "1b46a1a28f639e98",
+    "lines": 338
+  },
+  "thundurus/1/1": {
+    "acted": 1,
+    "hash": "7aa9abc0251d73b2",
+    "lines": 434
+  },
+  "thundurus/1/2": {
+    "acted": 1,
+    "hash": "88f85da29e407ce5",
+    "lines": 230
+  },
+  "thundurus/1/3": {
+    "acted": 1,
+    "hash": "26c8df655b4d1af9",
+    "lines": 337
+  },
+  "thundurus/1/4": {
+    "acted": 1,
+    "hash": "d9ca8b6f5ed19cde",
+    "lines": 245
+  },
+  "thundurus/1/5": {
+    "acted": 1,
+    "hash": "ae767395372f6054",
+    "lines": 324
+  },
+  "tornadus/0/0": {
+    "acted": 2,
+    "hash": "eb27c15e893643f3",
+    "lines": 366
+  },
+  "tornadus/0/1": {
+    "acted": 2,
+    "hash": "b0cba28749f58064",
+    "lines": 317
+  },
+  "tornadus/0/2": {
+    "acted": 2,
+    "hash": "8df0ed539b546784",
+    "lines": 204
+  },
+  "tornadus/0/3": {
+    "acted": 2,
+    "hash": "7ab23fda0587cf53",
+    "lines": 349
+  },
+  "tornadus/0/4": {
+    "acted": 2,
+    "hash": "7080741d8853a373",
+    "lines": 426
+  },
+  "tornadus/0/5": {
+    "acted": 2,
+    "hash": "8c8c6b8380e01d17",
+    "lines": 234
+  },
+  "tornadus/1/0": {
+    "acted": 2,
+    "hash": "be614bbe4cf41b36",
+    "lines": 327
+  },
+  "tornadus/1/1": {
+    "acted": 2,
+    "hash": "15b173140737b686",
+    "lines": 460
+  },
+  "tornadus/1/2": {
+    "acted": 2,
+    "hash": "2e9ce91f64e73da7",
+    "lines": 416
+  },
+  "tornadus/1/3": {
+    "acted": 2,
+    "hash": "dbad735f0b758dc3",
+    "lines": 370
+  },
+  "tornadus/1/4": {
+    "acted": 2,
+    "hash": "cf11a0375cd403d2",
+    "lines": 179
+  },
+  "tornadus/1/5": {
+    "acted": 2,
+    "hash": "62301fc2472fbf89",
+    "lines": 282
+  },
+  "trickster/0/0": {
+    "acted": 2,
+    "hash": "75f242d917a18831",
+    "lines": 366
+  },
+  "trickster/0/1": {
+    "acted": 2,
+    "hash": "33b235da07ea8fdd",
+    "lines": 266
+  },
+  "trickster/0/2": {
+    "acted": 1,
+    "hash": "3de0aa204f56ea4c",
+    "lines": 251
+  },
+  "trickster/0/3": {
+    "acted": 1,
+    "hash": "16fd739e0d8d0b66",
+    "lines": 348
+  },
+  "trickster/0/4": {
+    "acted": 2,
+    "hash": "0ddafb235137427b",
+    "lines": 426
+  },
+  "trickster/0/5": {
+    "acted": 1,
+    "hash": "795127cb37d938c5",
+    "lines": 234
+  },
+  "trickster/1/0": {
+    "acted": 0,
+    "hash": "8ca767e764cffbc0",
+    "lines": 267
+  },
+  "trickster/1/1": {
+    "acted": 2,
+    "hash": "6372b10bc24526a3",
+    "lines": 479
+  },
+  "trickster/1/2": {
+    "acted": 2,
+    "hash": "af7d9b2dfb2d6d58",
+    "lines": 339
+  },
+  "trickster/1/3": {
+    "acted": 1,
+    "hash": "7a61a86e32ca8045",
+    "lines": 402
+  },
+  "trickster/1/4": {
+    "acted": 1,
+    "hash": "bf7577eccb9941b5",
+    "lines": 366
+  },
+  "trickster/1/5": {
+    "acted": 2,
+    "hash": "13c52c3c42a69ad4",
+    "lines": 351
+  },
+  "unshaken/0/0": {
+    "acted": 1,
+    "hash": "a86764243a340894",
+    "lines": 381
+  },
+  "unshaken/0/1": {
+    "acted": 1,
+    "hash": "2e4549ac20ace74f",
+    "lines": 258
+  },
+  "unshaken/0/2": {
+    "acted": 1,
+    "hash": "c8f76294ee94b15b",
+    "lines": 262
+  },
+  "unshaken/0/3": {
+    "acted": 1,
+    "hash": "df74fe51e09c690a",
+    "lines": 321
+  },
+  "unshaken/0/4": {
+    "acted": 2,
+    "hash": "47d2caa7e838247a",
+    "lines": 331
+  },
+  "unshaken/0/5": {
+    "acted": 1,
+    "hash": "2868ff5fd6cd4ff1",
+    "lines": 158
+  },
+  "unshaken/1/0": {
+    "acted": 1,
+    "hash": "71f19813422f1992",
+    "lines": 281
+  },
+  "unshaken/1/1": {
+    "acted": 2,
+    "hash": "7ca3c1408cd52fc4",
+    "lines": 262
+  },
+  "unshaken/1/2": {
+    "acted": 1,
+    "hash": "2e2ec3a5f0cca921",
+    "lines": 372
+  },
+  "unshaken/1/3": {
+    "acted": 1,
+    "hash": "c80ae4035d4e671b",
+    "lines": 361
+  },
+  "unshaken/1/4": {
+    "acted": 1,
+    "hash": "fe7ad4984bb57b19",
+    "lines": 244
+  },
+  "unshaken/1/5": {
+    "acted": 1,
+    "hash": "99d085ed9b728278",
+    "lines": 288
+  },
+  "veteran/0/0": {
+    "acted": 1,
+    "hash": "f3f7e5edd2faa812",
+    "lines": 382
+  },
+  "veteran/0/1": {
+    "acted": 1,
+    "hash": "24983ef029e6533f",
+    "lines": 265
+  },
+  "veteran/0/2": {
+    "acted": 1,
+    "hash": "823e5a7acbf179e0",
+    "lines": 270
+  },
+  "veteran/0/3": {
+    "acted": 1,
+    "hash": "338b7b09423c0744",
+    "lines": 348
+  },
+  "veteran/0/4": {
+    "acted": 1,
+    "hash": "697530648787609d",
+    "lines": 257
+  },
+  "veteran/0/5": {
+    "acted": 0,
+    "hash": "2e72f84647c3d8bd",
+    "lines": 233
+  },
+  "veteran/1/0": {
+    "acted": 1,
+    "hash": "fe837b046dba642c",
+    "lines": 259
+  },
+  "veteran/1/1": {
+    "acted": 1,
+    "hash": "40ec096788793a61",
+    "lines": 358
+  },
+  "veteran/1/2": {
+    "acted": 1,
+    "hash": "b904f0e27bbb7848",
+    "lines": 211
+  },
+  "veteran/1/3": {
+    "acted": 1,
+    "hash": "0a800f3d2f4d0f54",
+    "lines": 287
+  },
+  "veteran/1/4": {
+    "acted": 1,
+    "hash": "478c43eaa62ea14e",
+    "lines": 299
+  },
+  "veteran/1/5": {
+    "acted": 1,
+    "hash": "18ee14e1ff3689cb",
+    "lines": 259
+  },
+  "victini/0/0": {
+    "acted": 1,
+    "hash": "87b42a17c8891bd2",
+    "lines": 365
+  },
+  "victini/0/1": {
+    "acted": 1,
+    "hash": "e00445b4ce919b63",
+    "lines": 266
+  },
+  "victini/0/2": {
+    "acted": 1,
+    "hash": "16443dad1ffe526c",
+    "lines": 234
+  },
+  "victini/0/3": {
+    "acted": 1,
+    "hash": "70893e6fbdc4cc23",
+    "lines": 348
+  },
+  "victini/0/4": {
+    "acted": 1,
+    "hash": "b374ad7a0b584eec",
+    "lines": 425
+  },
+  "victini/0/5": {
+    "acted": 1,
+    "hash": "acfd727c4e562dca",
+    "lines": 234
+  },
+  "victini/1/0": {
+    "acted": 1,
+    "hash": "0b165434a4c5b913",
+    "lines": 268
+  },
+  "victini/1/1": {
+    "acted": 1,
+    "hash": "8ebb3433c9b2ec8d",
+    "lines": 413
+  },
+  "victini/1/2": {
+    "acted": 1,
+    "hash": "3931c3f635da6098",
+    "lines": 279
+  },
+  "victini/1/3": {
+    "acted": 1,
+    "hash": "0f9aae00ef76c67e",
+    "lines": 402
+  },
+  "victini/1/4": {
+    "acted": 1,
+    "hash": "417c251e07547304",
+    "lines": 245
+  },
+  "victini/1/5": {
+    "acted": 1,
+    "hash": "b8446f67b015912c",
+    "lines": 326
+  },
+  "virizion/0/0": {
+    "acted": 0,
+    "hash": "c6c886a24fec91a4",
+    "lines": 358
+  },
+  "virizion/0/1": {
+    "acted": 0,
+    "hash": "bd09d74c85fa9e3d",
+    "lines": 303
+  },
+  "virizion/0/2": {
+    "acted": 0,
+    "hash": "cedf7280f5615aba",
+    "lines": 230
+  },
+  "virizion/0/3": {
+    "acted": 0,
+    "hash": "d73a3d0ca37640f7",
+    "lines": 363
+  },
+  "virizion/0/4": {
+    "acted": 0,
+    "hash": "eb4dbf91d7d3871d",
+    "lines": 325
+  },
+  "virizion/0/5": {
+    "acted": 0,
+    "hash": "32d7def10cd6f497",
+    "lines": 192
+  },
+  "virizion/1/0": {
+    "acted": 2,
+    "hash": "29bac7485bab9690",
+    "lines": 262
+  },
+  "virizion/1/1": {
+    "acted": 0,
+    "hash": "42348e5cd8736247",
+    "lines": 473
+  },
+  "virizion/1/2": {
+    "acted": 0,
+    "hash": "5f4c6d8e82bcc97f",
+    "lines": 444
+  },
+  "virizion/1/3": {
+    "acted": 2,
+    "hash": "21afe4407a742984",
+    "lines": 283
+  },
+  "virizion/1/4": {
+    "acted": 0,
+    "hash": "16c924de353038cb",
+    "lines": 401
+  },
+  "virizion/1/5": {
+    "acted": 0,
+    "hash": "ca88d07a1e994e31",
+    "lines": 269
+  },
+  "weathered/0/0": {
+    "acted": 1,
+    "hash": "48cf19301b11df8f",
+    "lines": 379
+  },
+  "weathered/0/1": {
+    "acted": 1,
+    "hash": "a2a5f348ce24a5d3",
+    "lines": 237
+  },
+  "weathered/0/2": {
+    "acted": 1,
+    "hash": "2d3539e381296cfb",
+    "lines": 254
+  },
+  "weathered/0/3": {
+    "acted": 1,
+    "hash": "63a42440d79ce97b",
+    "lines": 352
+  },
+  "weathered/0/4": {
+    "acted": 1,
+    "hash": "5da90b0e76a9b307",
+    "lines": 331
+  },
+  "weathered/0/5": {
+    "acted": 1,
+    "hash": "5856c55549670997",
+    "lines": 153
+  },
+  "weathered/1/0": {
+    "acted": 1,
+    "hash": "f0b475465c1b58dd",
+    "lines": 289
+  },
+  "weathered/1/1": {
+    "acted": 1,
+    "hash": "e5a974f39e6815ad",
+    "lines": 438
+  },
+  "weathered/1/2": {
+    "acted": 1,
+    "hash": "de1296833ab730c3",
+    "lines": 271
+  },
+  "weathered/1/3": {
+    "acted": 1,
+    "hash": "fa43dba2ce85056e",
+    "lines": 356
+  },
+  "weathered/1/4": {
+    "acted": 1,
+    "hash": "e18956a93d1c4657",
+    "lines": 233
+  },
+  "weathered/1/5": {
+    "acted": 1,
+    "hash": "7c4139df37ffd6eb",
+    "lines": 318
+  },
+  "zekrom/0/0": {
+    "acted": 0,
+    "hash": "762741429ff25842",
+    "lines": 288
+  },
+  "zekrom/0/1": {
+    "acted": 0,
+    "hash": "3e6a81ddbbaf7b00",
+    "lines": 234
+  },
+  "zekrom/0/2": {
+    "acted": 0,
+    "hash": "134b0c6a12aec43f",
+    "lines": 269
+  },
+  "zekrom/0/3": {
+    "acted": 1,
+    "hash": "84ff608cc4b08d90",
+    "lines": 239
+  },
+  "zekrom/0/4": {
+    "acted": 1,
+    "hash": "a6f115e642afb7e0",
+    "lines": 255
+  },
+  "zekrom/0/5": {
+    "acted": 0,
+    "hash": "ba48b14b43612ca4",
+    "lines": 182
+  },
+  "zekrom/1/0": {
+    "acted": 1,
+    "hash": "8ade18e4cbbff2ef",
+    "lines": 261
+  },
+  "zekrom/1/1": {
+    "acted": 0,
+    "hash": "19fa13e61a724a05",
+    "lines": 336
+  },
+  "zekrom/1/2": {
+    "acted": 1,
+    "hash": "496e84071b4d6aae",
+    "lines": 229
+  },
+  "zekrom/1/3": {
+    "acted": 0,
+    "hash": "b8909ada73972a89",
+    "lines": 401
+  },
+  "zekrom/1/4": {
+    "acted": 0,
+    "hash": "3846b29fcf8c7a5d",
+    "lines": 302
+  },
+  "zekrom/1/5": {
+    "acted": 1,
+    "hash": "903be923979b7bf1",
+    "lines": 294
+  }
+}

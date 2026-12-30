@@ -34,9 +34,10 @@
 //!   `unwrap`s only fail after another panic.
 
 use crate::lan::{self, Finder, Host};
-use crate::{run, Client, Peer};
+use crate::{follower, run, Client, Peer};
 use coop_protocol::{
-    BattleKind, Facing, Gait, PlayerState, Roller, RoomSettings, RunId, RunOn, RunSync, LAN_PORT, MAX_PARTY,
+    BattleKind, Facing, Follower, Gait, Outfit, PlayerState, Roll, Roller, RoomSettings, RunId, RunOn,
+    RunSync, LAN_PORT, MAX_ACTS, MAX_FOLLOWER_NAME, MAX_OUTFITS, MAX_PARTY, MAX_ROLLS, OUTFIT_BYTES,
     PARTY_POKEMON_BYTES,
 };
 use std::ffi::{c_char, c_int, CStr};
@@ -145,6 +146,7 @@ pub unsafe extern "C" fn coop_connect(
 ) -> *mut Client {
     // SAFETY: the header documents all three as NUL-terminated strings (or NULL).
     let (address, name, room) = unsafe { (read_c_string(address), read_c_string(name), read_c_string(room)) };
+    let asked = address.unwrap_or_default();
     let result = match (address, name, room) {
         (Some(a), Some(n), None | Some("")) => Client::connect(a, n),
         (Some(a), Some(n), Some(code)) => Client::join(a, n, code),
@@ -156,10 +158,23 @@ pub unsafe extern "C" fn coop_connect(
         Ok(client) => Box::into_raw(Box::new(client)),
         Err(e) => {
             // SAFETY: documented as NULL or `error_cap` writable bytes.
-            unsafe { copy_c_string(&e.to_string(), error, error_cap) };
+            unsafe { copy_c_string(&why_not_joined(asked, &e), error, error_cap) };
             ptr::null_mut()
         }
     }
+}
+
+/// Why we couldn't join, for the player. What the relay (or our own check) said is already a
+/// sentence; the system's own errors ("Connection refused (os error 111)") are not, so they say
+/// where nobody answered, with the kind of error behind it.
+fn why_not_joined(address: &str, error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    // only the system's errors carry a number; a connection that took too long is the standard
+    // library's own error, without one
+    if error.raw_os_error().is_some() || error.kind() == ErrorKind::TimedOut {
+        return format!("no game or relay answers at {address} ({})", error.kind());
+    }
+    error.to_string()
 }
 
 /// Sends our state. Returns 1 if it was sent, 0 if not (no client, or the connection is gone).
@@ -659,13 +674,16 @@ pub struct CoopRunHere {
     /// The run that is on: its name (a joined run's first player's owner and number, else our own).
     pub owner: u32,
     pub number: u32,
-    /// Its roll, when `rolled`.
-    pub roll: [u16; 4],
+    /// Its Rolls, four slots each; those `rolled` says (bit i: Roll i is drawn).
+    pub rolls: [Roll; MAX_ROLLS],
     /// Its dungeon's id; 0 = no run is on.
     pub dungeon: u16,
     /// 1 = we joined it.
     pub joined: u8,
+    /// How many Rolls it has in all, drawn or still ahead.
+    pub roll_count: u8,
     pub rolled: u8,
+    pub pad: [u8; 3],
 }
 
 /// What to do about the partner's run ([`run::Orders`]). Same fields as `CoopRunOrders` in
@@ -679,12 +697,14 @@ pub struct CoopRunOrders {
     pub join_dungeon: u16,
     /// We have no run, but fight beside a partner who has one in this dungeon (0 = no).
     pub help_dungeon: u16,
-    /// ... and its roll.
-    pub help_roll: [u16; 4],
-    /// When `rolled`: the shared run's roll, for our game to take.
-    pub roll: [u16; 4],
+    /// ... and its Rolls so far (0 = not drawn).
+    pub help_rolls: [Roll; MAX_ROLLS],
+    /// The shared run's Rolls for our game to take: those `rolled` says (bit i: Roll i).
+    pub rolls: [Roll; MAX_ROLLS],
     pub rolled: u8,
-    pub pad: [u8; 3],
+    /// How many Rolls the run to join was started with (0: its game doesn't say).
+    pub join_rolls: u8,
+    pub pad: [u8; 2],
 }
 
 impl CoopRunHere {
@@ -693,7 +713,9 @@ impl CoopRunHere {
             dungeon: self.dungeon,
             run: RunId { owner: self.owner, number: self.number },
             joined: self.joined != 0,
-            roll: (self.rolled != 0).then_some(self.roll),
+            roll_count: self.roll_count,
+            // Rust note: `std::array::from_fn` makes an array by asking for each item by its place.
+            rolls: std::array::from_fn(|i| (self.rolled >> i & 1 != 0).then_some(self.rolls[i])),
         });
         RunSync { on }
     }
@@ -701,17 +723,19 @@ impl CoopRunHere {
 
 impl From<run::Orders> for CoopRunOrders {
     fn from(o: run::Orders) -> Self {
-        let (join_dungeon, join) = o.join.unwrap_or_default();
-        let (help_dungeon, help_roll) = o.helping.unwrap_or_default();
+        let join = o.join.unwrap_or_default();
+        let (help_dungeon, help_rolls) = o.helping.unwrap_or_default();
+        let rolled = (0..MAX_ROLLS).filter(|&i| o.rolls[i].is_some()).fold(0, |mask, i| mask | 1 << i);
         CoopRunOrders {
-            join_owner: join.owner,
-            join_number: join.number,
-            join_dungeon,
+            join_owner: join.run.owner,
+            join_number: join.run.number,
+            join_dungeon: join.dungeon,
             help_dungeon,
-            help_roll,
-            roll: o.roll.unwrap_or_default(),
-            rolled: o.roll.is_some().into(),
-            pad: [0; 3],
+            help_rolls: help_rolls.map(Option::unwrap_or_default),
+            rolls: o.rolls.map(Option::unwrap_or_default),
+            rolled,
+            join_rolls: join.roll_count,
+            pad: [0; 2],
         }
     }
 }
@@ -736,6 +760,165 @@ pub unsafe extern "C" fn coop_run_frame(
         *out = orders.unwrap_or_default().into();
     }
     orders.is_some() as c_int
+}
+
+/// A follower Pokemon as the game's IRONFOLW mailbox has it (src/mailboxes/IRONFOLW.json `FollowerNow`:
+/// the very same bytes, so the app copies it as it is). Same fields as `CoopFollower` in include/coop.h.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CoopFollower {
+    pub species: u16,
+    pub form: u8,
+    pub sex: u8,
+    pub personality: u8,
+    /// 1 = on the map, 0 = in its ball.
+    pub out: u8,
+    pub away: u8,
+    pub list: u8,
+    pub moments: u16,
+    pub zone: u16,
+    pub x: u16,
+    pub z: u16,
+    pub height: i32,
+    /// How many of `acts` count.
+    pub count: u8,
+    pub pad: [u8; 3],
+    pub acts: [u8; MAX_ACTS],
+    /// The game's own text: 16 bits a letter, 0xFFFF ends it (or the end of the field).
+    pub name: [u16; MAX_FOLLOWER_NAME],
+}
+
+impl CoopFollower {
+    fn to_follower(self) -> Option<Follower> {
+        let letters = self.name.iter().copied().take_while(|&c| c != 0xFFFF);
+        // Rust note: `then` makes the value only when the test holds; `then_some` would make it always.
+        (self.out != 0).then(|| Follower {
+            species: self.species,
+            form: self.form,
+            sex: self.sex,
+            // Rust note: `decode_utf16` gives a `Result` for each letter (half a pair is an error);
+            // `filter_map(Result::ok)` keeps the good ones.
+            name: char::decode_utf16(letters).filter_map(Result::ok).collect(),
+            personality: self.personality,
+            moments: self.moments,
+            zone: self.zone,
+            away: self.away != 0,
+            list: self.list,
+            acts: self.acts[..usize::from(self.count).min(MAX_ACTS)].to_vec(),
+            x: self.x,
+            z: self.z,
+            height: self.height,
+        })
+    }
+}
+
+impl From<&Follower> for CoopFollower {
+    fn from(f: &Follower) -> Self {
+        let mut acts = [0; MAX_ACTS];
+        let count = f.acts.len().min(MAX_ACTS);
+        acts[..count].copy_from_slice(&f.acts[..count]);
+        let mut name = [0xFFFF; MAX_FOLLOWER_NAME];
+        for (to, letter) in name.iter_mut().zip(f.name.encode_utf16()) {
+            *to = letter;
+        }
+        CoopFollower {
+            species: f.species,
+            form: f.form,
+            sex: f.sex,
+            personality: f.personality,
+            out: 1,
+            away: f.away.into(),
+            list: f.list,
+            moments: f.moments,
+            zone: f.zone,
+            x: f.x,
+            z: f.z,
+            height: f.height,
+            count: count as u8,
+            pad: [0; 3],
+            acts,
+            name,
+        }
+    }
+}
+
+/// The players' follower Pokemon (`Client::follower_frame`, docs/FOLLOWERS_PLAN.md "Built: co-op"), once
+/// a frame, also in battles and menus: `mine` = our game's, NULL = our game has no followers (then nobody
+/// tells us theirs).
+///
+/// # Safety
+/// `client` as for `coop_send_state` (null is allowed); `mine` must be NULL or point to a `CoopFollower`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_follower_frame(client: *const Client, mine: *const CoopFollower) {
+    // SAFETY: as documented above.
+    let (client, mine) = unsafe { (client.as_ref(), mine.as_ref()) };
+    if let Some(client) = client {
+        let said: follower::Said = mine.map(|m| m.to_follower());
+        client.follower_frame(&said);
+    }
+}
+
+/// Other player number `index`'s follower Pokemon into `out` (all 0 and `out` 0: in its ball, or none).
+/// 1 if it is out.
+///
+/// # Safety
+/// `client` as for `coop_send_state` (null is allowed); `out` must be NULL or point to a writable
+/// `CoopFollower`.
+#[no_mangle]
+pub unsafe extern "C" fn coop_peer_follower(
+    client: *const Client,
+    index: c_int,
+    out: *mut CoopFollower,
+) -> c_int {
+    // SAFETY: as documented above.
+    let (client, out) = unsafe { (client.as_ref(), out.as_mut()) };
+    let theirs = client
+        .and_then(|c| c.follower_of(c.peers().get(usize::try_from(index).ok()?)?.id))
+        .map(|f| CoopFollower::from(&f));
+    if let Some(out) = out {
+        *out = theirs.unwrap_or_default();
+    }
+    theirs.is_some() as c_int
+}
+
+/// What the Pokemon in the players' parties wear (`Client::outfits_frame`, docs/DRESS_UP.md "In co-op"), a few
+/// times a second or more, also in battles and menus: our game's, `count` entries of the save's wardrobe one
+/// after another; a negative `count` = our game has no outfits (then nobody tells us theirs).
+///
+/// # Safety
+/// `client` as for `coop_send_state` (null is allowed); `entries` must point to `count` times `OUTFIT_BYTES`
+/// readable bytes (it may be NULL when `count` is 0 or less).
+#[no_mangle]
+pub unsafe extern "C" fn coop_outfits_frame(client: *const Client, entries: *const u8, count: c_int) {
+    // SAFETY: as documented above.
+    let Some(client) = (unsafe { client.as_ref() }) else { return };
+    let mine = usize::try_from(count).ok().map(|count| {
+        if entries.is_null() || count == 0 {
+            return vec![];
+        }
+        // SAFETY: `count` entries, as documented above. (Rust note: an array of bytes needs no alignment, so
+        // the pointer to the first byte may be read as one to the first entry.)
+        unsafe { std::slice::from_raw_parts(entries.cast::<Outfit>(), count.min(MAX_OUTFITS)) }.to_vec()
+    });
+    client.outfits_frame(&mine);
+}
+
+/// What other player number `index`'s Pokemon wear, into `entries` as `coop_outfits_frame` has them; how many
+/// (at most `COOP_OUTFITS`; 0: nobody is dressed, or there is nobody).
+///
+/// # Safety
+/// `client` as for `coop_send_state` (null is allowed); `entries` must point to `COOP_OUTFITS` times
+/// `OUTFIT_BYTES` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn coop_peer_outfits(client: *const Client, index: c_int, entries: *mut u8) -> c_int {
+    // SAFETY: as documented above.
+    let client = unsafe { client.as_ref() };
+    let theirs = client.and_then(|c| Some(c.outfits_of(c.peers().get(usize::try_from(index).ok()?)?.id)));
+    // (never more than MAX_OUTFITS: `News::checked`)
+    let theirs = theirs.unwrap_or_default();
+    // SAFETY: `theirs` is whole entries, no more of them than there is room for; two buffers of their own.
+    unsafe { ptr::copy_nonoverlapping(theirs.as_ptr().cast::<u8>(), entries, theirs.len() * OUTFIT_BYTES) };
+    theirs.len() as c_int
 }
 
 /// Moves the other players on to their next step if its turn has come (`Client::play_states`):
@@ -982,7 +1165,7 @@ pub unsafe extern "C" fn coop_peer_engine_affixes(client: *const Client, index: 
 }
 
 /// Protocol 22: the level cap the other player at `index` (as [`coop_peer`]) last said (1-100,
-/// 100 = none), or 0 when not said (a protocol 19-21 game, an older ROM, not known yet, no such
+/// 100 = none), or 0 when not said (an older ROM, not known yet, no such
 /// player). `off` (may be NULL) gets 1 when their new-game setting "level cap off" is on.
 ///
 /// # Safety
@@ -1405,5 +1588,34 @@ mod tests {
             assert_eq!(coop_finder_game(ptr::null(), 0, ptr::null_mut()), 0);
             coop_finder_stop(ptr::null_mut());
         }
+    }
+
+    #[test]
+    fn a_network_error_names_the_address_without_the_systems_number() {
+        // a real refusal: a port that was just free again has nobody listening
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let refused = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap_err();
+        let said = why_not_joined("127.0.0.1:7777", &refused);
+        assert_eq!(said, "no game or relay answers at 127.0.0.1:7777 (connection refused)");
+        // a firewall's "permission denied" (13: EACCES) has the relay's kind, but is the system's
+        let blocked = std::io::Error::from_raw_os_error(if cfg!(windows) { 10013 } else { 13 });
+        assert_eq!(blocked.kind(), std::io::ErrorKind::PermissionDenied);
+        let said = why_not_joined("1.2.3.4:7777", &blocked);
+        assert_eq!(said, "no game or relay answers at 1.2.3.4:7777 (permission denied)");
+    }
+
+    #[test]
+    fn a_connection_that_took_too_long_names_the_address() {
+        let late = std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out");
+        assert_eq!(
+            why_not_joined("1.2.3.4:7777", &late),
+            "no game or relay answers at 1.2.3.4:7777 (timed out)"
+        );
+    }
+
+    #[test]
+    fn the_relays_own_reason_stays_as_it_is() {
+        let full = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "that room is full");
+        assert_eq!(why_not_joined("127.0.0.1:7777", &full), "that room is full");
     }
 }

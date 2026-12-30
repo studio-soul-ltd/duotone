@@ -19,6 +19,7 @@
 //! docs/BATTLE_ENGINE.md "On the phone") and plays the best found so far. The choices are
 //! looked at best-first (by the Route rules), so a short budget still plays sensibly.
 
+mod pick;
 pub mod seen;
 pub mod view;
 
@@ -29,6 +30,7 @@ use battler::{MoveCategory, MoveTarget, Type};
 use serde::{Deserialize, Serialize};
 
 use crate::Battle;
+pub use pick::PickRules;
 use seen::Seen;
 use view::{MonView, MoveInfo, State};
 
@@ -162,10 +164,8 @@ pub struct AiConfig {
     /// same seed gives the same battle on any computer, however busy. `None` (the game) = stop
     /// when the budget is used.
     pub max_choices: Option<usize>,
-    /// The Pokémon it always brings and leads with at Team preview, as its place in the party
-    /// (0 = first), whatever the other side shows: a trainer whose plan hangs on it. `None` =
-    /// choose freely. Only in a double battle ([`FoeAi::team_pick`]).
-    pub leads_with: Option<usize>,
+    /// What it has to do at a Pick four, whatever the scores say.
+    pub pick: PickRules,
 }
 
 impl AiConfig {
@@ -174,7 +174,7 @@ impl AiConfig {
             Level::Leader => Duration::from_millis(300),
             _ => Duration::from_millis(200),
         };
-        AiConfig { level, archetype, budget, seed, max_choices: None, leads_with: None }
+        AiConfig { level, archetype, budget, seed, max_choices: None, pick: PickRules::default() }
     }
 }
 
@@ -276,7 +276,7 @@ impl FoeAi {
             battler::Request::Turn(turn) => Some(self.turn(&mut base, &state, &turn, me, other, started)?),
             battler::Request::Switch(sw) => Some(self.replacements(&mut base, &state, &sw.needs_switch)),
             battler::Request::LearnMove(_) => Some("learnmove 4".to_owned()),
-            battler::Request::TeamPreview(tp) => Some(self.team_pick(&mut base, &state, tp.max_team_size)),
+            battler::Request::TeamPreview(tp) => Some(self.team_pick(&mut base, &state, tp.max_team_size)?),
             _ => None,
         };
         let took = started.elapsed();
@@ -522,57 +522,6 @@ impl FoeAi {
 
     /// The Pokémon to send in for each empty place: the one with the best matchup against the
     /// other side's Pokémon on the field (what it can do to them minus what they can do to it).
-    /// **Pick four** at **Team preview** (GLOSSARY.md): which of its Pokémon to bring, the
-    /// leads first, as battler's `team a b c d`. Fair: it is called on the fair copy, where the
-    /// other side's Pokémon are only what the preview shows (species, level, so their types),
-    /// with guessed moves, no item, the species' first ability; the player's picks aren't made
-    /// yet (the host asks the AI first).
-    ///
-    /// Each of its Pokémon is scored against the other side's whole team: on average how hard its
-    /// best move hits them (share of HP, at most 1) minus how hard theirs hit it, so a Pokémon
-    /// the preview shows to be badly placed stays home. The best `max` come; the leads are the
-    /// two (one in singles) with the best score plus a lead bonus for what works on turn one
-    /// (Fake Out, Intimidate, Tailwind / Trick Room, Follow Me / Rage Powder, weather abilities).
-    /// A little noise (≤ 0.04) keeps it from always bringing the same four.
-    ///
-    /// [`AiConfig::leads_with`] comes first of all, in a double battle; the rules above choose the
-    /// others. In a single battle it stands for nothing: there's no partner to lead beside.
-    fn team_pick(&mut self, base: &mut Battle, state: &State, max: Option<usize>) -> String {
-        let mine: Vec<&MonView> = state.side(0).collect();
-        let theirs: Vec<&MonView> = state.side(1).collect();
-        let max = max.unwrap_or(mine.len()).min(mine.len());
-        // Rust note: `collect` into a Vec of tuples; `as f32` turns a count into a decimal.
-        let mut scored: Vec<(f32, f32, usize)> = Vec::new(); // (score, lead score, team position)
-        for m in &mine {
-            let mut sum = 0.0;
-            for t in &theirs {
-                let give = best_hit(base, state, m, t).min(1.0);
-                let take = best_hit(base, state, t, m).min(1.0);
-                sum += give - take;
-            }
-            let score = sum / theirs.len().max(1) as f32 + 0.04 * (self.rng.below(1000) as f32 / 1000.0);
-            scored.push((score, score + lead_bonus(m), m.team_position));
-        }
-        let always = self.config.leads_with.filter(|_| state.places > 1);
-        // the ones it brings: the one it always leads with, then the best by score
-        // Rust note: tuples compare left to right and `false` sorts before `true`, so
-        // "isn't the one" puts the one first.
-        scored.sort_by(|a, b| (Some(a.2) != always).cmp(&(Some(b.2) != always)).then(b.0.total_cmp(&a.0)));
-        scored.truncate(max);
-        // the leads first (best lead score), then the rest by score
-        let leads = state.places.min(scored.len());
-        let mut by_lead = scored.clone();
-        by_lead.sort_by(|a, b| (Some(a.2) != always).cmp(&(Some(b.2) != always)).then(b.1.total_cmp(&a.1)));
-        let mut order: Vec<usize> = by_lead.iter().take(leads).map(|s| s.2).collect();
-        for s in &scored {
-            if !order.contains(&s.2) {
-                order.push(s.2);
-            }
-        }
-        let words: Vec<String> = order.iter().map(std::string::ToString::to_string).collect();
-        format!("team {}", words.join(" "))
-    }
-
     fn replacements(&mut self, base: &mut Battle, state: &State, needs: &[usize]) -> String {
         let mut taken: Vec<usize> = Vec::new();
         let mut out = Vec::new();
@@ -598,25 +547,6 @@ impl FoeAi {
 }
 
 // --- the rules of thumb (also the Gym's first guess at what's good) ------------------------------
-
-/// What a Pokémon does well on the first turn out, for choosing leads at Team preview.
-fn lead_bonus(mon: &MonView) -> f32 {
-    let mut bonus = 0.0;
-    for mv in &mon.moves {
-        bonus += match mv.id.as_str() {
-            "fakeout" => 0.3,
-            "tailwind" | "trickroom" => 0.25,
-            "followme" | "ragepowder" => 0.2,
-            _ => 0.0,
-        };
-    }
-    bonus
-        + match mon.ability.as_str() {
-            "intimidate" => 0.3,
-            "drizzle" | "drought" | "sandstream" | "snowwarning" => 0.3,
-            _ => 0.0,
-        }
-}
 
 /// Stat stage → multiplier (+1 = 1.5×, −1 = 2/3×).
 fn stage(n: i8) -> f32 {
@@ -817,13 +747,14 @@ fn move_value(
         let high = mon.boosts.atk.max(mon.boosts.spa) >= 2;
         return if threatened || hp < 0.5 || high { 0.0 } else { 0.25 + 0.05 * mv.self_boost as f32 };
     }
-    if let Some(status) = &mv.status {
+    if let Some(status) = mv.status.as_deref().or(mv.volatile.as_deref().filter(|v| *v == DROWSY)) {
         let Some(t) = target.or_else(|| foes.first().copied()) else { return 0.0 };
-        if t.side == mon.side || t.status.is_some() || status_immune(battle, status, t) {
+        if t.side == mon.side || t.status.is_some() || drowsy(t) || status_immune(status, t) {
             return -0.3; // a wasted turn
         }
-        let v = match status.as_str() {
+        let v = match status {
             "slp" => 0.55,
+            DROWSY => 0.45, // sleep a turn later, and it may switch out of it
             "par" => 0.35,
             "brn" => {
                 if t.stats.atk >= t.stats.spa {
@@ -852,16 +783,22 @@ fn foes_threat(battle: &mut Battle, state: &State, def: &MonView) -> f32 {
     state.active(1 - def.side).map(|m| best_hit(battle, state, def, m)).fold(0.0, f32::max).min(1.0)
 }
 
+/// battler's volatile condition of a Pokémon that Yawn puts to sleep at the end of the next turn.
+const DROWSY: &str = "yawn";
+
+fn drowsy(mon: &MonView) -> bool {
+    mon.volatiles.iter().any(|v| v == DROWSY)
+}
+
 /// Types that a status can't touch (a Fire type isn't burnt, …).
-fn status_immune(battle: &mut Battle, status: &str, t: &MonView) -> bool {
+fn status_immune(status: &str, t: &MonView) -> bool {
     let has = |ty: Type| t.types.contains(&ty);
-    let _ = battle;
     match status {
         "brn" => has(Type::Fire),
         "par" => has(Type::Electric),
         "psn" | "tox" => has(Type::Poison) || has(Type::Steel),
         "frz" => has(Type::Ice),
-        "slp" => matches!(t.ability.as_str(), "insomnia" | "vitalspirit"),
+        "slp" | DROWSY => matches!(t.ability.as_str(), "insomnia" | "vitalspirit"),
         _ => false,
     }
 }
@@ -961,9 +898,13 @@ fn evaluate(state: &State, w: &Weights) -> f32 {
                 }
                 Some("tox") => 0.2,
                 Some("psn") => 0.12,
+                // asleep a turn from now (which the one turn ahead doesn't reach), or it switches
+                // out and loses its turn
+                None if drowsy(m) && !status_immune(DROWSY, m) => 0.2,
                 _ => 0.0,
             };
-            v -= status * w.status;
+            // by its HP: a Pokémon about to go down is worth finishing off, not keeping asleep
+            v -= status * w.status * m.hp_frac();
             if m.active.is_some() {
                 let b = &m.boosts;
                 let attack = b.atk.max(b.spa).clamp(-6, 6) as f32;

@@ -8,11 +8,12 @@
 //! Needs `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
+use duo_engine::affixes::Affixes;
 use duo_engine_host::host::*;
 use duo_engine_host::link::game::*;
 use duo_engine_host::link::{EngineState, Link, LinkSettings, Mode, REFUSE_WAIT_FRAMES, SCAN_FRAMES, popups};
 use duo_engine_host::mailbox::*;
-use duo_engine_host::scq::{self, id::*};
+use duo_engine_host::scq::{self, AffixAct, id::*};
 use duo_reader::save::read_record;
 
 mod pretend;
@@ -356,7 +357,11 @@ fn a_wild_drop_goes_through_request_3_and_a_full_bag_doesnt_end_the_battle() {
     let (engine, data) = loaded();
     let ready = EngineState::Ready(&engine, &data);
     for bag_full in [false, true] {
-        let rarity = duo_engine::affixes::roll_set(4, &[0], &mut duo_engine::affixes::Dice::new(1));
+        let rarity = duo_engine::affixes::roll_set(
+            4,
+            &duo_engine::affixes::Holder { own_types: &[0], ..Default::default() },
+            &mut duo_engine::affixes::Dice::new(1),
+        );
         let foe = GameMon { affixes: rarity, ..patrat(12, 3) };
         let mut game = Game::new(vec![tepig(0, 60)], vec![foe], 1, vec![vec![Act::Fight(0, 1)]; 8]);
         game.zone = Some(128);
@@ -395,6 +400,40 @@ fn the_mega_button_reaches_the_battle() {
     let Some(Request::Send { cmd: ACMD_SERVER_COMMANDS, data, .. }) = ds.requests.last() else { panic!() };
     let turn = scq::decode(data).unwrap();
     assert!(turn.contains(&(CHANGE_FORM, vec![0, 1])), "{}", scq::show(&turn));
+}
+
+/// The commands of the last queue handed to the game, with its size in bytes.
+fn last_queue(ds: &Ds<Game>) -> (Vec<scq::Command>, u32) {
+    let last = ds.requests.iter().rev().find_map(|r| match r {
+        Request::Send { cmd: ACMD_SERVER_COMMANDS, data, .. } => Some(data),
+        _ => None,
+    });
+    let data = last.expect("server commands were sent");
+    (scq::decode(data).unwrap(), data.len() as u32)
+}
+
+#[test]
+fn an_affix_acts_when_the_client_has_read_that_far() {
+    let (engine, data) = loaded();
+    let ready = EngineState::Ready(&engine, &data);
+    // a wild Pokémon touched by Dialga (id 1), which acts as it comes out: in the opening
+    let mut dialga = patrat(12, 3);
+    dialga.affixes = Affixes { rarity: 1, ids: vec![1], ..Default::default() };
+    let game = Game::new(vec![tepig(0, 30)], vec![dialga], 1, vec![]);
+    let mut ds = Ds::new(game, SETUP_WILD, RULE_SINGLE);
+    let mut link = link();
+    ds.start_battle();
+    ds.frames_until(&mut link, ready, 100, |ds, _| ds.clients.commands.contains(&ACMD_SERVER_COMMANDS));
+    let (commands, size) = last_queue(&ds);
+    assert!(commands.iter().any(|c| c.0 == SET_MESSAGE), "its name is said: {}", scq::show(&commands));
+    assert_eq!(link.take_affix_acts(), [], "the client hasn't taken the commands yet");
+    ds.client_queue(size, 0);
+    ds.frame(&mut link, ready, Mode::Engine);
+    assert_eq!(link.take_affix_acts(), [], "nor read any");
+    ds.client_queue(size, size);
+    ds.frame(&mut link, ready, Mode::Engine);
+    assert_eq!(link.take_affix_acts(), [AffixAct { pokemon: 12, affix: 1, changed: 1, spent: false }]);
+    assert_eq!(link.take_affix_acts(), [], "each is handed out once");
 }
 
 #[test]
@@ -588,6 +627,30 @@ fn the_team_preview_shows_our_nicknames_from_the_party_records() {
     assert_eq!(&p.ours[0].nick[..name.len()], &name[..]);
     assert_eq!(p.ours[0].nick[name.len()], 0, "0-ended");
     assert_eq!(p.ours[1].nick, [0; 11], "not nicknamed: none");
+}
+
+/// An Egg's nickname and species stay a secret, though the game's memory has both.
+#[test]
+fn the_team_preview_says_egg_and_nothing_else_about_it() {
+    let (engine, data) = loaded();
+    let ready = EngineState::Ready(&engine, &data);
+    let mut ds = cheren();
+    ds.clients.mons[0][4].egg = true;
+    let mut link = link();
+    ds.start_battle();
+    for _ in 0..5 {
+        ds.frame(&mut link, ready, Mode::Engine);
+    }
+    let p = link.team_preview();
+    assert_eq!((p.status, p.pick, p.our_count), (1, 4, 6));
+    let eggs: Vec<bool> = p.ours.iter().map(|m| m.egg).collect();
+    assert_eq!(eggs, [false, false, false, false, true, false]);
+    assert_eq!((p.ours[4].species, p.ours[4].level, p.ours[4].max_hp, p.ours[4].nick), (0, 0, 0, [0; 11]));
+    link.send_team_preview(&[4, 0, 1, 2]);
+    ds.frame(&mut link, ready, Mode::Engine);
+    let p = link.team_preview();
+    assert_eq!((p.status, p.last_send), (1, 0));
+    assert!(p.error.contains("Egg"), "{}", p.error);
 }
 
 #[test]

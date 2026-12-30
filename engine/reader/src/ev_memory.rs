@@ -12,7 +12,8 @@
 
 /// How many bytes the memory takes.
 pub const BYTES: usize = 5;
-/// EVs are remembered in steps of this many, rounded down: the stat formula counts them in fours.
+/// EVs are remembered in steps of this many: the stat formula counts them in fours. Rounded up, so
+/// a stat lowered from 1 EV gets it back (up to 3 more than it had).
 pub const STEP: u8 = 4;
 /// The top four bits when the bytes are ours.
 const MARK: u64 = 0x9;
@@ -31,9 +32,10 @@ pub fn unpack(bytes: [u8; BYTES]) -> [u8; 6] {
     std::array::from_fn(|stat| (word >> (STAT_BITS * stat as u32) & STAT_MASK) as u8 * STEP)
 }
 
-/// The bytes that remember these EVs (each rounded down to a [`STEP`]; 252 at most).
+/// The bytes that remember these EVs (each rounded up to a [`STEP`]; 252 at most).
 pub fn pack(evs: [u8; 6]) -> [u8; BYTES] {
-    let steps = evs.iter().rev().fold(0u64, |w, &ev| w << STAT_BITS | u64::from(ev / STEP));
+    let step = |ev: u8| u64::from(ev.div_ceil(STEP)).min(STAT_MASK); // (an old save's 255 is 252)
+    let steps = evs.iter().rev().fold(0u64, |w, &ev| w << STAT_BITS | step(ev));
     let word = MARK << MARK_SHIFT | steps;
     std::array::from_fn(|k| (word >> (8 * k)) as u8)
 }
@@ -58,13 +60,13 @@ mod tests {
     /// The bytes themselves: tests/test_mon_evs_code.py holds the game's code to the same ones.
     #[test]
     fn the_layout_is_fixed() {
-        assert_eq!(pack([252, 0, 4, 128, 60, 248]), [0x3F, 0x10, 0x80, 0x8F, 0x9F]);
+        assert_eq!(pack([252, 0, 4, 128, 57, 248]), [0x3F, 0x10, 0x80, 0x8F, 0x9F]);
         assert_eq!(pack([0; 6]), [0, 0, 0, 0, 0x90]);
     }
 
     #[test]
-    fn a_number_between_steps_rounds_down() {
-        assert_eq!(unpack(pack([30, 3, 255, 1, 4, 7])), [28, 0, 252, 0, 4, 4]);
+    fn a_number_between_steps_rounds_up() {
+        assert_eq!(unpack(pack([30, 3, 255, 1, 4, 7])), [32, 4, 252, 4, 4, 8]);
     }
 
     #[test]

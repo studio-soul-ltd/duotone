@@ -3,7 +3,7 @@
 // post only. In our melonDS (DUO_HAS_FX, IronFx effect 2 = time, 3 = rift; IronLeave.cpp starts
 // it when the game's script says so, src/events/zz_areas.py trainers_leave): duo_focus = the
 // middle of the trainer's sprite (uv, (0,0) bottom-left), duo_progress 0..1 through the effect,
-// duo_time = seconds since it started, duo_spot_info[0] = (the sprite's height in screen heights;
+// duo_time = seconds since it started, duo_leave = (the sprite's height in screen heights;
 // the progress where the game deletes the character underneath; a seed 0..1; the length in s).
 // Before that moment the sprite is warped (it's still drawn), after it the background shows
 // where it stood, so the effect peaks there and covers the swap. Map Studio, which has no effect
@@ -26,9 +26,9 @@ TLState tl_state() {
     s.focus = duo_focus;
     s.p = duo_progress;
     s.t = duo_time;
-    s.size = max(duo_spot_info[0].x, 0.02);
-    s.hideAt = duo_spot_info[0].y;
-    s.seed = duo_spot_info[0].z;
+    s.size = max(duo_leave.x, 0.02);
+    s.hideAt = duo_leave.y;
+    s.seed = duo_leave.z;
     s.rift = duo_effect == 3;
 #else
     float loopT = mod(duo_time, 4.0);

@@ -23,6 +23,7 @@ pub mod party;
 pub mod party_tier;
 pub mod record;
 pub mod run_effects;
+pub mod stats;
 
 use std::path::Path;
 

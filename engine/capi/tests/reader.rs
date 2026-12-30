@@ -3,7 +3,7 @@
 
 use std::ffi::{c_int, c_void};
 
-use duo_engine::affixes::Affixes;
+use duo_engine::affixes::{self, Affixes};
 use duo_engine::party::{MoveSlot, PartyMon, Stats};
 use duo_engine_c::*;
 use duo_reader::bytes::put32;
@@ -36,7 +36,13 @@ fn tepig() -> PartyMon {
         experience: 400,
         hp: 21,
         ball: 4,
-        affixes: Affixes { rarity: 2, ids: vec![1], veteran_type: None },
+        affixes: Affixes {
+            rarity: 2,
+            ids: vec![1],
+            grades: vec![],
+            veteran_type: None,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -68,7 +74,8 @@ fn name(units: &[u16]) -> String {
 
 const TABLES: &str = "T\t0\tNormal\nT\t9\tFire\nS\t498\tTepig\nY\t498\t9 9\nB\t498\t65 63 45 45 45 45\nW\t498\t3\n\
     M\t52\tEmber\t9\tspecial\t40\tadjacent\t100\t25\t0\tMay burn.\nI\t155\tOran Berry\tRestores 10 HP.\t20\t1\n\
-    K\t66\tBlaze\nZ\t29\t12\tRoute 19\nE\t12\t0\tgrass\t506\t2\t4\t40\nR\t29\t734,736\nL\t0\t17\t156\nH\t1025\t621\n";
+    K\t66\tBlaze\nZ\t29\t12\tRoute 19\nE\t12\t0\tgrass\t506\t2\t4\t40\nR\t29\t734,736\nL\t0\t17\t156\n\
+    A\t1\tprefix\trare\tTitled\tFirst line,\\nsecond line.\tDialga's Champion\nA\t2\tsuffix\tcommon\tPlain\tWords.\nH\t1025\t621\n";
 
 #[test]
 fn a_party_a_box_and_the_names_through_the_c_api() {
@@ -102,20 +109,31 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
         // the party as co-op sends it, found from the player state, and the same print for its bytes
         let state = MAIN_RAM + 0x1000 + GameData::PLAYER_STATE;
         put32(&mut ram, 0x1000 + GameData::PARTY_POINTER as usize, party_addr);
-        let (mut records, mut print) = (vec![0u8; PARTY_RECORDS_BYTES], 0);
+        let (mut records, mut print, mut able) = (vec![0u8; PARTY_RECORDS_BYTES], 0, 0);
         // (the stamp is the game's: src/code/coop/party_stamp.h)
         let stamp = duo_reader::shared_party::stamp(
             &ram[(party_addr - MAIN_RAM) as usize + 8..][..PARTY_RECORDS_BYTES / 3],
         );
-        assert_eq!(duo_party_read(&mem, state, stamp ^ 1, records.as_mut_ptr(), &mut print), -1, "half open");
-        assert_eq!(duo_party_read(&mem, state, stamp, records.as_mut_ptr(), &mut print), 2);
+        assert_eq!(
+            duo_party_read(&mem, state, stamp ^ 1, records.as_mut_ptr(), &mut print, &mut able),
+            -1,
+            "half open"
+        );
+        assert_eq!(duo_party_read(&mem, state, stamp, records.as_mut_ptr(), &mut print, &mut able), 2);
         let first = PartyBytes::from_party_mon(0x1234_5678, &tepig(), 24).encode();
         assert_eq!(records[..first.len()], first);
         assert_ne!(print, 0);
+        assert_eq!(able, 2);
         assert_eq!(duo_party_print(records.as_ptr(), 2), print);
         assert_ne!(duo_party_print(records.as_ptr(), 1), print);
         assert_eq!(duo_party_print(records.as_ptr(), 7), 0);
-        assert_eq!(duo_party_read(&mem, 0, stamp, records.as_mut_ptr(), &mut print), -1, "not on a map");
+        assert_eq!(duo_party_able(records.as_ptr(), 2), 2);
+        assert_eq!(duo_party_able(records.as_ptr(), 7), -1);
+        assert_eq!(
+            duo_party_read(&mem, 0, stamp, records.as_mut_ptr(), &mut print, &mut able),
+            -1,
+            "not on a map"
+        );
 
         // a record's bytes changed (the EV training, the tests' party boost): EVs, then a level
         let mut rec = PartyBytes::from_party_mon(0x1234_5678, &tepig(), 24).encode();
@@ -169,6 +187,13 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
         assert_eq!(text(TEXT_ITEM_DESCRIPTION, 155, &mut buf).1, "Restores 10 HP.");
         assert_eq!(text(TEXT_ZONE_PLACE, 29, &mut buf).1, "Route 19");
         assert_eq!(text(TEXT_SPECIES, 9999, &mut buf).0, 0, "none");
+        assert_eq!(text(TEXT_AFFIX_TEXT, 1, &mut buf).1, "First line,\nsecond line.");
+        assert_eq!(text(TEXT_AFFIX_SUBTITLE, 1, &mut buf), (17, "Dialga's Champion".into()));
+        assert_eq!(
+            [2, 3].map(|id| text(TEXT_AFFIX_SUBTITLE, id, &mut buf).0),
+            [0, 0],
+            "no subtitle, no affix"
+        );
         let mut small = [0 as std::ffi::c_char; 4];
         assert_eq!(text(TEXT_ITEM, 155, &mut small), (10, "Ora".into()), "cut to fit, whole length returned");
 
@@ -195,6 +220,17 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
         let mut ids = [0i32; 4];
         assert_eq!(duo_data_list(LIST_ZONE_TRAINERS, 29, ids.as_mut_ptr(), ids.len()), 2);
         assert_eq!(&ids[..2], &[734, 736]);
+
+        // what its EVs give: a Lv. 100 Tepig's 252 are 63 points with a nature that changes nothing
+        let mut trained = mons[0];
+        (trained.level, trained.nature, trained.evs) = (100, 0, [252, 252, 0, 4, 252, 0]);
+        let mut gives = [9u16; 6];
+        assert_eq!(duo_mon_ev_stats(&trained, gives.as_mut_ptr()), 1);
+        assert_eq!(gives, [63, 63, 0, 1, 63, 0]);
+        trained.species = 1;
+        assert_eq!(duo_mon_ev_stats(&trained, gives.as_mut_ptr()), 0, "the tables don't know it");
+        assert_eq!(gives, [63, 63, 0, 1, 63, 0], "and nothing is written");
+        assert_eq!(duo_mon_ev_stats(std::ptr::null(), gives.as_mut_ptr()), 0);
 
         // a changed file: reloaded now; a broken one is refused and the old names stay
         std::fs::write(dir.join("battle_data.tsv"), TABLES.replace("Tepig", "Pignite")).unwrap();
@@ -224,13 +260,14 @@ fn a_party_a_box_and_the_names_through_the_c_api() {
 #[test]
 fn the_structs_are_laid_out_as_duo_engine_h_says() {
     // the offsets a C compiler gives duo_engine.h's structs (checked with cc, 2026-12-07)
-    assert_eq!(std::mem::size_of::<DuoMon>(), 152);
+    assert_eq!(std::mem::size_of::<DuoMon>(), 160);
     assert_eq!(std::mem::offset_of!(DuoMon, species), 16);
     assert_eq!(std::mem::offset_of!(DuoMon, nickname), 54);
     assert_eq!(std::mem::offset_of!(DuoMon, form), 96);
     assert_eq!(std::mem::offset_of!(DuoMon, veteran_type), 104);
     assert_eq!(std::mem::offset_of!(DuoMon, met_date), 114);
     assert_eq!(std::mem::offset_of!(DuoMon, prefixes), 142);
+    assert_eq!(std::mem::offset_of!(DuoMon, prefix_grades), 150);
     assert_eq!(std::mem::size_of::<DuoMoveFacts>(), 8);
     assert_eq!(std::mem::size_of::<DuoSpeciesFacts>(), 9);
     assert_eq!(std::mem::size_of::<DuoItemFacts>(), 8);
@@ -239,21 +276,131 @@ fn the_structs_are_laid_out_as_duo_engine_h_says() {
     assert_eq!(std::mem::size_of::<DuoGameMemory>(), 3 * std::mem::size_of::<usize>());
 }
 
-/// The Stats pages' call: the Swift (27) changes the Speed and is named for it; no affixes change
-/// nothing; a null pointer is refused.
-#[test]
-fn the_app_gets_a_pokemons_stats_with_its_affixes() {
-    let stats = [40u16, 30, 31, 80, 33, 34];
-    let (mut out, mut by) = ([0u16; 6], [9u8; 6]);
-    // SAFETY: every pointer is to a live array of the size the call asks for, or null where said.
+/// A record of Bacon with the Swift (27) at `grade` as written (0 = none) and these Speed EVs.
+fn decoded(grade: u8, speed_evs: u16) -> DuoMon {
+    let affixes =
+        Affixes { rarity: 1, ids: vec![27], grades: vec![grade], veteran_type: None, ..Default::default() };
+    let mon = PartyMon { affixes, evs: Stats { spe: speed_evs, ..Default::default() }, ..tepig() };
+    let record = PartyBytes::from_party_mon(0x1234_5678, &mon, 24).encode();
+    // SAFETY: a zeroed DuoMon is a valid one (plain numbers), and the call fills it from 220 bytes.
     unsafe {
-        let ids = [27u8];
-        assert_eq!(duo_affix_stats(ids.as_ptr(), 1, stats.as_ptr(), out.as_mut_ptr(), by.as_mut_ptr()), 1);
-        assert_eq!(out, [40, 30, 31, 92, 33, 34]);
-        assert_eq!(by, [0, 0, 0, 27, 0, 0]);
-        let none = std::ptr::null();
-        assert_eq!(duo_affix_stats(none, 0, stats.as_ptr(), out.as_mut_ptr(), by.as_mut_ptr()), 0);
-        assert_eq!((out, by), (stats, [0; 6]));
-        assert_eq!(duo_affix_stats(none, 1, stats.as_ptr(), out.as_mut_ptr(), by.as_mut_ptr()), -1);
+        let mut out = std::mem::zeroed::<DuoMon>();
+        assert_eq!(duo_reader_decode(record.as_ptr(), record.len(), &mut out), 1);
+        out
     }
+}
+
+/// Affix grades for the screens (docs/BATTLE_ENGINE.md "Affix grades", "For the screens"): the
+/// grade beside each id, the stats at that grade with the player's EVs counted or not, and each
+/// number split into what the grade gives and what the EVs add.
+#[test]
+fn the_app_gets_a_pokemons_grades_and_what_its_evs_add() {
+    // a record from before grades reads as the grade the Swift always had (2); a written one as is
+    let grades = [0u8, 1, 2, 3]
+        .map(|written| decoded(written, 0).prefix_grades[0].max(decoded(written, 0).suffix_grades[0]));
+    assert_eq!(grades, [2, 1, 2, 3]);
+    let speed_with = |grade: u8, evs: u16, count: c_int| {
+        let mut mon = decoded(grade, evs);
+        mon.stats = [40, 30, 31, 80, 33, 34];
+        let (mut out, mut by) = ([0u16; 6], [9u8; 6]);
+        // SAFETY: a live DuoMon and arrays of the 6 entries the call asks for.
+        let changed = unsafe { duo_mon_affix_stats(&mon, count, out.as_mut_ptr(), by.as_mut_ptr()) };
+        assert_eq!((changed, by), (1, [0, 0, 0, 27, 0, 0]));
+        assert_eq!((out[0], out[1], out[2], out[4], out[5]), (40, 30, 31, 33, 34), "only the Speed");
+        out[3]
+    };
+    // Speed 80 × 11/10, 23/20, 6/5 by grade; from before grades as 0.2.x showed it (92)
+    assert_eq!([1, 2, 3, 0].map(|grade| speed_with(grade, 0, 1)), [88, 92, 96, 92]);
+    // the player's EVs: half-way to the next grade at 126, the next grade at 252 (and 5/4 at 3)
+    assert_eq!([0, 126, 252].map(|evs| speed_with(1, evs, 1)), [88, 90, 92]);
+    assert_eq!(speed_with(3, 252, 1), 100);
+    // not a player's own Pokémon: its EVs count for nothing
+    assert_eq!(speed_with(1, 252, 0), 88);
+
+    // the numbers, split
+    let strengths = |mon: &DuoMon, count: c_int| -> serde_json::Value {
+        // SAFETY: a live DuoMon; the string is ours until freed.
+        unsafe {
+            let text = duo_mon_affix_strengths(mon, count);
+            let json = std::ffi::CStr::from_ptr(text).to_str().unwrap().to_owned();
+            duo_string_free(text);
+            serde_json::from_str(&json).unwrap()
+        }
+    };
+    let ratio = |num: u64, den: u64| serde_json::json!({"num": num, "den": den});
+    let own = strengths(&decoded(2, 126), 1);
+    assert_eq!(own.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&own[0]["id"], &own[0]["grade"], &own[0]["grades"], &own[0]["evs"]),
+        (&27.into(), &2.into(), &3.into(), &126.into())
+    );
+    assert_eq!(own[0]["ev_stats"], serde_json::json!(["spe"]));
+    let factor = &own[0]["numbers"][0];
+    assert_eq!(factor["name"], "factor");
+    assert_eq!(
+        (&factor["grade"], &factor["now"], &factor["most"]),
+        (&ratio(23, 20), &ratio(47, 40), &ratio(6, 5))
+    );
+    assert_eq!(
+        (&own[0]["name"], &own[0]["split"]),
+        (
+            &format!("{} II", affixes::table().get(27).unwrap().name).into(),
+            &"15% + 2.5% from Speed EVs".into()
+        )
+    );
+    assert!(own[0]["detail"].as_str().unwrap().contains("17.5%"), "{}", own[0]["detail"]);
+    assert_eq!((&own[0]["now"], &own[0]["most"]), (&"17.5%".into(), &"20%".into()), "for the EVs page");
+    let others = strengths(&decoded(2, 126), 0);
+    assert_eq!(others[0]["split"], "", "no EVs of others are said");
+    assert_eq!((&others[0]["evs"], &others[0]["numbers"][0]["now"]), (&0.into(), &ratio(23, 20)));
+    // SAFETY: null is allowed and answered with null / -1.
+    unsafe {
+        assert!(duo_mon_affix_strengths(std::ptr::null(), 1).is_null());
+        let mut out = [0u16; 6];
+        assert_eq!(duo_mon_affix_stats(std::ptr::null(), 1, out.as_mut_ptr(), std::ptr::null_mut()), -1);
+        // no affixes change nothing
+        let plain = DuoMon { stats: [40, 30, 31, 80, 33, 34], ..std::mem::zeroed() };
+        let mut by = [9u8; 6];
+        assert_eq!(duo_mon_affix_stats(&plain, 1, out.as_mut_ptr(), by.as_mut_ptr()), 0);
+        assert_eq!((out, by), (plain.stats, [0; 6]));
+    }
+}
+
+/// The Prodigy (docs/BATTLE_ENGINE.md "The Prodigy") through the app's calls: the stats worked out anew
+/// from its raised base stats, its last form named, and nothing of either once it is there.
+#[test]
+fn a_prodigys_stats_and_words_reach_the_app() {
+    let set = Affixes { rarity: 3, ids: vec![49], grades: vec![3], veteran_type: None, ..Default::default() };
+    let decoded = |species: u16| {
+        let mon = PartyMon { species, level: 50, nature: 0, affixes: set.clone(), ..tepig() };
+        let record = PartyBytes::from_party_mon(0x1234_5678, &mon, 24).encode();
+        // SAFETY: a zeroed DuoMon is a valid one, and the call fills it from the 220 bytes.
+        unsafe {
+            let mut out = std::mem::zeroed::<DuoMon>();
+            assert_eq!(duo_reader_decode(record.as_ptr(), record.len(), &mut out), 1);
+            // (the game's own numbers: Tepig 63 45 45 45 45, Emboar 123 65 65 100 65, IVs 31)
+            out.stats = if species == 498 { [140, 83, 65, 65, 65, 65] } else { [185, 143, 85, 85, 120, 85] };
+            out
+        }
+    };
+    let shown = |mon: &DuoMon| {
+        let (mut out, mut by) = ([0u16; 6], [9u8; 6]);
+        // SAFETY: a live DuoMon and arrays of the 6 entries the call asks for; the string is freed.
+        unsafe {
+            duo_mon_affix_stats(mon, 1, out.as_mut_ptr(), by.as_mut_ptr());
+            let text = duo_mon_affix_strengths(mon, 1);
+            let words: serde_json::Value =
+                serde_json::from_str(std::ffi::CStr::from_ptr(text).to_str().unwrap()).unwrap();
+            duo_string_free(text);
+            (out, by, words[0].clone())
+        }
+    };
+    let (stats, by, words) = shown(&decoded(498));
+    assert_eq!((stats, by), ([140, 143, 85, 85, 120, 85], [0, 49, 49, 49, 49, 49]), "Emboar's, but for HP");
+    assert_eq!(words["detail"], "Its stats, except HP, are at least as good as Emboar's.");
+    assert!(words.get("text").is_none(), "the usual words: {words}");
+    let (stats, by, words) = shown(&decoded(500));
+    assert_eq!((stats, by), ([185, 143, 85, 85, 120, 85], [0; 6]));
+    assert_eq!(words["text"], "It is at its last form, so this does nothing now.");
+    assert_eq!(words["detail"], words["text"]);
 }

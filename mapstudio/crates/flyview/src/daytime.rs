@@ -47,11 +47,30 @@ impl Daytime {
     pub fn light(self) -> &'static str {
         ["morning", "day", "evening", "night", "late_night"][self as usize]
     }
+
+    /// What it multiplies the colours by that the DS's lights shine on (red, green, blue; midday
+    /// is 1), measured from the game's field: the numbers of `sky_grade` in
+    /// `shaders/flyover_sky.glsl`. People and lamps, which the lights don't reach, keep theirs.
+    pub fn on_the_lit(self) -> [f32; 3] {
+        [[0.77, 0.77, 1.0], [1.0; 3], [0.89, 0.67, 0.52], [0.48, 0.53, 1.0], [0.46, 0.52, 1.0]][self as usize]
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sky_shader_has_the_same_light() {
+        let glsl = include_str!("../../../../shaders/flyover_sky.glsl");
+        for part in Daytime::ALL.into_iter().filter(|&p| p != Daytime::Day) {
+            let [r, g, b] = part.on_the_lit();
+            let number = crate::plan::light_number(part.light());
+            let line = format!("if (e == {number}) return vec3({r:.2}, {g:.2}, {b:.2});");
+            assert!(glsl.contains(&line), "{line}");
+        }
+        assert_eq!(Daytime::Day.on_the_lit(), [1.0; 3]);
+    }
 
     #[test]
     fn the_games_hours() {

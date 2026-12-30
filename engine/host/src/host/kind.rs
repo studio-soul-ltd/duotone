@@ -13,8 +13,9 @@
 //! script reads the result and decides what happens next, healing included (each round starts from
 //! fresh copies).
 
-use super::{ACTION_RUN, Host, Level};
+use super::{ACTION_RUN, Host, Level, Seat};
 use duo_engine::ai::Archetype;
+use duo_engine::party::TrainedBy;
 
 /// BtlSetup +0 as the game writes it. (The battles the engine doesn't play: 3 link, 4 the
 /// catching demo.)
@@ -49,6 +50,14 @@ impl Host<'_> {
 
     pub(super) fn facility(&self) -> bool {
         self.kind == BattleKind::Facility
+    }
+
+    /// Whose Pokémon a seat's are, for the EVs that make affixes stronger (docs/BATTLE_ENGINE.md
+    /// "Affix grades"): a player's are ours (a battle together puts both players' Pokémon on our
+    /// seat) and a VS opponent's. Everybody else is the game's: a trainer, a wild Pokémon, and the
+    /// partner the story gives us in a multi battle.
+    pub(super) fn trained_by(&self, seat: &Seat) -> TrainedBy {
+        if seat.ident == "me" || self.versus() { TrainedBy::Player } else { TrainedBy::Game }
     }
 
     /// Nothing is won or spent in this battle: no EXP, no EVs, no money, no Bag (a VS battle, a

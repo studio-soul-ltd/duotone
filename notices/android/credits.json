@@ -1,5 +1,5 @@
 {
-  "_about": "Text source of the in-app \"Credits & licences\" page (Options -> More -> Credits: menu screen 51, melonDS MenuCredits.cpp, docs/MENUS.md) and the download page's credits. tools/release/notices.py copies it into every bundle as credits.json with only that platform's items (an item's \"platforms\" limits it; none = all) and the build's tag. Plain words, the user's voice (docs/legal/licences.md \"Draft: Credits & licences\"). <placeholders> are filled before release.",
+  "_about": "Text source of the in-app \"Credits & licences\" page (Options -> More -> Credits: menu screen 51, melonDS MenuCredits.cpp, docs/MENUS.md) and the download page's credits. tools/release/notices.py copies it into every bundle as credits.json with only that platform's items (an item's \"platforms\" limits it; none = all) and the build's tag. Plain words, the user's voice (docs/legal/licences.md \"Draft: Credits & licences\"). <placeholders> are filled before release. An item's \"row\" = what the app's new look says in its list where that is shorter than the card (name, value: who, licence, help: two lines at most with the link; false: it stands elsewhere on the page).",
   "version": 1,
   "title": "Credits & licences",
   "sections": [
@@ -10,11 +10,22 @@
           "text": "A free fan project. Not affiliated with or endorsed by Nintendo, Game Freak, Creatures or The Pokémon Company."
         },
         {
-          "text": "You need your own copy of Pokémon Black 2 (US) to play. Duotone builds the game from it on your device and contains none of the original game's files."
+          "text": "You need your own copy of Pokémon Black 2 (US) to play. Duotone builds the game from it on your device and contains none of the original game's files.",
+          "row": {
+            "name": "YOUR OWN COPY",
+            "value": "Pokémon Black 2 (US)",
+            "help": "Duotone builds the game from your own copy, on your device.\nIt contains none of the original game's files."
+          }
         },
         {
           "text": "Duotone's own code is free software under the GNU GPL version 3 or later.",
-          "link": "https://github.com/studio-soul-ltd/duotone"
+          "link": "https://github.com/studio-soul-ltd/duotone",
+          "row": {
+            "name": "SOURCE CODE",
+            "value": "Studio Soul Ltd",
+            "licence": "GPL-3.0 or later",
+            "help": "Duotone's own code is free software."
+          }
         }
       ]
     },
@@ -26,7 +37,10 @@
           "by": "Arisotura and the melonDS team",
           "licence": "GPL-3.0",
           "text": "Duotone's app is a modified melonDS: 1.1 + Duotone's changes (studio-soul-ltd/melonDS). Its full source is public.",
-          "link": "https://github.com/melonDS-emu/melonDS"
+          "link": "https://github.com/melonDS-emu/melonDS",
+          "row": {
+            "help": "Duotone's app is a modified melonDS. Its full source is public."
+          }
         },
         {
           "name": "battler",
@@ -40,7 +54,17 @@
           "by": "GGBotNet",
           "licence": "SIL Open Font License 1.1",
           "text": "The pixel font.",
-          "link": "https://ggbot.itch.io/pixelbasel-font"
+          "link": "https://ggbot.itch.io/pixelbasel-font",
+          "row": {
+            "licence": "OFL 1.1"
+          }
+        },
+        {
+          "name": "Fixed",
+          "by": "the X Window System",
+          "licence": "public domain",
+          "text": "The font of the page that connects your game to Discord.",
+          "link": "https://gitlab.freedesktop.org/xorg/font/misc-misc"
         },
         {
           "name": "Qt",
@@ -77,7 +101,12 @@
           "licence": "MIT"
         },
         {
-          "text": "And the other libraries and Rust crates listed in the licences file."
+          "text": "And the other libraries and Rust crates listed in the licences file.",
+          "row": {
+            "name": "Other libraries",
+            "value": "See LICENCES",
+            "help": "The other libraries and Rust crates are listed in the licences file."
+          }
         }
       ]
     },
@@ -88,7 +117,11 @@
           "name": "Gen 6+ sprites",
           "by": "the Smogon Sprite Project contributors",
           "text": "Battle sprites and the menu icons made from them, #650 onwards and newer forms. From the X/Y Sprite Project and the Smogon Sprite Project.",
-          "link": "https://www.smogon.com/forums/threads/x-y-sprite-project.3486712/"
+          "link": "https://www.smogon.com/forums/threads/x-y-sprite-project.3486712/",
+          "row": {
+            "value": "Smogon Sprite Project",
+            "help": "Battle sprites and icons, #650 onwards and newer forms.\nEach artist is named on the SPRITE ARTISTS tab."
+          }
         },
         {
           "name": "Pidove",
@@ -97,7 +130,18 @@
           "link": "https://www.deviantart.com/powercristal"
         },
         {
-          "text": "Each artist is named on the Sprite artists tab."
+          "name": "Controller buttons",
+          "by": "greatdocbrown",
+          "licence": "CC0 1.0",
+          "text": "The button pictures on the Keys and buttons page, from the Gamepad UI / Controller Prompts Pack, recoloured by us.",
+          "link": "https://greatdocbrown.itch.io/gamepad-ui",
+          "row": {
+            "help": "The button pictures on the Keys and buttons page, recoloured by us."
+          }
+        },
+        {
+          "text": "Each artist is named on the Sprite artists tab.",
+          "row": false
         }
       ]
     },
@@ -106,14 +150,563 @@
       "items": [
         {
           "text": "Every component's licence and copyright notice: THIRD_PARTY_NOTICES.txt and the LICENSES folder in Duotone's files.",
-          "file": "THIRD_PARTY_NOTICES.txt"
+          "file": "THIRD_PARTY_NOTICES.txt",
+          "row": {
+            "name": "Every licence",
+            "value": "THIRD_PARTY_NOTICES.txt"
+          }
         },
         {
-          "text": "Pokémon and all related names are trademarks of Nintendo, Game Freak, Creatures and The Pokémon Company."
+          "text": "Pokémon and all related names are trademarks of Nintendo, Game Freak, Creatures and The Pokémon Company.",
+          "row": {
+            "name": "Trademarks",
+            "value": "Nintendo and others"
+          }
+        }
+      ]
+    },
+    {
+      "heading": "Walking Pokémon",
+      "items": [
+        {
+          "text": "The Pokémon from #494 on that walk behind you, and the faces of all of them when you talk to them, were drawn by the artists of PMD Sprite Collab, changed to fit Duotone. Free to use with credit, never for money: under CC BY-NC 4.0, the older ones under PMDCollab's own two licences. The other walking Pokémon are the original game's.",
+          "link": "https://sprites.pmdcollab.org/"
+        },
+        {
+          "name": "\"motherhenna(Helen)\"",
+          "text": "Jolteon, Dragonite"
+        },
+        {
+          "name": "0palite",
+          "text": "Charmeleon, Charizard, Kadabra, Meganium, Typhlosion, Espeon, Sceptile, Delcatty, Crawdaunt, Empoleon, Scolipede, Zoroark"
+        },
+        {
+          "name": "3Monika4",
+          "text": "Raichu"
+        },
+        {
+          "name": "<ElGian>",
+          "text": "Crobat, Metang, Bergmite"
+        },
+        {
+          "name": "A_Lettuce",
+          "text": "Shieldon"
+        },
+        {
+          "name": "AlexGroeger",
+          "text": "Dragonite"
+        },
+        {
+          "name": "Angels-Snack",
+          "text": "Elekid"
+        },
+        {
+          "name": "Ariakyu",
+          "text": "Meloetta"
+        },
+        {
+          "name": "Aviivix",
+          "text": "Lileep, Diggersby, Fletchinder, Furfrou, Inkay"
+        },
+        {
+          "name": "Axcel",
+          "text": "Poliwag, Fletchling"
+        },
+        {
+          "name": "Azifel",
+          "text": "Noibat"
+        },
+        {
+          "name": "baronessfaron",
+          "text": "Caterpie, Metapod, Raticate, Ninetales, Persian, Mankey, Arcanine, Kadabra, Golem, Ponyta, Rapidash, Seel, Gengar, Onix, Kingler, Goldeen, Gyarados, Vaporeon, Jolteon, Flareon, Mewtwo, Mew, Cleffa, Togepi, Aipom, Espeon, Murkrow, Ursaring, Grovyle, Sceptile, Lombre, Pelipper, Ralts, Masquerain, Ninjask, Makuhita, Delcatty, Mawile, Lairon, Aggron, Electrike, Carvanha, Sharpedo, Cacturne, Corphish, Cradily, Shuppet, Banette, Duskull, Dusclops, Chimecho, Absol, Wynaut, Clamperl, Monferno, Roserade, Bastiodon, Vespiquen, Pachirisu, Cherubi, Cherrim, Mismagius, Honchkrow, Spiritomb, Hippowdon, Toxicroak, Magnezone, Leafeon, Gallade, Froslass, Uxie, Mesprit, Azelf, Palkia, Regigigas, Cresselia, Darkrai, Arceus, Victini, Pignite, Dewott, Patrat, Watchog, Lillipup, Herdier, Purrloin, Liepard, Simisage, Panpour, Munna, Musharna, Excadrill, Audino, Swadloon, Leavanny, Venipede, Whimsicott, Lilligant, Krookodile, Maractus, Scrafty, Yamask, Cofagrigus, Zorua, Zoroark, Minccino, Cinccino, Gothita, Gothorita, Gothitelle, Vanillite, Vanilluxe, Deerling, Sawsbuck, Escavalier, Joltik, Klink, Klinklang, Litwick, Lampent, Chandelure, Haxorus, Beartic, Cryogonal, Accelgor, Mienshao, Golett, Golurk, Pawniard, Rufflet, Vullaby, Heatmor, Durant, Zweilous, Hydreigon, Larvesta, Virizion, Zekrom, Keldeo, Meloetta, Quilladin, Braixen, Delphox, Froakie, Frogadier, Bunnelby, Scatterbug, Spewpa, Litleo, Flabébé, Floette, Florges, Pancham, Furfrou, Espurr, Doublade, Aegislash, Spritzee, Aromatisse, Swirlix, Slurpuff, Inkay, Malamar, Binacle, Skrelp, Dragalge, Clauncher, Clawitzer, Tyrunt, Sylveon, Dedenne, Carbink, Sliggoo, Goodra, Klefki, Phantump, Trevenant, Pumpkaboo, Gourgeist, Bergmite, Avalugg, Noibat, Xerneas"
+        },
+        {
+          "name": "Blanca",
+          "text": "Dewgong, Dunsparce, Porygon2, Servine, Axew"
+        },
+        {
+          "name": "Blanky",
+          "text": "Metapod, Spearow, Venonat, Horsea, Combusken, Whismur"
+        },
+        {
+          "name": "Bluetails_the_Buizel",
+          "text": "Girafarig"
+        },
+        {
+          "name": "brookriver",
+          "text": "Tentacool, Qwilfish, Skrelp"
+        },
+        {
+          "name": "bwappi",
+          "text": "Paras, Exeggutor, Porygon2, Castform, Lillipup"
+        },
+        {
+          "name": "C_Pariah",
+          "text": "Raichu, Lapras, Bayleef, Quilava, Croconaw, Pichu, Delibird, Marshtomp, Plusle, Minun, Bagon, Luxio, Buizel, Stunky, Froakie"
+        },
+        {
+          "name": "Caitemis",
+          "text": "Kakuna, Fearow, Golduck, Tentacool, Slowbro, Drowzee, Hypno, Koffing, Magmar, Aerodactyl, Politoed, Dunsparce, Remoraid, Mightyena, Beautifly, Dustox, Swellow, Pelipper, Slakoth, Slaking, Nincada, Electrike, Swalot, Wailmer, Trapinch, Baltoy, Snorunt, Floatzel, Bonsly, Dusknoir, Herdier, Sawk, Deino, Frogadier, Litleo, Honedge, Spritzee, Carbink, Noibat"
+        },
+        {
+          "name": "CamusZekeSirius",
+          "text": "Ho-Oh, Regirock, Regice, Registeel, Kyogre, Rayquaza, Starly, Staravia, Staraptor, Dialga, Palkia, Giratina, Reshiram, Zekrom"
+        },
+        {
+          "name": "CeleryGuy",
+          "text": "Eelektross"
+        },
+        {
+          "name": "Chesyon",
+          "text": "Fletchinder"
+        },
+        {
+          "name": "chikorene",
+          "text": "Gloom, Rhyhorn, Barboach, Shellos"
+        },
+        {
+          "name": "chime",
+          "text": "Chimecho, Chingling, Bronzor, Munna, Genesect"
+        },
+        {
+          "name": "Cloudy",
+          "text": "Spearow, Skorupi, Froakie"
+        },
+        {
+          "name": "Coksi",
+          "text": "Electabuzz"
+        },
+        {
+          "name": "cosmosully",
+          "text": "Abra, Sneasel"
+        },
+        {
+          "name": "cyboy_bit",
+          "text": "Trubbish"
+        },
+        {
+          "name": "DasK",
+          "text": "Poochyena, Zigzagoon, Seviper"
+        },
+        {
+          "name": "Davilos",
+          "text": "Grovyle"
+        },
+        {
+          "name": "Deeshura",
+          "text": "Servine, Zoroark, Fraxure, Haxorus, Druddigon, Volcarona, Cobalion, Fennekin, Zygarde"
+        },
+        {
+          "name": "Dejais",
+          "text": "Volcanion"
+        },
+        {
+          "name": "Deleca7755",
+          "text": "Sentret, Jumpluff, Drifloon, Meloetta, Yveltal"
+        },
+        {
+          "name": "deltaflare",
+          "text": "Ponyta, Rapidash, Mightyena, Furfrou"
+        },
+        {
+          "name": "DeltaL",
+          "text": "Zygarde"
+        },
+        {
+          "name": "Deltex12",
+          "text": "Growlithe"
+        },
+        {
+          "name": "dmDash",
+          "text": "Gabite"
+        },
+        {
+          "name": "drawsstuff",
+          "text": "Ekans, Arbok, Drowzee, Shroomish, Skuntank"
+        },
+        {
+          "name": "Dutch-Spaniard",
+          "text": "Meowstic"
+        },
+        {
+          "name": "Emboarger",
+          "text": "Metapod, Jigglypuff, Wigglytuff, Magnemite, Snorlax, Dragonite, Scizor, Sneasel, Donphan, Shiftry, Cacnea, Grotle, Prinplup, Croagunk, Lumineon, Electivire, Serperior, Tepig, Pignite, Emboar, Sewaddle, Basculin, Ducklett, Vanillish, Stunfisk, Deino, Meloetta, Genesect, Scatterbug, Vivillon, Noibat, Xerneas, Zygarde"
+        },
+        {
+          "name": "Emitone",
+          "text": "Mime Jr."
+        },
+        {
+          "name": "Emmuffin",
+          "text": "Ivysaur, Wartortle, Blastoise, Butterfree, Arbok, Persian, Shellder, Cubone, Marowak, Tauros, Porygon, Dragonair, Sentret, Crobat, Togetic, Azumarill, Skiploom, Wooper, Quagsire, Umbreon, Murkrow, Slowking, Girafarig, Shuckle, Piloswine, Corsola, Mantine, Kingdra, Suicune, Larvitar, Swampert, Poochyena, Nuzleaf, Gardevoir, Mawile, Gulpin, Numel, Spoink, Swablu, Zangoose, Seviper, Whiscash, Claydol, Milotic, Duskull, Tropius, Absol, Wynaut, Spheal, Sealeo, Huntail, Gorebyss, Relicanth, Salamence, Metagross, Latias, Latios, Jirachi, Monferno, Infernape, Prinplup, Bidoof, Cherrim, Gastrodon, Purugly, Lucario, Hippopotas, Lickilicky, Gliscor, Cresselia, Phione, Manaphy, Snivy, Serperior, Tepig, Oshawott, Samurott, Stoutland, Liepard, Simisear, Panpour, Blitzle, Boldore, Woobat, Swoobat, Sewaddle, Swadloon, Venipede, Scolipede, Cottonee, Petilil, Lilligant, Krokorok, Darumaka, Dwebble, Crustle, Scrafty, Yamask, Archen, Garbodor, Zorua, Cinccino, Solosis, Reuniclus, Vanillish, Deerling, Emolga, Frillish, Jellicent, Klink, Klang, Klinklang, Tynamo, Eelektrik, Eelektross, Litwick, Lampent, Chandelure, Haxorus, Bisharp, Rufflet, Vullaby, Mandibuzz, Zweilous, Volcarona, Terrakion, Reshiram, Kyurem, Chespin, Fennekin, Braixen, Delphox, Froakie, Greninja, Fletchling, Fletchinder, Talonflame, Spewpa, Vivillon, Florges, Skiddo, Pancham, Pangoro, Meowstic, Honedge, Doublade, Aegislash, Helioptile, Heliolisk, Amaura, Aurorus, Sylveon, Hawlucha, Dedenne, Carbink, Goomy, Sliggoo, Goodra, Phantump, Gourgeist, Zygarde, Diancie"
+        },
+        {
+          "name": "Estelarists",
+          "text": "Clefable, Wigglytuff, Diglett, Dugtrio, Alakazam, Dratini, Igglybuff, Sunflora, Wobbuffet, Snubbull, Teddiursa, Houndour, Smoochum, Mightyena, Lombre, Shiftry, Loudred, Medicham, Manectric, Torkoal, Spinda, Corphish, Baltoy, Wynaut, Bidoof, Buneary, Chatot, Croagunk, Mantyke, Pignite, Simipour, Tranquill, Unfezant, Zebstrika, Roggenrola, Drilbur, Conkeldurr, Foongus, Alomomola, Galvantula, Eelektrik, Eelektross, Beartic, Shelmet"
+        },
+        {
+          "name": "estelstarlight",
+          "text": "Clefairy"
+        },
+        {
+          "name": "Fable",
+          "text": "Beedrill, Azurill, Porygon-Z"
+        },
+        {
+          "name": "FalafelPorpoise",
+          "text": "Pidgeot, Wailord"
+        },
+        {
+          "name": "Fearless-Quit",
+          "text": "Ekans, Nidoran⑮, Magnemite, Marill, Smeargle, Surskit, Drifloon, Ferroseed"
+        },
+        {
+          "name": "Felis-Licht",
+          "text": "Oddish, Psyduck, Machop, Cubone, Mareep, Wooper"
+        },
+        {
+          "name": "fledermaus",
+          "text": "Zubat"
+        },
+        {
+          "name": "FlowerSnek",
+          "text": "Diglett, Silcoon, Luvdisc, Mothim"
+        },
+        {
+          "name": "Fresco",
+          "text": "Mienfoo"
+        },
+        {
+          "name": "Frostdrop1",
+          "text": "Caterpie, Rattata, Omanyte, Kabuto, Vibrava, Anorith"
+        },
+        {
+          "name": "frostibirb",
+          "text": "Horsea, Dratini, Buneary"
+        },
+        {
+          "name": "Gayschlatt",
+          "text": "Wigglytuff, Skuntank, Chatot"
+        },
+        {
+          "name": "gromchurch",
+          "text": "Wigglytuff, Bellossom, Altaria"
+        },
+        {
+          "name": "G〜",
+          "text": "Raticate, Raichu, Paras, Weepinbell, Drowzee, Electrode, Hitmonlee, Scyther, Gyarados, Kabuto, Kabutops, Mew, Noctowl, Ariados, Dunsparce, Donphan, Stantler, Lugia, Zigzagoon, Breloom, Roselia, Kecleon, Dusclops, Staraptor, Roserade, Skuntank, Mime Jr., Gible, Garchomp, Rhyperior, Mamoswine, Porygon-Z, Probopass, Dusknoir, Dialga, Heatran, Giratina, Snivy, Emboar, Simisage, Gigalith, Timburr, Gurdurr, Tympole, Palpitoad, Seismitoad, Throh, Sawk, Whirlipede, Lilligant, Basculin, Darmanitan, Sigilyph, Carracosta, Swanna, Vanilluxe, Jellicent, Ferroseed, Ferrothorn, Beheeyem, Axew, Cubchoo, Cryogonal, Stunfisk, Larvesta, Volcarona, Terrakion, Tornadus, Thundurus, Landorus, Chespin, Fennekin, Froakie, Talonflame, Scatterbug, Litleo, Pyroar, Gogoat, Honedge, Barbaracle, Carbink, Pumpkaboo, Noibat, Noivern"
+        },
+        {
+          "name": "Ichor",
+          "text": "Tyranitar, Gardevoir, Petilil, Rufflet"
+        },
+        {
+          "name": "Inv3rse",
+          "text": "Dedenne"
+        },
+        {
+          "name": "jackolanternjackalope",
+          "text": "Clefable, Paras"
+        },
+        {
+          "name": "Jarleypeño",
+          "text": "Marill, Snover"
+        },
+        {
+          "name": "JemDragons",
+          "text": "Magikarp, Aggron"
+        },
+        {
+          "name": "JFain",
+          "text": "Pidgey, Nidoran⑮, Nidoran⑭, Nidoking, Golbat, Golduck, Poliwhirl, Abra, Machoke, Gastly, Voltorb, Marowak, Rhydon, Tangela, Sentret, Hoothoot, Ledyba, Ledian, Spinarak, Chinchou, Cleffa, Togepi, Natu, Hoppip, Skiploom, Aipom, Sunkern, Yanma, Murkrow, Pineco, Snubbull, Heracross, Sneasel, Slugma, Magcargo, Swinub, Remoraid, Houndour, Tyrogue, Magby, Blissey, Combusken, Ralts, Kirlia, Surskit, Breloom, Nosepass, Volbeat, Illumise, Roselia, Camerupt, Grumpig, Trapinch, Flygon, Castform, Tropius, Glalie, Metang, Torterra, Kricketune, Cranidos, Wormadam, Vespiquen, Ambipom, Drifloon, Lopunny, Glameow, Gible, Lucario, Carnivine, Glaceon, Gallade, Froslass, Dewott, Palpitoad, Venipede, Whimsicott, Gothorita, Vanillite, Escavalier, Foongus, Joltik, Golurk, Tornadus, Gogoat, Honedge, Malamar, Gourgeist, Noibat"
+        },
+        {
+          "name": "Jhony-Rex",
+          "text": "Deino, Delphox, Greninja, Clauncher"
+        },
+        {
+          "name": "JkKU　(Jenrikku)",
+          "text": "Xerneas"
+        },
+        {
+          "name": "Johanne2",
+          "text": "Granbull, Accelgor"
+        },
+        {
+          "name": "JustAGunk",
+          "text": "Nidorino, Geodude, Staryu, Baltoy, Electivire, Timburr, Tympole, Palpitoad, Seismitoad, Hydreigon, Quilladin, Frogadier"
+        },
+        {
+          "name": "Katach314",
+          "text": "Timburr, Swanna"
+        },
+        {
+          "name": "leafia_barrett",
+          "text": "Celebi"
+        },
+        {
+          "name": "LegendaryPhoenix",
+          "text": "Flareon"
+        },
+        {
+          "name": "Leif",
+          "text": "Dwebble, Helioptile"
+        },
+        {
+          "name": "LornaWR",
+          "text": "Emolga"
+        },
+        {
+          "name": "LT",
+          "text": "Growlithe"
+        },
+        {
+          "name": "Luca",
+          "text": "Carbink"
+        },
+        {
+          "name": "lumiscosity",
+          "text": "Baltoy"
+        },
+        {
+          "name": "Magu",
+          "text": "Poliwrath, Noctowl, Unown, Lairon, Clamperl, Duosion"
+        },
+        {
+          "name": "MeepTheMareep02",
+          "text": "Sunkern"
+        },
+        {
+          "name": "metalbear",
+          "text": "Lilligant"
+        },
+        {
+          "name": "Michael12",
+          "text": "Darmanitan, Yamask, Talonflame"
+        },
+        {
+          "name": "Miju",
+          "text": "Cubchoo"
+        },
+        {
+          "name": "mixy:3",
+          "text": "Swirlix, Slurpuff"
+        },
+        {
+          "name": "Mojo",
+          "text": "Jigglypuff, Chansey, Porygon, Mew, Umbreon, Groudon, Jirachi, Happiny, Mesprit, Shaymin"
+        },
+        {
+          "name": "MonochromeKirby",
+          "text": "Victini"
+        },
+        {
+          "name": "Morei",
+          "text": "Psyduck, Machop, Cubone, Tangela, Jolteon, Skiploom, Misdreavus, Sneasel, Houndoom, Elekid, Lotad, Armaldo, Combee, Meloetta, Diggersby"
+        },
+        {
+          "name": "mosscoated",
+          "text": "Tynamo"
+        },
+        {
+          "name": "mucrush",
+          "text": "Victini, Tepig, Pignite, Emboar, Oshawott, Dewott, Samurott, Patrat, Watchog, Lillipup, Herdier, Purrloin, Liepard, Panpour, Simipour, Munna, Musharna, Pidove, Tranquill, Blitzle, Zebstrika, Roggenrola, Boldore, Gigalith, Woobat, Swoobat, Drilbur, Excadrill, Audino, Timburr, Gurdurr, Conkeldurr, Palpitoad, Seismitoad, Throh, Sawk, Sewaddle, Swadloon, Leavanny, Cottonee, Whimsicott, Petilil, Basculin, Sandile, Krokorok, Krookodile, Darumaka, Darmanitan, Maractus, Dwebble, Crustle, Sigilyph, Yamask, Cofagrigus, Tirtouga, Trubbish, Garbodor, Minccino, Gothita, Gothorita, Gothitelle, Solosis, Reuniclus, Ducklett, Swanna, Vanillite, Vanillish, Deerling, Emolga, Karrablast, Escavalier, Amoonguss, Frillish, Jellicent, Alomomola, Joltik, Galvantula, Ferroseed, Ferrothorn, Klink, Klang, Klinklang, Tynamo, Eelektrik, Eelektross, Elgyem, Beheeyem, Lampent, Chandelure, Axew, Fraxure, Haxorus, Beartic, Cryogonal, Shelmet, Accelgor, Stunfisk, Druddigon, Pawniard, Bisharp, Bouffalant, Rufflet, Braviary, Vullaby, Mandibuzz, Heatmor, Durant, Deino, Zweilous, Hydreigon, Larvesta, Volcarona, Cobalion, Terrakion, Reshiram, Zekrom, Genesect"
+        },
+        {
+          "name": "namu",
+          "text": "Honedge"
+        },
+        {
+          "name": "NeonCityRain",
+          "text": "Furfrou"
+        },
+        {
+          "name": "NeroIntruder",
+          "text": "Gligar, Snivy, Servine, Serperior, Tepig, Pignite, Emboar, Swoobat, Scraggy, Scrafty, Espurr, Meowstic, Tyrunt, Tyrantrum, Sliggoo"
+        },
+        {
+          "name": "NikolaP",
+          "text": "Altaria, Rampardos, Tepig"
+        },
+        {
+          "name": "Noivern",
+          "text": "Tepig, Sandile, Trubbish, Pawniard, Bergmite, Avalugg, Noibat, Noivern"
+        },
+        {
+          "name": "NOLASMOR",
+          "text": "Snorlax, Volbeat, Lileep, Drifblim, Simipour, Solosis, Vanillite, Frogadier, Inkay"
+        },
+        {
+          "name": "Noo",
+          "text": "Arbok, Farfetch'd, Scyther, Feraligatr, Skarmory, Hitmontop, Blaziken, Wailmer, Cacturne, Whiscash, Armaldo, Rampardos, Croagunk, Scraggy, Tirtouga, Trubbish, Ducklett, Swanna, Elgyem, Beheeyem, Braviary, Cobalion, Terrakion, Kyurem, Chespin, Helioptile, Heliolisk, Zygarde"
+        },
+        {
+          "name": "Novie",
+          "text": "Weedle, Wurmple, Shedinja"
+        },
+        {
+          "name": "Okami",
+          "text": "Sandslash, Lunatone"
+        },
+        {
+          "name": "Orange",
+          "text": "Rotom"
+        },
+        {
+          "name": "Palika",
+          "text": "Tropius"
+        },
+        {
+          "name": "PhillipsYoung",
+          "text": "Haunter, Gengar, Electrode, Rhydon, Ursaring, Houndoom, Tyrogue, Kirlia, Sableye, Weavile, Glaceon"
+        },
+        {
+          "name": "pi3.14",
+          "text": "Volcarona, Bunnelby, Diggersby, Malamar"
+        },
+        {
+          "name": "Pink_no_tori",
+          "text": "Patrat, Darumaka, Dwebble, Cofagrigus, Haxorus, Zweilous, Clawitzer"
+        },
+        {
+          "name": "powercristal",
+          "text": "Roggenrola, Trubbish, Eelektrik, Volcarona, Cobalion"
+        },
+        {
+          "name": "Precascer",
+          "text": "Vanillish, Chandelure"
+        },
+        {
+          "name": "programmedsleepstate",
+          "text": "Raikou, Hoopa"
+        },
+        {
+          "name": "RacieB",
+          "text": "Goomy"
+        },
+        {
+          "name": "radpeepo",
+          "text": "Onix, Ariados, Slakoth"
+        },
+        {
+          "name": "Ray2064",
+          "text": "Doduo"
+        },
+        {
+          "name": "RelicCipher",
+          "text": "Furret"
+        },
+        {
+          "name": "Riodise",
+          "text": "Scatterbug"
+        },
+        {
+          "name": "RoyalRust",
+          "text": "Misdreavus"
+        },
+        {
+          "name": "Sharpen",
+          "text": "Latias"
+        },
+        {
+          "name": "ShyStarryRain",
+          "text": "Sandshrew, Oddish, Jolteon, Flareon, Azumarill, Castform, Staraptor, Glameow, Servine, Munna, Phantump"
+        },
+        {
+          "name": "silverfox88",
+          "text": "Lapras"
+        },
+        {
+          "name": "SingingMudkip",
+          "text": "Abomasnow"
+        },
+        {
+          "name": "SirViolet",
+          "text": "Magneton"
+        },
+        {
+          "name": "SkeleSpider",
+          "text": "Meloetta"
+        },
+        {
+          "name": "skygummi",
+          "text": "Venomoth"
+        },
+        {
+          "name": "Smalusion",
+          "text": "Fennekin"
+        },
+        {
+          "name": "smartini",
+          "text": "Lotad"
+        },
+        {
+          "name": "smbmaster99",
+          "text": "Buneary"
+        },
+        {
+          "name": "snarbs",
+          "text": "Wingull, Burmy"
+        },
+        {
+          "name": "Some_Shinx",
+          "text": "Gengar"
+        },
+        {
+          "name": "Soulja",
+          "text": "Ampharos, Luxray, Gigalith, Excadrill, Conkeldurr, Seismitoad, Venipede, Whirlipede, Krokorok, Darmanitan, Scraggy, Archen, Jellicent, Alomomola, Eelektrik, Eelektross, Elgyem, Beheeyem, Haxorus, Golett, Golurk, Volcarona, Quilladin, Chesnaught, Greninja, Diggersby, Fletchinder, Pangoro, Malamar, Binacle, Barbaracle, Tyrantrum, Hawlucha, Gourgeist, Noivern, Zygarde"
+        },
+        {
+          "name": "stressparticles",
+          "text": "Klink"
+        },
+        {
+          "name": "Sunny",
+          "text": "Skorupi"
+        },
+        {
+          "name": "Tainted#3886",
+          "text": "Pidgeotto, Graveler, Hitmonlee, Wobbuffet, Ursaring, Shiftry, Seviper, Dusclops"
+        },
+        {
+          "name": "TawnySoup",
+          "text": "Ekans, Nidorina, Nidoqueen, Altaria, Pidove, Skiddo, Noivern"
+        },
+        {
+          "name": "Top_Kec",
+          "text": "Blastoise, Dodrio, Kangaskhan, Sunkern, Octillery, Entei, Taillow, Flygon, Crawdaunt, Kyogre, Groudon, Rayquaza, Garchomp, Yanmega, Samurott, Stoutland, Pansage, Unfezant, Drilbur, Cofagrigus, Archeops, Escavalier, Amoonguss, Joltik, Ferrothorn, Axew, Fraxure, Accelgor, Hydreigon, Tornadus, Thundurus, Reshiram, Zekrom, Landorus, Aegislash, Skrelp, Dedenne, Noivern, Yveltal, Volcanion"
+        },
+        {
+          "name": "Uni",
+          "text": "Solosis, Deino"
+        },
+        {
+          "name": "Vex",
+          "text": "Sandshrew, Miltank"
+        },
+        {
+          "name": "Vynnyal",
+          "text": "Jolteon, Flareon"
+        },
+        {
+          "name": "Waffluffe",
+          "text": "Braixen"
+        },
+        {
+          "name": "Wyvernagon",
+          "text": "Darkrai, Stoutland"
+        },
+        {
+          "name": "XModxGodX",
+          "text": "Sandslash"
+        },
+        {
+          "name": "◥θ┴θ◤",
+          "text": "Oshawott, Solosis, Duosion, Froakie, Frogadier, Greninja, Furfrou, Klefki, Xerneas"
         }
       ]
     }
   ],
-  "build": "v0.2.5",
+  "build": "v0.1.0",
   "platform": "android"
 }

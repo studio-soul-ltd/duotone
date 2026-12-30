@@ -12,6 +12,8 @@
 //! `translate.rs`). A child can see its parent's private items, so `use super::*` brings in the
 //! translator's fields, helpers and message numbers without making them public.
 
+use duo_engine::affixes;
+
 use super::*;
 
 // --- set messages (the Pokémon first; the client picks "the wild" / "the foe's" wording) ------
@@ -713,6 +715,11 @@ impl Translator {
             }
             "clearnegativeboosts" => {
                 let id = self.ident(self.find(line.get("mon"))?);
+                // an affix (Rinsed by Manaphy) has said its name on the line before
+                if affixes::key_in_log(from).is_some() {
+                    self.put(STAT_STAGE_RECOVER, &[id]);
+                    return Ok(true);
+                }
                 let item = match self.r4.herb.take() {
                     Some((who, item)) if who == id => item,
                     _ => u32::from(self.lookup.item(from.trim_start_matches("item:"))),

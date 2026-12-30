@@ -135,6 +135,13 @@ pub struct Spot {
     pub id: u8,
     pub key: String,
     pub name: String,
+    /// The tear's tile: the zone, x and z as its events file counts them, and the ground's height there in
+    /// sixteenths of a tile (tools/data/rift_tear.py puts it there). One spot a zone.
+    pub zone: u16,
+    pub x: u16,
+    pub z: u16,
+    #[serde(default)]
+    pub height: i16,
     /// Open to a player with this many badges …
     pub badges: u8,
     /// … and, where one is named, with this story flag set.

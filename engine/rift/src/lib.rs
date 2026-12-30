@@ -9,6 +9,8 @@
 //! 2. [`Rules::describe`]: a ticket gives the whole [`Rift`]: rooms, trainers, finds, wild
 //!    Pokémon. The same ticket gives the same one on every machine with the same lists.
 //!
+//! The app does both in one call, [`Rules::offer`], from the bytes the game keeps.
+//!
 //! No game, app, files or clock in here: the caller says which day it is. A [`Rift`] lists
 //! its rooms in the order they are walked and says on which block of a grid each stands ([`way`]);
 //! what a room looks like is in its look's drawings
@@ -32,7 +34,7 @@ pub mod way;
 
 use serde::Serialize;
 
-pub use kept::SIZE as KEPT_SIZE;
+pub use kept::{PLAYER_SIZE, RECORD_SIZE, SIZE as KEPT_SIZE};
 pub use rules::Rules;
 
 /// How far the player is: all that the draw asks about a save.

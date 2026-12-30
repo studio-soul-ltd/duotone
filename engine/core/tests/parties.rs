@@ -1,7 +1,7 @@
 //! The game's Pokémon into a battle and back out (needs `make engine-setup`).
 
 use duo_engine::names::Names;
-use duo_engine::party::{self, MoveSlot, PartyMon, Stats, Status};
+use duo_engine::party::{self, MoveSlot, PartyMon, Stats, Status, TrainedBy};
 use duo_engine::{Engine, Format, Kind, Player, Setup};
 
 /// Our starter, as the translator would read it from the game: Tepig Lv 5, Tackle + Ember.
@@ -37,7 +37,12 @@ fn patrat() -> PartyMon {
 }
 
 fn player(id: &str, kind: Kind, mons: &[PartyMon], names: &Names) -> Player {
-    Player { id: id.to_owned(), name: id.to_owned(), kind, team: party::team(mons, names).unwrap() }
+    Player {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        kind,
+        team: party::team(mons, names, TrainedBy::Game).unwrap(),
+    }
 }
 
 #[test]
@@ -45,7 +50,7 @@ fn a_party_goes_in_and_comes_back_out() {
     let names = Names::builtin().unwrap();
     let engine = Engine::load_default().unwrap();
     let me = tepig();
-    let member = me.to_battler(&names).unwrap();
+    let member = me.to_battler(&names, TrainedBy::Game).unwrap();
     assert_eq!(member.species, "Tepig");
     assert_eq!(member.name, "Bacon");
     assert_eq!(member.moves, ["Tackle", "Ember"]);
@@ -179,7 +184,8 @@ fn a_pokemon_asleep_from_the_party_sleeps_its_turns_then_wakes() {
     let names = Names::builtin().unwrap();
     let engine = Engine::load_default().unwrap();
     assert_eq!(Status::Sleep(2).battler_time(), Some(3));
-    let member = PartyMon { status: Status::Sleep(2), ..tepig() }.to_battler(&names).unwrap();
+    let member =
+        PartyMon { status: Status::Sleep(2), ..tepig() }.to_battler(&names, TrainedBy::Game).unwrap();
     assert_eq!(member.persistent_battle_data.status.as_deref(), Some("slp"));
     assert_eq!(member.persistent_battle_data.status_time, Some(3));
 
@@ -226,7 +232,7 @@ fn the_turns_left_asleep_go_back_into_the_party() {
 #[test]
 fn an_item_battler_lacks_is_no_item_and_an_unknown_one_fails() {
     let names = Names::builtin().unwrap();
-    let held = |item: u16| PartyMon { item, ..tepig() }.to_battler(&names).map(|m| m.item);
+    let held = |item: u16| PartyMon { item, ..tepig() }.to_battler(&names, TrainedBy::Game).map(|m| m.item);
     assert_eq!(held(0).unwrap(), None);
     assert_eq!(held(641).unwrap().as_deref(), Some("Charizardite X"));
     for item in (690..=698).chain([436]) {

@@ -17,7 +17,7 @@
 //!
 //! **Our block's copy in use**, by save_block.cpp's rules: a copy in area 0 (0x4C000) or 1
 //! (0x4DA00) counts when it has the magic `DUOT`, a version this code knows (≤ 1), the sealed
-//! flag, a length 40–0xC00 (the most the game keeps), a right FNV-1a checksum, and was written by
+//! flag, a length 40–0x1A00 (the whole area), a right FNV-1a checksum, and was written by
 //! this game (trainer) with this main save (counter, exactly); of two, the higher generation
 //! (area 0 on a tie). The seal isn't checked here (only the game has the key): the game itself
 //! marks an edited block and goes on loading it, and so does this reader.
@@ -30,10 +30,8 @@ const COUNTER: usize = 0x25F94;
 const PLAYER: usize = 0x19400;
 const TRAINER: usize = 0x19414;
 const AREAS: [usize; 2] = [0x4C000, 0x4DA00];
+/// An area's size, and the most a block can be (save_block.cpp `kBlockMax`).
 const AREA_SIZE: usize = 0x1A00;
-/// The most of a block the game keeps (save_block.cpp `kBlockMax`): a longer one is a newer
-/// Duotone's, which the game doesn't load.
-const BLOCK_MAX: usize = 0xC00;
 const BLOCK_MAGIC: u32 = 0x544F_5544; // "DUOT"
 const BLOCK_VERSION: u16 = 1;
 const FLAG_SEALED: u16 = 2;
@@ -176,7 +174,7 @@ fn block_in_use(d: &[u8], trainer: u32, counter: u32) -> Option<(usize, usize)> 
         let usable = u32_at(d, a) == BLOCK_MAGIC
             && u16_at(d, a + 4) <= BLOCK_VERSION
             && u16_at(d, a + 6) & FLAG_SEALED != 0
-            && (HEADER..=BLOCK_MAX).contains(&len)
+            && (HEADER..=AREA_SIZE).contains(&len)
             && checksum(&d[a..a + len]) == u32_at(d, a + 24)
             && u32_at(d, a + 16) == trainer
             && u32_at(d, a + 12) == counter;
@@ -321,9 +319,14 @@ mod tests {
     }
 
     #[test]
-    fn a_block_longer_than_the_game_keeps_is_not_used() {
-        let big = vec![0u8; BLOCK_MAX];
-        let d = save(9, Some(&[(2, 1, &big)]));
+    fn a_block_may_fill_its_area_and_no_more() {
+        let big = vec![0u8; AREA_SIZE - HEADER - 8];
+        let mut d = save(9, Some(&[(7, 1, &big)]));
+        assert_eq!(SaveBlock::of(&d).unwrap().record(7).unwrap().data.len(), big.len());
+        let (a, past) = (AREAS[0], AREA_SIZE + 4);
+        d[a + 20..a + 24].copy_from_slice(&(past as u32).to_le_bytes());
+        let sum = checksum(&d[a..a + past]);
+        d[a + 24..a + 28].copy_from_slice(&sum.to_le_bytes());
         assert_eq!(SaveBlock::of(&d).unwrap().area(), None);
     }
 

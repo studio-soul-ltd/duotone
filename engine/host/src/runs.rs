@@ -1,7 +1,7 @@
 //! The run's effects as the host applies them (docs/DUNGEON_REVAMP.md "Plan" seam 6; the lists
 //! and the draw: [`duo_engine::run_effects`]).
 //!
-//! The emulator hands the host the run that is on ([`RunOn`]: the dungeon and its roll, from the
+//! The emulator hands the host the run that is on ([`RunOn`]: the dungeon and its Rolls, from the
 //! game's record 4) before each battle (`Link::set_run` → [`crate::Host::set_run`]). The host then
 //!
 //! - **decides whether this battle is the run's** ([`RunOn::applies`]): its zone is one of the
@@ -25,7 +25,7 @@ use crate::translate::Player;
 pub struct RunOn {
     /// The dungeon's id (src/dungeons.json, record 4's `dungeon`).
     pub dungeon: u16,
-    /// What its roll put on the run (empty before the roll point).
+    /// What its Rolls put on the run so far, stacked (empty before the first Roll point).
     pub roll: Roll,
 }
 
@@ -69,7 +69,7 @@ pub fn loot_boost(roll: &Roll) -> Option<(u32, u32)> {
 /// **No Medicine** (X2, Q8): is this Bag item refused? Every one but a Poké Ball is: the card's
 /// "healing or battle items" (Potions, status cures, Revives, X items, Ethers, a Poké Doll).
 /// `ball` = battler's `Ball` flag (`Host::bag_item`). (Not by the item's target: a ball's is
-/// `IsolatedFoe`, an X item's `Active`, a Poké Doll's too.)
+/// `Foe`, an X item's `Active`, a Poké Doll's too.)
 pub fn refuses_item(roll: &Roll, ball: bool) -> bool {
     roll.has("no_medicine") && !ball
 }

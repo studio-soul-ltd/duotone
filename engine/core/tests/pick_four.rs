@@ -1,7 +1,7 @@
 //! Pick four at Team preview (Engine 14, GLOSSARY.md): battler's preview through our wrapper,
 //! and the Foe AI's pick. Needs `make engine-setup` for the battle data.
 
-use duo_engine::ai::{AiConfig, Archetype, FoeAi, Level};
+use duo_engine::ai::{AiConfig, Archetype, FoeAi, Level, PickRules};
 use duo_engine::names::Names;
 use duo_engine::{Engine, Format, Kind, Player, Setup};
 use serde_json::{Value, json};
@@ -149,18 +149,24 @@ fn players_teams() -> Vec<battler::TeamData> {
     ]
 }
 
-/// What the foe picks from `foe` against `me`, always leading with `leads_with`.
-fn picks(
-    format: Format,
-    me: battler::TeamData,
-    foe: battler::TeamData,
-    leads_with: Option<usize>,
-    seed: u64,
-) -> Vec<usize> {
-    let engine = Engine::load_default().unwrap();
-    let mut battle = engine.start_picking(&Setup { format, ..setup(me, foe) }, 4).unwrap();
+/// The foe's side of a Pick four: its team, what it has to do, and whether Mega Evolution is on.
+struct Foe {
+    team: battler::TeamData,
+    rules: PickRules,
+    mega: bool,
+}
+
+/// Elesa, told to lead with `leads_with`.
+fn elesa_told(leads_with: Option<usize>) -> Foe {
+    Foe { team: elesa(), rules: PickRules { leads_with, ..PickRules::default() }, mega: false }
+}
+
+/// What the foe picks against `me`.
+fn picks(engine: &Engine, format: Format, me: &battler::TeamData, foe: &Foe, seed: u64) -> Vec<usize> {
+    let setup = Setup { format, mega: foe.mega, ..setup(me.clone(), foe.team.clone()) };
+    let mut battle = engine.start_picking(&setup, 4).unwrap();
     let mut config = AiConfig::new(Level::Leader, Archetype::Redirect, seed);
-    config.leads_with = leads_with;
+    config.pick = foe.rules;
     let mut ai = FoeAi::new(config);
     ai.observe(&battle.new_log());
     let choice = ai.choose(&battle, "foe", "me").unwrap().unwrap();
@@ -170,13 +176,14 @@ fn picks(
 
 #[test]
 fn a_trainer_told_so_always_brings_and_leads_with_that_pokemon() {
+    let engine = Engine::load_default().unwrap();
     let mut free_left_it_out = false;
     for me in players_teams() {
         for seed in 1..=5 {
-            let told = picks(Format::Doubles, me.clone(), elesa(), Some(0), seed);
+            let told = picks(&engine, Format::Doubles, &me, &elesa_told(Some(0)), seed);
             assert_eq!(told[0], 0, "Pachirisu leads: {told:?}");
             // the rule only makes room: the other three are the best three of a free pick
-            let free = picks(Format::Doubles, me.clone(), elesa(), None, seed);
+            let free = picks(&engine, Format::Doubles, &me, &elesa_told(None), seed);
             let mut others: Vec<usize> = free.iter().copied().filter(|&k| k != 0).collect();
             if others.len() == 4 {
                 free_left_it_out = true;
@@ -194,8 +201,113 @@ fn a_trainer_told_so_always_brings_and_leads_with_that_pokemon() {
 
 #[test]
 fn a_single_battle_has_no_partner_to_lead_beside_so_the_choice_stays_free() {
+    let engine = Engine::load_default().unwrap();
     for me in players_teams() {
-        let told = picks(Format::Singles, me.clone(), elesa(), Some(0), 3);
-        assert_eq!(told, picks(Format::Singles, me, elesa(), None, 3));
+        let told = picks(&engine, Format::Singles, &me, &elesa_told(Some(0)), 3);
+        assert_eq!(told, picks(&engine, Format::Singles, &me, &elesa_told(None), 3));
+    }
+}
+
+const AMBIPOM: usize = 0;
+const PIDGEOT: usize = 1;
+
+/// Skyla's planned six (docs/handover/2026-12-25-last-gyms-plan.md), her first `size`, `items` in
+/// party order. Only Pidgeot's moves aren't hers: with no attack the scores always leave it home.
+fn skyla(size: usize, items: [Option<&str>; 6]) -> battler::TeamData {
+    let [a, b, c, d, e, f] = items;
+    let six: [(&str, &str, Option<&str>, &[&str]); 6] = [
+        ("Ambipom", "Technician", a, &["Fake Out", "Double Hit", "Knock Off", "Protect"]),
+        ("Pidgeot", "Keen Eye", b, &["Feather Dance", "Roost", "Protect"]),
+        ("Swanna", "Keen Eye", c, &["Scald", "Air Slash", "Tailwind", "Protect"]),
+        ("Togekiss", "Serene Grace", d, &["Follow Me", "Air Slash", "Helping Hand", "Protect"]),
+        ("Unfezant", "Super Luck", e, &["Return", "Aerial Ace", "Taunt", "Detect"]),
+        ("Sigilyph", "Magic Guard", f, &["Psybeam", "Air Cutter", "Reflect", "Protect"]),
+    ];
+    team(&six[..size])
+}
+
+const STONE: Option<&str> = Some("Pidgeotite");
+/// Only the first Pidgeot holds its stone.
+const ONE_STONE: [Option<&str>; 6] = [None, STONE, None, None, None, None];
+const BRINGS_MEGA: PickRules = PickRules { leads_with: None, brings_mega: true };
+
+#[test]
+fn a_leader_always_brings_the_pokemon_that_can_mega_evolve() {
+    let engine = Engine::load_default().unwrap();
+    let foe = |items, rules, mega| Foe { team: skyla(6, items), rules, mega };
+    let told = foe(ONE_STONE, BRINGS_MEGA, true);
+    // the free choice: no stone, another one's stone, Mega Evolution off, or not told to
+    let no_stone = foe([None; 6], BRINGS_MEGA, true);
+    let free_too = [
+        foe([None, Some("Ampharosite"), None, None, None, None], BRINGS_MEGA, true),
+        foe(ONE_STONE, BRINGS_MEGA, false),
+        foe(ONE_STONE, PickRules::default(), true),
+    ];
+    let both = foe(ONE_STONE, PickRules { leads_with: Some(AMBIPOM), ..BRINGS_MEGA }, true);
+    for me in players_teams() {
+        for seed in 1..=3 {
+            for format in [Format::Doubles, Format::Singles] {
+                let picked = picks(&engine, format, &me, &told, seed);
+                assert!(picked.contains(&PIDGEOT), "{picked:?}");
+                let free = picks(&engine, format, &me, &no_stone, seed);
+                for other in &free_too {
+                    assert_eq!(free, picks(&engine, format, &me, other, seed));
+                }
+                assert!(!free.contains(&PIDGEOT), "the test proves nothing: {free:?}");
+                let kept = picked.iter().filter(|k| free.contains(k)).count();
+                assert_eq!(kept, 3, "only one makes room: {picked:?} from {free:?}");
+            }
+            let picked = picks(&engine, Format::Doubles, &me, &both, seed);
+            assert!(picked[0] == AMBIPOM && picked.contains(&PIDGEOT), "{picked:?}");
+        }
+    }
+}
+
+/// Four that hit hard and two Pidgeot with their stones: the second has no attack, the fifth
+/// knows `better`.
+fn two_stones(better: &[&str]) -> battler::TeamData {
+    team(&[
+        ("Ambipom", "Technician", None, &["Fake Out", "Double Hit", "Knock Off", "Protect"]),
+        ("Pidgeot", "Keen Eye", STONE, &["Feather Dance", "Roost", "Protect"]),
+        ("Swanna", "Keen Eye", None, &["Scald", "Air Slash", "Tailwind", "Protect"]),
+        ("Togekiss", "Serene Grace", None, &["Follow Me", "Air Slash", "Helping Hand", "Protect"]),
+        ("Pidgeot", "Keen Eye", STONE, better),
+        ("Sigilyph", "Magic Guard", None, &["Psybeam", "Air Cutter", "Reflect", "Protect"]),
+    ])
+}
+
+#[test]
+fn of_two_that_can_mega_evolve_the_better_one_is_enough() {
+    const WEAK: usize = 1;
+    const BETTER: usize = 4;
+    let engine = Engine::load_default().unwrap();
+    let pick = |me: &battler::TeamData, better: &[&str], rules, seed| {
+        let foe = Foe { team: two_stones(better), rules, mega: true };
+        picks(&engine, Format::Doubles, me, &foe, seed)
+    };
+    for me in players_teams() {
+        for seed in 1..=3 {
+            // left to the scores, neither comes: the better one makes it
+            let free = pick(&me, &["Rage"], PickRules::default(), seed);
+            assert!(!free.contains(&WEAK) && !free.contains(&BETTER), "{free:?}");
+            let told = pick(&me, &["Rage"], BRINGS_MEGA, seed);
+            assert!(told.contains(&BETTER) && !told.contains(&WEAK), "{told:?}");
+            // the better one comes by itself: nothing changes
+            let strong = ["Hurricane", "Heat Wave"];
+            let free = pick(&me, &strong, PickRules::default(), seed);
+            assert!(free.contains(&BETTER) && !free.contains(&WEAK), "{free:?}");
+            assert_eq!(pick(&me, &strong, BRINGS_MEGA, seed), free);
+        }
+    }
+}
+
+#[test]
+fn a_team_of_four_stays_as_it_is_with_a_stone() {
+    let engine = Engine::load_default().unwrap();
+    for me in players_teams() {
+        let pick = |rules| {
+            picks(&engine, Format::Doubles, &me, &Foe { team: skyla(4, ONE_STONE), rules, mega: true }, 3)
+        };
+        assert_eq!(pick(BRINGS_MEGA), pick(PickRules::default()));
     }
 }

@@ -32,7 +32,7 @@ constexpr uint32_t OffSkipIntro = 0x2C;   // 1 = this is the skip-intro boot (te
 constexpr uint32_t OffGender = 0x30;   // emulator -> game, written before `answer`: the character picked in the app's prologue (or a test's IRON_NEW_GAME_CHARACTER): 1 boy (Nate), 2 girl (Rosa); 0 = not chosen (New Game's own proc runs as before: a boy, as Juniper's question is cut)
 constexpr uint32_t OffPrologue = 0x34;   // emulator -> game, written before `answer`: 1 = the app played its prologue, so the game's own ~34 s movie is skipped and the game waits for the app's flight to Mom instead (state 5)
 constexpr uint32_t OffFlight = 0x38;   // emulator -> game, in state 5 (NewGameEvent_Main +0x84): 0 not seen yet, 1 the app plays its flight to Mom (wait as long as it takes), 2 done (flown, or no to_mom timeline: nothing to fly). 0 for 90 frames = done
-constexpr uint32_t OffOffers = 0x3C;   // what this build has that the page may offer (NewGameOffer bits), set before `state` turns to Ask: without OfferPocket the page shows no Pocket Dimension row
+constexpr uint32_t OffOffers = 0x3C;   // what this build has that the page may offer (NewGameOffer bits), set before `state` turns to Ask. Always 0 since 0.3.0, so an older app shows no Pocket Dimension row either
 
 // NewGameState: `state`.
 constexpr uint32_t StateIdle = 0;
@@ -54,5 +54,5 @@ constexpr uint32_t FlightPlaying = 1;   // the app plays its flight to Mom
 constexpr uint32_t FlightDone = 2;   // flown, or nothing to fly
 
 // NewGameOffer: `offers`' bits (since 4).
-constexpr uint32_t OfferPocket = 1;   // the game is built with the Pocket Dimension's store (the build switch pocket_store)
+constexpr uint32_t OfferPocket = 1;   // reserved: never set since 0.3.0. Up to 0.2.7: the page may show the Pocket Dimension's row
 }   // namespace IronMailbox::Newg

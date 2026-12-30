@@ -2,7 +2,7 @@
 # V species form side kind artists animators shiny-colours confidence reviewers earlier form-name  (tab-separated; names "; ")
 V	3	1	back	still	G.E.Z.			confirmed		earlier version by Noscium, Layell	Mega
 V	3	1	front	still	G.E.Z.			confirmed		earlier version by Noscium, Layell	Mega
-V	6	1	back	still	leParagon		TheAetherPlayer	confirmed	Ice-cold Claws; doomchaos; leParagon		Mega X
+V	6	1	back	animated	leParagon	Lucidious89	TheAetherPlayer	inferred	Ice-cold Claws; doomchaos; leParagon		Mega X
 V	6	1	front	animated	Layell	hexagonereal	TheAetherPlayer	confirmed	Ice-cold Claws; doomchaos; leParagon		Mega X
 V	6	2	back	still	Noscium; Layell		TheAetherPlayer	confirmed	Luigi Player; leParagon	earlier version by Branflakes325	Mega Y
 V	6	2	front	still	Noscium; Layell		TheAetherPlayer	confirmed	Luigi Player; leParagon	earlier version by Branflakes325	Mega Y
@@ -59,7 +59,7 @@ V	254	1	front	still	TrainerSplash; TheCynicalPoet			confirmed	Kyuzeth; Arhops; L
 V	257	1	back	still	Dleep; Layell		TheAetherPlayer	confirmed	Turtleye; Speed-X; leParagon		Mega
 V	257	1	front	animated	Dleep; Layell	hexagonereal	TheAetherPlayer	confirmed	Turtleye; Speed-X; leParagon		Mega
 V	260	1	back	still	Layell			confirmed	aXl; leParagon		Mega
-V	260	1	front	still	Layell			confirmed	aXl; leParagon		Mega
+V	260	1	front	animated	deakcor	deakcor	Duotone	confirmed			Mega
 V	282	1	back	animated	Wobblebuns	Legitimate Username	TheAetherPlayer	likely	leParagon		Mega
 V	282	1	front	animated	Wobblebuns	Legitimate Username	TheAetherPlayer	likely	leParagon		Mega
 V	302	1	back	still	TrainerSplash			confirmed	Layell; aXl		Mega

@@ -94,7 +94,7 @@ pub struct Upgrade {
     pub effect: Effect,
 }
 
-/// One of the island's keepers (Q17: "characters plus one job each": Celebi, the Time Shard's
+/// One of the island's keepers (Q17: "characters plus one job each": Celebi, Dialga's
 /// side, speeds things up; Gardevoir will guard the island), there once the player has `badges`
 /// badges. A catalog without keepers has none (the rules' stand-in, so their tests' timings stay
 /// put).

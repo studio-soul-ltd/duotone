@@ -353,6 +353,18 @@ impl PocketLink {
         at != 0 && !self.paused && is_live(mem, at) && self.answering(mem, at)
     }
 
+    /// The records of everyone in the store, one after the other; None while that can't be told for
+    /// certain: nobody serves the game, the store isn't the save's own or can't be written
+    /// ([`Keeper::holds_everyone`]), or a Pokémon is still on its way in. `in_game`: the game has the
+    /// Pocket (its setting); without it there is no link to ask, and the store must be empty.
+    pub fn everyone(&self, mem: &impl GameMemory, keeper: &Keeper, in_game: bool) -> Option<Vec<u8>> {
+        let members = keeper.pocket().store().members();
+        let settled =
+            if in_game { self.serving(mem) && queued(mem, self.mailbox) == 0 } else { members.is_empty() };
+        (settled && self.writable(keeper) && keeper.holds_everyone())
+            .then(|| members.iter().flat_map(|member| member.mon).collect())
+    }
+
     /// The log's lines since the last call.
     pub fn take_log(&mut self) -> Vec<String> {
         std::mem::take(&mut self.log)

@@ -463,6 +463,92 @@ fn route_doesnt_waste_turns() {
     }
 }
 
+/// The foe's choice at `level` playing Stall, after `turns` (the player's choice, the foe's).
+fn stall_chooses(
+    engine: &Engine,
+    level: Level,
+    format: Format,
+    (me, foe): (&[Spec], &[Spec]),
+    turns: &[(&str, &str)],
+) -> String {
+    let mut battle = engine.start(&setup(custom(me), custom(foe), 1, format)).unwrap();
+    let mut config = AiConfig::new(level, Archetype::Stall, 3);
+    config.max_choices = Some(16); // every choice looked at, however busy the computer is
+    let mut ai = FoeAi::new(config);
+    ai.observe(&battle.new_log());
+    for (mine, theirs) in turns {
+        battle.choose("me", mine).unwrap();
+        battle.choose("foe", theirs).unwrap();
+        ai.observe(&battle.new_log());
+    }
+    ai.choose(&battle, "foe", "me").unwrap().unwrap()
+}
+
+const THINKING_LEVELS: [Level; 3] = [Level::Route, Level::Gym, Level::Leader];
+const YAWNER: Spec = ("Hippowdon", "Sand Force", None, &["Yawn", "Tackle"], 0, "Hardy");
+const SNORLAX: Spec = ("Snorlax", "Thick Fat", None, &["Tackle"], 0, "Hardy");
+
+#[test]
+fn a_foe_yawns_at_who_is_awake_and_doesnt_repeat_it() {
+    let engine = Engine::load_default().unwrap();
+    for level in THINKING_LEVELS {
+        let chooses = |me: Spec, turns: &[(&str, &str)]| {
+            stall_chooses(&engine, level, Format::Singles, (&[me], &[YAWNER]), turns)
+        };
+        assert_eq!(chooses(SNORLAX, &[]), "move 0", "{level:?}: awake");
+        assert_eq!(chooses(SNORLAX, &[("move 0", "move 0")]), "move 1", "{level:?}: drowsy already");
+        let asleep = [("move 0", "move 0"), ("move 0", "move 1")];
+        assert_eq!(chooses(SNORLAX, &asleep), "move 1", "{level:?}: asleep");
+        // Drowzee's first ability, so what the AI takes it to have
+        let drowzee = ("Drowzee", "Insomnia", None, &["Tackle"] as &[&str], 0, "Hardy");
+        assert_eq!(chooses(drowzee, &[]), "move 1", "{level:?}: can't sleep");
+    }
+}
+
+#[test]
+fn in_doubles_a_foe_yawns_at_the_one_still_awake() {
+    let engine = Engine::load_default().unwrap();
+    let me: [Spec; 2] = [SNORLAX, ("Munchlax", "Thick Fat", None, &["Tackle"], 0, "Hardy")];
+    let foe: [Spec; 2] = [YAWNER, ("Shuckle", "Sturdy", None, &["Splash"], 0, "Hardy")];
+    for level in THINKING_LEVELS {
+        for (first, other) in [(1, 2), (2, 1)] {
+            let yawned = format!("move 0,{first};move 0");
+            let turns = [("move 0,2;move 0,2", yawned.as_str())];
+            let choice = stall_chooses(&engine, level, Format::Doubles, (&me, &foe), &turns);
+            assert!(choice.starts_with(&format!("move 0,{other};")), "{level:?}, {first} drowsy: {choice}");
+        }
+    }
+}
+
+#[test]
+fn a_stall_leader_finishes_off_a_sleeper() {
+    let engine = Engine::load_default().unwrap();
+    // Splash or a sure knock-out, against a worn-down Snorlax that is drowsy, then asleep
+    let me: [Spec; 1] = [("Snorlax", "Thick Fat", None, &["Splash"], 0, "Hardy")];
+    let foe: [Spec; 1] = [("Hippowdon", "Sand Force", None, &["Yawn", "Strength", "Splash"], 84, "Adamant")];
+    let mut turns = Vec::new();
+    let mut knocked_out = false;
+    for _ in 0..6 {
+        turns.push(("move 0", "move 1"));
+        let mut battle = engine.start(&setup(custom(&me), custom(&foe), 1, Format::Singles)).unwrap();
+        for (mine, theirs) in &turns {
+            battle.choose("me", mine).unwrap();
+            battle.choose("foe", theirs).unwrap();
+        }
+        if battle.ended() {
+            knocked_out = true;
+            break;
+        }
+    }
+    assert!(knocked_out, "Strength never knocks it out: the test proves nothing");
+    turns.pop(); // one hit from the end
+    for sleepy in ["move 0", "move 2"] {
+        turns.push(("move 0", sleepy)); // Yawn: drowsy; then Splash: asleep
+        let choice = stall_chooses(&engine, Level::Leader, Format::Singles, (&me, &foe), &turns);
+        assert_eq!(choice, "move 1", "after {turns:?}");
+    }
+}
+
 /// Leader against Gym (prints only: run with --ignored --nocapture leader).
 #[test]
 #[ignore]

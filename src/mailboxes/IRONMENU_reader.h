@@ -175,18 +175,21 @@ constexpr uint32_t Size = 0x40;
 constexpr uint32_t OffCard = 0x0;   // the game's card data (0x6C4 bytes; layout in MenuCard.cpp); 0 = none
 constexpr uint32_t OffCardSave = 0x4;   // the card's save block (signature +0, badge dates +0x604)
 constexpr uint32_t OffTrainerCard = 0x8;   // the money / badges block
-constexpr uint32_t OffPlayerInfo = 0xC;   // the player's info (+0 name, +0x1D sex, +0x20 play time)
+constexpr uint32_t OffPlayerInfo = 0xC;   // the player's info (+0 name, +0x1C the Trainer's kind, +0x1D sex, +0x20 play time)
 constexpr uint32_t OffGameData = 0x10;
 constexpr uint32_t OffEditable = 0x14;   // the game's card would let the player edit it here
 constexpr uint32_t OffSex = 0x15;   // 1 = Rosa
-constexpr uint32_t OffResult = 0x16;   // 1 = the signature was written
+constexpr uint32_t OffResult = 0x16;   // 1 = the signature was written, 2 = the Trainer's kind or the nature was changed
 constexpr uint32_t OffResults = 0x18;   // +1 per result
 constexpr uint32_t OffParty = 0x1C;
 constexpr uint32_t OffZone = 0x20;
 constexpr uint32_t OffLevelCap = 0x22;   // the level cap now: IronLevelCap() (iron_level_cap.h; 1-100, 100 = none: the Champion beaten or the new-game setting off), what the battles and Rare Candies obey; 0 = not written (a game before 2026-12-15: the app falls back to the L line for the badges)
 constexpr uint32_t OffCapOff = 0x23;   // 1 = this save has no level cap at all (the new-game setting IRON_SETTING_NO_LEVEL_CAP, or a build without the cap): no badge brings one
-constexpr uint32_t OffReserved = 0x24;
-constexpr uint32_t ReservedCount = 7;
+constexpr uint32_t OffChanges = 0x24;   // 1 = this game takes CmdCardChange; 0 = a game before it (the app shows the two lines without a way to change them)
+constexpr uint32_t OffPad = 0x25;
+constexpr uint32_t PadCount = 3;
+constexpr uint32_t OffReserved = 0x28;
+constexpr uint32_t ReservedCount = 6;
 }
 
 // Screen 70, Save (save_screen.h).
@@ -226,7 +229,7 @@ constexpr uint32_t LookFormsCount = 2;
 constexpr uint32_t OffLookSex = 0x20;   // seen as male, male shiny, female, female shiny (a species with forms: its flags are per form, so each = "seen at all in that colouring")
 constexpr uint32_t LookSexCount = 4;
 constexpr uint32_t OffLookFormCount = 0x24;   // the species' forms (1 = none)
-constexpr uint32_t OffNational = 0x25;   // 1 = the National Pokedex is unlocked
+constexpr uint32_t OffUnused25 = 0x25;   // 0 (was: the National Pokedex is unlocked; the list is always shown)
 constexpr uint32_t OffHasForms = 0x26;   // 1 = the species keeps its flags per form
 constexpr uint32_t OffPad = 0x27;
 constexpr uint32_t OffGameData = 0x28;
@@ -410,12 +413,14 @@ constexpr uint16_t CmdPartyLeave = 0x23;   // args: slot, code (1 summary, 11-21
 constexpr uint16_t CmdPartyShare = 0x24;   // args: from slot, to slot (Milk Drink / Soft-Boiled)
 constexpr uint16_t CmdPartyPick = 0x25;   // a pick from the Bag: args: slot, 1 = swap (Give). Also an EXP candy's (PickMonUse): the game's own party screen gives it
 constexpr uint16_t CmdPartyFly = 0x26;   // Fly to a place our Town Map chose: args: slot, row (a/0/8/5 #0)
-constexpr uint16_t CmdPartyCurrency = 0x27;   // a currency item's pick, rolled by the app (duo_currency_use): args: slot | the new rarity byte << 8 | the job (DUO_CURRENCY_*) << 16, the 4 prefix ids, the 4 suffix ids (a byte each, as they lie in the record). The game writes them, counts the use (record 6 of our save block) and takes one of the pick's item
+constexpr uint16_t CmdPartyCurrency = 0x27;   // a currency item's pick, rolled by the app (duo_currency_use): args: slot | what happens to the four moves << 3 (0 nothing, 1-4 the taught move into slot 0-3, 5-8 the move in slot 0-3 goes) | the new rarity byte << 8 | the job (DUO_CURRENCY_*) << 16 | the move Mew taught it (0 none) << 22, the 4 prefix ids, the 4 suffix ids (a byte each, as they lie in the record). The game writes them, counts the use (record 6 of our save block) and takes one of the pick's item
 constexpr uint16_t CmdPartyEvs = 0x2A;   // a candy's pick (duo_candy_gains): args: slot | the stat (0-5: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def) << 8 | its new EVs << 16. The game writes them, works the stats out again and takes one of the pick's item. Without a pick: the player's own change (duo_ev_rows), to fewer, or to more up to what the stat once had; no item
+constexpr uint16_t CmdPartyStats = 0x2B;   // a request, not an answer: written into `cmd` alone while the summary our party opened runs (StateBusy, AllowsOverSummary): the game asks the party's question over it. There only CmdPartyEvs is carried out; CmdPartyLeave with the summary's code and CmdPartyBack lead back to it, CmdClose closes the menu once the app has left the summary
 
 // PartyAllows: PartyData.allows: bits.
 constexpr uint8_t AllowsShare = 1;   // Milk Drink / Soft-Boiled (the zone's rule)
 constexpr uint8_t AllowsEvs = 2;   // changing EVs: not during a dungeon's run or in a Rift
+constexpr uint8_t AllowsOverSummary = 4;   // always set: this ROM answers CmdPartyStats (an older one has no such bit)
 
 // PartyRefusal: The party's refusals.
 constexpr uint16_t WhyPartySlot = 0x1E;   // no Pokemon in that slot
@@ -468,6 +473,7 @@ constexpr uint16_t WhyOptionsSystem = 0x33;   // the config block wasn't where e
 constexpr uint16_t CmdCardOpen = 0x3C;   // on the X menu's question: our card instead of the game's (no args)
 constexpr uint16_t CmdCardBack = 0x3D;   // back to the X menu
 constexpr uint16_t CmdCardSign = 0x3E;   // the emulator put a new signature into the card data's copy (+0x74): write it
+constexpr uint16_t CmdCardChange = 0x3F;   // the next Trainer's kind (args[0] = 0) or nature (1), as the game's own card does
 
 // CardRefusal: The Trainer Card's refusals.
 constexpr uint16_t WhyCardMemory = 0x3C;   // no room for the card's data block (the game's own card opens instead)
@@ -478,6 +484,15 @@ constexpr uint16_t WhyCardLocked = 0x3E;   // this place doesn't let the player 
 constexpr uint16_t CmdSaveOpen = 0x46;   // on the X menu's question: our Save screen (no args)
 constexpr uint16_t CmdSaveBack = 0x47;   // back to the X menu
 constexpr uint16_t CmdSaveRun = 0x48;   // save: the game's own Save, its question answered Yes
+
+// GiftCommand: On the X menu's question, for the mailbox IRONGIFT (docs/GIFTS_PLAN.md): its
+// `answer` says what became of it. Unless it goes on to save, the X menu stays: the app then clears
+// `answer` and `done`, as after a refusal, before it answers again.
+constexpr uint16_t CmdGiftId = 0x4B;   // IRONGIFT `newId` becomes the save's id, written to the card at once (no args)
+constexpr uint16_t CmdGiftTake = 0x4C;   // IRONGIFT `order` is given; args[0] 1 = and saved (only where Save is offered), 2 = only asked if there is room for all of it: nothing changes
+
+// GiftRefusal: The gifts' refusals.
+constexpr uint16_t WhyGift = 0x4B;   // nothing was given: IRONGIFT `answer` says why
 
 // SavePhase: SaveData.phase.
 constexpr uint8_t PhaseConfirm = 0;   // our question is up

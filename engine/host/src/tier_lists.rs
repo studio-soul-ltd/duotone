@@ -52,8 +52,8 @@ pub struct TierLists {
     pub tier_only: Vec<TierOnly>,
 }
 
-/// The species table, read once (data/names.json: big, so not per call).
-fn names() -> Option<&'static Names> {
+/// The names' table, read once (data/names.json: big, so not per call).
+pub(crate) fn names() -> Option<&'static Names> {
     static NAMES: OnceLock<Option<Names>> = OnceLock::new();
     NAMES.get_or_init(|| Names::builtin().ok()).as_ref()
 }

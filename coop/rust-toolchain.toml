@@ -1,0 +1,8 @@
+# Rust note: this file picks the Rust compiler for everything built in this folder; rustup reads it
+# by itself and downloads that version once. One dated version for every machine: a newer clippy
+# finds new things in unchanged code (seen 2026-12-28). coop/, codebuild/, farm/ and
+# mapstudio/ name the same one (tests/test_rust_toolchains.py); engine/ needs its own nightly.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

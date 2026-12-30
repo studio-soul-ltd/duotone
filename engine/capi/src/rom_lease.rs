@@ -12,6 +12,7 @@
 //! duo_rom_lease_end(cart);                                // before the cart goes: waits for readers
 //! ```
 
+use std::ffi::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
@@ -121,6 +122,17 @@ pub unsafe extern "C" fn duo_rom_lease_share(lease: *const DuoRomLease) -> *mut 
     }
 }
 
+/// 1 = `a` and `b` are shares of one lease (what was built from the one is right for the other), else 0.
+///
+/// # Safety
+/// `a` and `b` are null or shares not yet dropped or ended.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_rom_lease_same(a: *const DuoRomLease, b: *const DuoRomLease) -> c_int {
+    // SAFETY: null or live shares (our caller's promise).
+    let (a, b) = unsafe { (a.as_ref(), b.as_ref()) };
+    c_int::from(a.zip(b).is_some_and(|(a, b)| Arc::ptr_eq(&a.0, &b.0)))
+}
+
 /// Lets go of a share (the lease lives on while others hold it). Null is ignored.
 ///
 /// # Safety
@@ -164,6 +176,23 @@ mod tests {
             duo_rom_lease_end(cart);
             assert_eq!(lease.read().err().as_deref(), Some(CART_GONE));
             duo_rom_lease_drop(share);
+        }
+    }
+
+    #[test]
+    fn a_new_cart_at_the_same_address_is_another_lease() {
+        let rom = [7u8; 16];
+        // SAFETY: `rom` outlives both leases, which are ended below.
+        unsafe {
+            let first = duo_rom_lease_new(rom.as_ptr(), rom.len());
+            let share = duo_rom_lease_share(first);
+            assert_eq!(duo_rom_lease_same(first, share), 1);
+            duo_rom_lease_end(first);
+            let second = duo_rom_lease_new(rom.as_ptr(), rom.len());
+            assert_eq!(duo_rom_lease_same(second, share), 0);
+            assert_eq!(duo_rom_lease_same(second, std::ptr::null()), 0);
+            duo_rom_lease_drop(share);
+            duo_rom_lease_end(second);
         }
     }
 

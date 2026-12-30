@@ -124,7 +124,10 @@ fn the_structs_are_laid_out_as_duo_engine_h_says() {
     assert_eq!(std::mem::offset_of!(DuoLinkState, poke_con), 60);
     assert_eq!(std::mem::offset_of!(DuoLinkState, ours), 80);
     assert_eq!(std::mem::offset_of!(DuoLinkState, run_refuses_items), 128);
+    assert_eq!(std::mem::offset_of!(DuoLinkState, mega_taken), 129);
+    assert_eq!(std::mem::offset_of!(DuoLinkState, called_off), 130);
     assert_eq!(std::mem::size_of::<DuoLinkState>(), 132);
+    assert_eq!(std::mem::offset_of!(DuoLinkPreviewMon, egg), 50);
     assert_eq!(std::mem::size_of::<DuoLinkPreviewMon>(), 52);
     assert_eq!(std::mem::offset_of!(DuoLinkPreview, ours), 24);
     assert_eq!(std::mem::offset_of!(DuoLinkPreview, last_send), 648);

@@ -19,6 +19,7 @@ use anyhow::{Context, Result};
 use battler::{MonBattleData, MonData, MonPersistentBattleData, StatTable, TeamData};
 use serde::{Deserialize, Serialize};
 
+use crate::affixes::{Holder, holder};
 use crate::names::Names;
 
 /// Six stats with names, so the game's order (HP, Atk, Def, Spe, SpA, SpD) can't get mixed up
@@ -223,6 +224,25 @@ pub struct PartyMon {
     /// [`crate::affixes::Affixes`]).
     #[serde(default)]
     pub affixes: crate::affixes::Affixes,
+    /// Its Pokémon ID, for what an affix derives from it (`Holder::last_form`). 0 = not known (a
+    /// battle recorded before 0.3.0).
+    #[serde(default)]
+    pub pid: u32,
+    /// An Egg: it is in the party but never battles (the host gives it no HP).
+    #[serde(default)]
+    pub egg: bool,
+}
+
+/// Whose a Pokémon is. Only one rule asks: **a player's EVs make its affixes stronger**
+/// ([`crate::affixes::strength`]); a trainer's and a wild Pokémon's never do (a trainer's EVs are
+/// the badge ceiling's, given by the host, and would make every trainer's affixes grow with the
+/// badges).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrainedBy {
+    /// A person playing: the player, a co-op partner, a VS opponent.
+    Player,
+    /// A trainer of the game, or nobody (a wild Pokémon).
+    Game,
 }
 
 /// The item number of the game's ball byte (Pokémon data block D): balls 1–16 are the items of
@@ -237,8 +257,20 @@ pub fn ball_item(ball: u8) -> u16 {
 }
 
 impl PartyMon {
+    /// The Pokémon as the affix rules see it. `own_types`: its types' game numbers, when the caller has
+    /// them (only a roll asks: `&[]` everywhere else).
+    pub fn holder<'a>(&self, own_types: &'a [u8]) -> Holder<'a> {
+        let &PartyMon { species, form, gender, pid, nature, .. } = self;
+        let mut moves = [0; 4];
+        for (to, slot) in moves.iter_mut().zip(&self.moves) {
+            *to = slot.id;
+        }
+        Holder { species, form, gender, pid, nature, moves, own_set: false, own_types }
+    }
+
     /// battler's team member for this Pokémon. Fails on a number the name table doesn't know.
-    pub fn to_battler(&self, names: &Names) -> Result<MonData> {
+    /// `trained_by`: whose it is, for the one rule that asks ([`TrainedBy`]).
+    pub fn to_battler(&self, names: &Names, trained_by: TrainedBy) -> Result<MonData> {
         let species = names
             .species(self.species, self.form)
             .with_context(|| format!("species {} form {}", self.species, self.form))?;
@@ -279,7 +311,11 @@ impl PartyMon {
                 status: self.status.to_battler().map(str::to_owned),
                 status_time: self.status.battler_time(),
             },
-            affixes: self.affixes.to_battler(names),
+            affixes: self.affixes.to_battler(names, (trained_by == TrainedBy::Player).then_some(&self.evs)),
+            base_stats: self
+                .affixes
+                .base_stats(&self.holder(&[]))
+                .map(|(_, base)| holder::named(base).into()),
             // Rust note: `..Default::default()` fills every field not named above with its
             // default (no Tera type, no Dynamax, …).
             ..Default::default()
@@ -288,11 +324,11 @@ impl PartyMon {
 }
 
 /// A whole party as battler's team.
-pub fn team(party: &[PartyMon], names: &Names) -> Result<TeamData> {
+pub fn team(party: &[PartyMon], names: &Names, trained_by: TrainedBy) -> Result<TeamData> {
     let members = party
         .iter()
         .enumerate()
-        .map(|(i, mon)| mon.to_battler(names).with_context(|| format!("party slot {i}")))
+        .map(|(i, mon)| mon.to_battler(names, trained_by).with_context(|| format!("party slot {i}")))
         .collect::<Result<Vec<_>>>()?;
     Ok(TeamData { members, ..Default::default() })
 }

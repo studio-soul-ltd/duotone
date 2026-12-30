@@ -7,6 +7,7 @@
 //! address is read as the byte of main RAM it lands on, so a junk pointer reads junk bytes instead
 //! of failing. The link keeps that, so it behaves as the glue did byte for byte.
 
+use super::notes::ClientQueue;
 use duo_reader::memory::{GameMemory, GameMemoryWrite, MAIN_RAM, MAIN_RAM_SIZE};
 
 /// The battle code is loaded: overlay 167's main UI handler starts with these bytes (the battle
@@ -23,6 +24,11 @@ pub const FORMAT_TABLE_SIZE: usize = 0x60;
 pub const MAIN_SETUP: u32 = 0;
 pub const MAIN_POKE_CON: u32 = 0xC8;
 pub const MAIN_MY_CLIENT: u32 = 0x46C;
+/// ... and +0x10 the clients (`BtlClientWk*` by client number). A client has its own copy of the
+/// server command queue it plays, and at +0x13C a **pointer** to it: u32 size, u32 how much of it
+/// is read, then the bytes.
+pub const MAIN_CLIENTS: u32 = 0x10;
+pub const CLIENT_QUEUE: u32 = 0x13C;
 
 /// PokeCon: party[c] at +4 + 0x1C × c = six `BattleMon*` (battle order: the first ones are on
 /// the field), then a u8 count at +0x18.
@@ -106,6 +112,19 @@ pub fn write(mem: &mut impl GameMemoryWrite, addr: u32, data: &[u8]) {
 
 pub fn write_u32(mem: &mut impl GameMemoryWrite, addr: u32, value: u32) {
     write(mem, addr, &value.to_le_bytes());
+}
+
+/// The queue the player's own client plays, in the battle whose main module is at `main`.
+pub fn client_queue(mem: &impl GameMemory, main: u32) -> ClientQueue {
+    let client = u32_at(mem, main + MAIN_CLIENTS + 4 * u32::from(u8_at(mem, main + MAIN_MY_CLIENT) & 3));
+    if !in_ram(client) {
+        return ClientQueue::default();
+    }
+    let queue = u32_at(mem, client + CLIENT_QUEUE);
+    if !in_ram(queue) {
+        return ClientQueue::default(); // (none yet: the battle is still opening)
+    }
+    ClientQueue { size: u32_at(mem, queue), read: u32_at(mem, queue + 4) }
 }
 
 /// All of main RAM, copied once (for a search: the mailbox, a Pokémon's copies).

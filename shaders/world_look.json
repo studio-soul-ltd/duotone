@@ -85,9 +85,23 @@
     },
     "indoors": {
       "all": {
-        "grade": {"light": [[1.02, 1.0, 0.97], [1.04, 1.0, 0.94]], "contrast": [1.02, 1.05], "vignette": [0.05, 0.1]},
-        "glow": {"amount": [0.15, 0.35], "from": 0.82},
-        "water": {"net": [0.08, 0.18], "swell": [0.04, 0.09], "speed": 0.7}
+        "grade": {"exposure": [0.84, 0.77], "light": [[1.04, 1.0, 0.95], [1.07, 1.0, 0.9]], "shade": [[0.92, 0.95, 1.05], [0.87, 0.92, 1.08]], "contrast": [1.04, 1.08], "saturation": [1.03, 1.06], "vignette": [0.3, 0.55]},
+        "glow": {"amount": [0.25, 0.5], "from": 0.8, "wide": 0.6, "colour": "#fff0d2", "black": 0},
+        "water": {"net": [0.08, 0.18], "swell": [0.04, 0.09], "speed": 0.7},
+        "room": {"pool": [0.5, 1.0], "day": [0.5, 1.0], "beam": [0.45, 0.9], "dust": [0.35, 0.6], "glass": [0.45, 0.8], "colour": "#fff1cf", "slant": 1.15, "south": 0.5, "streaks": [0.12, 0.18], "shadow": [0.37, 0.5], "holds": [0.45, 0.5], "tall": 1, "lean": 0.5, "fades": 0.6, "bloom": 7, "spill": [0.1, 0.2], "reach": 3.5, "shaft": 5},
+        "motes": {"many": 0.7, "size": 0.07, "speed": 0.25}
+      },
+      "morning": {
+        "room": {"colour": "#ffeccb", "slant": 1.5, "tall": 1.25}
+      },
+      "evening": {
+        "room": {"screens": [0.4, 0.8], "shine": 1, "colour": "#ffc27a", "slant": 1.7, "tall": 1.5, "beam": [0.35, 0.7], "pool": [0.42, 0.85], "day": [0.42, 0.85]}
+      },
+      "night": {
+        "room": {"screens": [0.4, 0.8], "shine": 1, "pool": [0.28, 0.55], "day": [0.28, 0.55], "beam": [0.15, 0.3], "dust": [0.15, 0.25], "glass": [0.2, 0.32], "bloom": 3, "colour": "#8fb0ff", "slant": 0.9, "shadow": [0.24, 0.32]}
+      },
+      "late_night": {
+        "room": {"screens": [0.4, 0.8], "shine": 1, "pool": [0.28, 0.55], "day": [0.28, 0.55], "beam": [0.15, 0.3], "dust": [0.15, 0.25], "glass": [0.2, 0.32], "bloom": 3, "colour": "#8fb0ff", "slant": 0.9, "shadow": [0.24, 0.32]}
       }
     }
   },
@@ -99,6 +113,83 @@
     "winter": {"clear": 0.125, "size": [10, 12], "cover": [0.5, 0.65], "soft": [0.14, 0.2], "wind": [0.6, 1.0]}
   },
   "areas": [
+    {
+      "name": "Pokemon Centers",
+      "zones": [1, 8, 20, 41, 65, 99, 109, 115, 122, 398, 407, 413, 425, 435, 443, 454, 460, 472],
+      "_dark": "The brightest rooms of the game: darker than the others, so the light through their glass walls shows.",
+      "all": {
+        "grade": {"exposure": [0.77, 0.67], "shade": [[0.9, 0.94, 1.06], [0.84, 0.9, 1.1]], "contrast": [1.06, 1.12]},
+        "room": {"spill": [0.05, 0.1], "reach": 2}
+      },
+      "_night": "Blue between their lamps, stars in the windows, as bright all in all as before there was a night (Playwright). A darker night, the first version: exposure [0.52, 0.36].",
+      "night": {
+        "grade": {"exposure": [0.76, 0.66], "light": [[0.92, 0.96, 1.08], [0.84, 0.92, 1.16]], "shade": [[0.84, 0.92, 1.14], [0.74, 0.86, 1.24]], "contrast": 1.02, "saturation": [0.98, 0.94], "vignette": [0.3, 0.4]},
+        "glow": {"from": 2},
+        "room": {"pool": 0, "day": 0, "beam": 0, "dust": 0, "glass": 0, "bloom": 0, "spill": 0, "lamps": [0.65, 0.85], "people": [0.6, 0.5], "shadow": [0.3, 0.4], "holds": [0.45, 0.5]},
+        "sky": {"there": 1, "stars": [0.85, 1], "low": "#2a4288", "high": "#070b26"}
+      },
+      "late_night": {
+        "grade": {"exposure": [0.76, 0.66], "light": [[0.92, 0.96, 1.08], [0.84, 0.92, 1.16]], "shade": [[0.84, 0.92, 1.14], [0.74, 0.86, 1.24]], "contrast": 1.02, "saturation": [0.98, 0.94], "vignette": [0.3, 0.4]},
+        "glow": {"from": 2},
+        "room": {"pool": 0, "day": 0, "beam": 0, "dust": 0, "glass": 0, "bloom": 0, "spill": 0, "lamps": [0.65, 0.85], "people": [0.6, 0.5], "shadow": [0.3, 0.4], "holds": [0.45, 0.5]},
+        "sky": {"there": 1, "stars": [0.85, 1], "low": "#2a4288", "high": "#070b26"}
+      }
+    },
+    {
+      "name": "Pokemon Centers without windows",
+      "zones": [146, 602],
+      "all": {
+        "grade": {"exposure": [0.77, 0.67], "shade": [[0.9, 0.94, 1.06], [0.84, 0.9, 1.1]], "contrast": [1.06, 1.12]},
+        "room": {"spill": [0.05, 0.1], "reach": 2}
+      }
+    },
+    {
+      "name": "Gates",
+      "zones": [27, 51, 91, 92, 131, 133, 159, 251, 252, 318, 320, 366, 369, 372, 375, 379, 438, 447, 453],
+      "_night": "Darker than by day, with one big light in the middle (Playwright; room_lights.json). As bright all in all as by day: exposure [0.95, 0.92], room.lamps [0.55, 0.7].",
+      "_white": "The game draws the ways out plain white, so the room is hardly darker than it is (a beige sheet else). Behind them lies the place their door leads to, in the light the field has at that hour (docs/WORLD_EFFECTS.md): `outside` is measured, the sunlit road and grass of Route 19 against the same ground seen from Aspertia's gate.",
+      "all": {
+        "grade": {"exposure": [0.92, 0.83], "light": [1.0, 1.0, 1.0], "contrast": [1.04, 1.1]},
+        "room": {"pool": [2.5, 5.0], "day": [2.5, 5.0], "slant": 0.6, "side": [0.7, 0.8]},
+        "wind": {"many": [0.3, 0.38], "lines": [0.28, 0.34], "gusts": [0.3, 0.36]},
+        "sky": {"there": 1, "low": "#f4f8ff", "high": "#ffffff"},
+        "outside": {"light": [1.36, 1.38, 1.21], "haze": 0}
+      },
+      "morning": {
+        "room": {"slant": 0.75},
+        "sky": {"there": 1, "low": "#ffedd2", "high": "#fff6ea"},
+        "outside": {"light": [0.86, 0.82, 1.22], "haze": 0}
+      },
+      "evening": {
+        "room": {"slant": 0.95},
+        "sky": {"there": 1, "low": "#ffc46c", "high": "#ea5f2a"},
+        "outside": {"light": [1.36, 1.12, 0.7], "haze": 0, "lamps": 0.6}
+      },
+      "night": {
+        "grade": {"exposure": [0.52, 0.36], "light": [[0.92, 0.96, 1.08], [0.84, 0.92, 1.16]], "shade": [[0.84, 0.92, 1.14], [0.74, 0.86, 1.24]], "contrast": 1.02, "saturation": [0.98, 0.94], "vignette": [0.3, 0.4]},
+        "glow": {"from": 2},
+        "wind": {"many": [0.22, 0.28], "lines": [0.2, 0.25]},
+        "room": {"pool": 0, "day": 0, "beam": 0, "dust": 0, "glass": 0, "bloom": 0, "spill": 0, "lamps": [0.65, 0.85], "people": [0.6, 0.5], "shadow": [0.38, 0.5], "holds": [0.5, 0.65]},
+        "sky": {"there": 1, "stars": [0.85, 1], "low": "#2a4288", "high": "#070b26"},
+        "outside": {"light": [0.52, 0.6, 1.14], "haze": 0, "lamps": 0.9}
+      },
+      "late_night": {
+        "grade": {"exposure": [0.52, 0.36], "light": [[0.92, 0.96, 1.08], [0.84, 0.92, 1.16]], "shade": [[0.84, 0.92, 1.14], [0.74, 0.86, 1.24]], "contrast": 1.02, "saturation": [0.98, 0.94], "vignette": [0.3, 0.4]},
+        "glow": {"from": 2},
+        "wind": {"many": [0.22, 0.28], "lines": [0.2, 0.25]},
+        "room": {"pool": 0, "day": 0, "beam": 0, "dust": 0, "glass": 0, "bloom": 0, "spill": 0, "lamps": [0.65, 0.85], "people": [0.6, 0.5], "shadow": [0.38, 0.5], "holds": [0.5, 0.65]},
+        "sky": {"there": 1, "stars": [0.85, 1], "low": "#2a4288", "high": "#070b26"},
+        "outside": {"light": [0.38, 0.5, 0.82], "haze": 0.1, "lamps": 1}
+      }
+    },
+    {
+      "name": "Dark rooms",
+      "zones": [2, 5, 7, 18, 19, 63, 121, 207, 208, 209, 210, 211, 212, 455, 462, 510, 511, 512, 513, 514, 569, 570, 571, 572],
+      "_dark": "Dark in the game already (Virbank's and Nimbasa's Gyms, the Strange House ...): no darker, nor the corners.",
+      "all": {
+        "grade": {"exposure": 1, "light": [[1.02, 1.0, 0.97], [1.04, 1.0, 0.94]], "shade": [1.0, 1.0, 1.0], "contrast": [1.02, 1.05], "saturation": 1, "vignette": [0.05, 0.1]}
+      }
+    },
     {
       "name": "Floccesy Woods",
       "zones": [220],

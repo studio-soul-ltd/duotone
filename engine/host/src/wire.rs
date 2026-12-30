@@ -30,6 +30,10 @@ use crate::host::{AffixShown, Request, TeamPreview};
 /// The longest body the coop relay passes on (coop protocol `MAX_ENGINE_BODY`).
 pub const MAX_BODY: usize = 12 * 1024;
 
+/// In a `panel` piece's JSON: `true` = the battle's one Mega Evolution is the partner's. Left out
+/// otherwise; a game from before it (coop protocol 24's last addition) doesn't look for it.
+pub const MEGA_TAKEN: &str = "mega_taken";
+
 /// One request for the guest's relay: what it writes into its mailbox at its next wait, as the
 /// host's own glue does with [`crate::host::Host::step`]'s.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +89,12 @@ pub struct GuestAnswer {
 pub struct AffixWrite {
     pub pid: u32,
     pub affixes: duo_engine::affixes::Affixes,
+    /// Its four moves (each with its full PP) when Mew taught it one; left out otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<(u16, u8)>,
+    /// The move that made room for that one (left out: a free slot took it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_room: Option<u16>,
 }
 
 /// One piece of a battle on the engine, either way.
@@ -112,7 +122,8 @@ pub enum Body {
     },
     /// Host → guest (Engine 7; only to a guest whose `engine` message said `panel`): the battle
     /// panel's numbers for the guest's choice asked by request `seq` (`panel.rs` JSON, from the
-    /// guest's side).
+    /// guest's side), with [`MEGA_TAKEN`] while the host's player has a battle together's one Mega
+    /// Evolution. Sent again when any of it changes.
     Panel {
         seq: u32,
         panel: serde_json::Value,
@@ -198,7 +209,7 @@ pub mod hex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{EndMon, EndReward};
+    use crate::host::{AffixNumbers, EndMon, EndReward};
 
     #[test]
     fn every_body_survives_a_round_trip() {
@@ -263,10 +274,25 @@ mod tests {
                     species: 506,
                     nickname: String::new(),
                     affixes: vec!["Touched by Dialga".into()],
+                    numbers: vec![AffixNumbers {
+                        name: "Touched by Dialga III".into(),
+                        detail: "Each time it comes out,\nthe Speed of every foe next to it falls.".into(),
+                        split: String::new(),
+                        text: None,
+                    }],
+                    auras: vec![1],
                 }],
                 writes: vec![AffixWrite {
                     pid: 0x1234_5678,
-                    affixes: duo_engine::affixes::Affixes { rarity: 3, ids: vec![1, 24], veteran_type: None },
+                    affixes: duo_engine::affixes::Affixes {
+                        rarity: 3,
+                        ids: vec![1, 24],
+                        grades: vec![3, 1],
+                        veteran_type: None,
+                        taught: Some(57),
+                    },
+                    moves: vec![(33, 35), (57, 15)],
+                    made_room: Some(52),
                 }],
                 synced: vec![0, 1],
             },

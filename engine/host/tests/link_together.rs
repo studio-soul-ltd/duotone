@@ -8,6 +8,7 @@
 //! link never needs one. Needs `make engine-setup` (the battle data).
 
 use duo_engine::Engine;
+use duo_engine::affixes::Affixes;
 use duo_engine::run_effects::Roll;
 use duo_engine_host::Guest;
 use duo_engine_host::host::*;
@@ -18,14 +19,20 @@ use duo_engine_host::link::{
 };
 use duo_engine_host::mailbox::*;
 use duo_engine_host::runs::RunOn;
+use duo_engine_host::scq::{AffixAct, Command, id::*};
 use duo_engine_host::wire::Body;
 
+mod common;
 mod pretend;
+use common::ours;
 use pretend::ds::*;
 use pretend::pair::*;
 
 /// The co-op session's number for the shared battle in these tests.
 const BATTLE: u32 = 5;
+
+/// "Haunted by Giratina": it works in every attack (src/affixes.json).
+const GIRATINA: u8 = 3;
 
 fn loaded() -> (Engine, HostData) {
     let engine = Engine::load_default().unwrap();
@@ -44,6 +51,11 @@ fn shared(host: bool, kind: u32) -> Shared {
         partner_affixes: true,
         partner_cap: Default::default(),
     }
+}
+
+/// This game's closing says the battle was called off.
+fn called_off(link: &Link<'_>) -> bool {
+    link.state::<Ds<Game>>(None).called_off
 }
 
 /// Two DSes in one co-op room, each with its link, and the connection between them.
@@ -202,6 +214,7 @@ fn a_battle_together_runs_on_both_links() {
     pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
     assert_eq!((pair.host_ds.phase, pair.guest_ds.phase), (Phase::Ending, Phase::Ending));
     assert_eq!(result(&pair.host_ds), result(&pair.guest_ds), "the same result on both games");
+    assert!(!called_off(&pair.host) && !called_off(&pair.guest));
     // the two games showed the same battle
     assert_eq!(pair.host_ds.clients.hp_of(2), pair.guest_ds.clients.own_hp());
     assert_eq!(pair.guest_ds.clients.hp_of(2), pair.host_ds.clients.own_hp());
@@ -222,6 +235,76 @@ fn a_battle_together_runs_on_both_links() {
     pair.frame();
     assert_eq!(pair.host.state::<Ds<Game>>(None).shared.battle, 0);
     assert_eq!(pair.guest.state::<Ds<Game>>(None).shared.battle, 0);
+}
+
+/// The Host's rules make it act; each player's game is told of it by its own queue, with its own
+/// number for the Pokémon (the other player's is 6 here).
+#[test]
+fn an_affix_acts_on_both_screens() {
+    const BOTH_WILD: u32 = 1 << 12 | 1 << 13;
+    let (engine, data) = loaded();
+    let dialga = Affixes { rarity: 1, ids: vec![1], ..Default::default() };
+    let wild = || vec![patrat(12, 9), lillipup(13, 9)];
+    let mine = |mut m: GameMon, id: u8| {
+        m.id = id;
+        m
+    };
+    let mut tepig_ours = tepig(0, 14);
+    tepig_ours.affixes = dialga;
+    let theirs = mine(tepig_ours.clone(), 6);
+    let mut pair = Pair::new(
+        EngineState::Ready(&engine, &data),
+        Game::together(vec![tepig_ours], wild(), vec![mine(snivy(0, 14), 6)], vec![1; 8]),
+        Game::together(vec![snivy(0, 14)], wild(), vec![theirs], vec![1; 8]),
+        SETUP_WILD,
+        0,
+    );
+    let sent = |ds: &Ds<Game>| ds.clients.commands.contains(&ACMD_SERVER_COMMANDS);
+    pair.frames_until(300, |p| sent(&p.host_ds) && sent(&p.guest_ds));
+    pair.host_ds.client_queue(9999, 9999);
+    pair.guest_ds.client_queue(9999, 9999);
+    pair.frame();
+    assert_eq!(
+        pair.host.take_affix_acts(),
+        [AffixAct { pokemon: 0, affix: 1, changed: BOTH_WILD, spent: false }]
+    );
+    assert_eq!(
+        pair.guest.take_affix_acts(),
+        [AffixAct { pokemon: 6, affix: 1, changed: BOTH_WILD, spent: false }]
+    );
+}
+
+/// An affix that makes a move better comes before the move's animation, at the same place of the queue
+/// on both games.
+#[test]
+fn both_screens_show_a_moves_affix_before_its_animation() {
+    let (engine, data) = loaded();
+    let wild = || vec![patrat(12, 9), lillipup(13, 9)];
+    let mine = |mut m: GameMon, id: u8| {
+        m.id = id;
+        m
+    };
+    let mut strong = tepig(0, 14);
+    strong.affixes = Affixes { rarity: 1, ids: vec![GIRATINA], ..Default::default() };
+    let theirs = mine(strong.clone(), 6);
+    let mut pair = Pair::new(
+        EngineState::Ready(&engine, &data),
+        Game::together(vec![strong], wild(), vec![mine(snivy(0, 14), 6)], vec![0; 8]),
+        Game::together(vec![snivy(0, 14)], wild(), vec![theirs], vec![0; 8]),
+        SETUP_WILD,
+        0,
+    );
+    pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    // what each game was told around its name, with the Tepig's number there
+    let around = |ds: &Ds<Game>, tepig: u32| -> Vec<Command> {
+        let named = (SET_MESSAGE, vec![ours("set", "affix_giratina"), tepig]);
+        let at = ds.clients.played.iter().position(|c| *c == named).expect("Giratina's name");
+        ds.clients.played[at - 1..at + 3].to_vec()
+    };
+    let (host, guest) = (around(&pair.host_ds, 0), around(&pair.guest_ds, 6));
+    let ids = |told: &[Command]| told.iter().map(|c| c.0).collect::<Vec<_>>();
+    assert_eq!(ids(&host)[..3], [MOVE_MESSAGE, SET_MESSAGE, MOVE_ANIM]);
+    assert_eq!(ids(&host), ids(&guest));
 }
 
 #[test]
@@ -366,6 +449,7 @@ fn a_guest_who_comes_back_without_the_battle_is_not_waited_for() {
         pair.frames_until(20_000, |p| over(&p.host_ds));
         let waited = pair.host_ds.now_ms - back;
         assert!((RESUME_MS..2 * RESUME_MS).contains(&waited), "ended {waited} ms after it was back");
+        assert!(called_off(&pair.host), "its closing says so");
     }
 }
 
@@ -452,6 +536,7 @@ fn a_guest_who_asks_after_the_hosts_battle_has_ended_is_told_so() {
                 assert_eq!(pair.guest_ds.phase, Phase::Abandoned, "(the relay ends it as ran away itself)");
             }
             assert!(!pair.guest.state::<Ds<Game>>(None).on_engine);
+            assert!(called_off(&pair.guest), "{heard:?}, host on the map: {host_on_map}");
         }
     }
 }
@@ -799,6 +884,7 @@ fn leaving_the_room_in_the_middle_ends_the_battle_as_ran_away_on_both() {
     assert_eq!(pair.host_ds.phase, Phase::Abandoned);
     assert!(pair.host.take_notes().iter().any(|n| n.starts_with("[engine] gave up: ")));
     assert!(!pair.host.state::<Ds<Game>>(None).on_engine);
+    assert!(!called_off(&pair.host) && !called_off(&pair.guest), "a turn was played");
 }
 
 #[test]
@@ -814,6 +900,35 @@ fn a_shared_battle_given_up_before_command_1_ends_as_ran_away_not_by_the_game_ru
     assert_eq!(result(&pair.guest_ds), RESULT_RAN);
     assert_eq!(pair.guest_ds.clients.commands, [ACMD_SETUP]);
     assert_eq!(pair.guest_ds.box32(OFF_ATTACH), ATTACH_YES, "never handed to the game's own server");
+    assert!(called_off(&pair.guest));
+    // our own game leaves: the same for the Host's
+    pair.host.partner_event(PartnerEvent::Abandon);
+    pair.frames_until(200, |p| over(&p.host_ds));
+    assert!(called_off(&pair.host));
+}
+
+#[test]
+fn a_shared_battle_left_at_its_first_choice_is_called_off() {
+    let (engine, data) = loaded();
+    let mut pair = Pair::together(EngineState::Ready(&engine, &data), 9, vec![1; 8]);
+    pair.host_ds.clients.think = 10_000; // (both players are still choosing)
+    pair.guest_ds.clients.think = 10_000;
+    let asked = |ds: &Ds<Game>| ds.clients.commands.contains(&ACMD_CHOOSE);
+    pair.frames_until(2_000, |p| asked(&p.host_ds) && asked(&p.guest_ds));
+    pair.down = true;
+    pair.guest.partner_event(PartnerEvent::HostGone);
+    pair.host.partner_event(PartnerEvent::Abandon);
+    pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    assert!(called_off(&pair.host) && called_off(&pair.guest), "nobody had a turn");
+}
+
+#[test]
+fn running_from_a_battle_together_in_its_first_turn_is_not_called_off() {
+    let (engine, data) = loaded();
+    let mut pair = Pair::together(EngineState::Ready(&engine, &data), 2, vec![RUN]);
+    pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    assert_eq!((pair.turns(), result(&pair.host_ds)), (1, RESULT_RAN), "they got away at once");
+    assert!(!called_off(&pair.host) && !called_off(&pair.guest));
 }
 
 #[test]
@@ -866,6 +981,7 @@ fn a_guest_whose_host_refuses_the_battle_ends_too() {
         pair.frames_until(2000, |p| over(&p.host_ds) && over(&p.guest_ds));
         assert_eq!(result(&pair.host_ds), RESULT_RAN, "{cant:?}");
         assert_eq!(result(&pair.guest_ds), RESULT_RAN, "{cant:?}");
+        assert!(called_off(&pair.host) && called_off(&pair.guest), "{cant:?}");
         assert_eq!(pair.host_sent, [BATTLE], "{cant:?}: told once");
     }
 }
@@ -907,6 +1023,7 @@ fn a_refused_battle_doesnt_start_here_either() {
                 pair.host_frame();
             }
             assert_eq!(result(&pair.host_ds), RESULT_RAN);
+            assert!(called_off(&pair.host), "its closing says so");
         }
     }
 }
@@ -937,7 +1054,7 @@ fn a_guest_s_bag_follows_the_run_both_players_are_in() {
         assert!(!pair.guest.state::<Ds<Game>>(None).run_refuses_items, "no battle yet");
         pair.guest_frame();
         let s = pair.guest.state::<Ds<Game>>(None);
-        assert!(s.on_engine && !s.hosting);
+        assert!(s.on_engine && !s.hosting && !s.called_off);
         assert_eq!(s.run_refuses_items, refuses, "run {run}, kind {kind}");
     }
 }
@@ -965,6 +1082,7 @@ fn called_off_is_not_played(kind: u32, ds: impl Fn() -> Ds<Game>) {
         assert!(over(&ds), "{what}");
         assert_eq!(result(&ds), RESULT_RAN, "{what}");
         assert_eq!(ds.clients.turn, 0, "{what}: no turn of it was played");
+        assert!(called_off(&link), "{what}: its closing says so");
         let notes = link.take_notes();
         assert!(notes.iter().any(|n| *n == CALLED_OFF), "{what}: {notes:?}");
     }
@@ -1026,6 +1144,32 @@ fn vs_pair<'e>(engine: EngineState<'e>) -> Pair<'e> {
     pair
 }
 
+/// The Guest has an Egg, two fainted ones and three that can battle: it picks those three.
+#[test]
+fn a_vs_guest_picks_only_those_that_can_battle() {
+    let (engine, data) = loaded();
+    let mut pair = vs_pair(EngineState::Ready(&engine, &data));
+    // (the same party in both games: the Guest's own, and the foe on the Host's)
+    for party in [&mut pair.guest_ds.clients.mons[0], &mut pair.host_ds.clients.mons[1]] {
+        party[0].egg = true;
+        party[1].hp = 0;
+        party[2].hp = 0;
+    }
+    pair.frames_until(200, |p| p.host.team_preview().status == 1 && p.guest.team_preview().status == 1);
+    let (hp, gp) = (pair.host.team_preview(), pair.guest.team_preview());
+    assert_eq!((hp.pick, gp.pick), (4, 3));
+    assert!(gp.ours[0].egg && hp.theirs[0].egg, "an Egg on both screens");
+    assert_eq!((gp.ours[0].species, gp.ours[0].level, hp.theirs[0].species), (0, 0, 0));
+    pair.guest.send_team_preview(&[0, 4, 5]);
+    pair.frame();
+    assert_eq!(pair.guest.team_preview().last_send, 0, "not the Egg");
+    pair.guest.send_team_preview(&[5, 3, 4]);
+    pair.host.send_team_preview(&[1, 0, 2, 3]);
+    pair.frames_until(20_000, |p| over(&p.host_ds) && over(&p.guest_ds));
+    let ids: Vec<u16> = pair.host_ds.clients.mons[1].iter().take(3).map(|m| m.species).collect();
+    assert_eq!(ids, [519, 504, 506], "the Guest's three, its leads first");
+}
+
 #[test]
 fn a_vs_battle_shows_the_other_players_name_and_keeps_the_winner() {
     let (engine, data) = loaded();
@@ -1064,6 +1208,7 @@ fn a_vs_battle_shows_the_other_players_name_and_keeps_the_winner() {
     pair.frame();
     let (h, g) = (pair.host.state::<Ds<Game>>(None), pair.guest.state::<Ds<Game>>(None));
     assert_eq!((h.winner, g.winner), (hw, gw));
+    assert!(!h.called_off && !g.called_off);
     assert_eq!((h.report.winner, g.report.winner), (hw, gw));
     assert_eq!(pair.host.team_preview().title, "", "no screen without a battle");
 }

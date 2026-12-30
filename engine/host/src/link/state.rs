@@ -100,6 +100,11 @@ pub struct LinkState {
     pub on_engine: bool,
     /// The bag holds a Key Stone (read at this battle's Ask; an older relay: true).
     pub key_stone: bool,
+    /// A battle together's one Mega Evolution is the partner's (picked this turn, or used).
+    pub mega_taken: bool,
+    /// The last battle that asked was a shared one that ended before its first turn was played here
+    /// (called off, refused, or given up by either game): it ends as "ran away", and nobody won it.
+    pub called_off: bool,
     /// Our relay waits for the other game (the other player is still choosing).
     pub waiting_for_partner: bool,
     /// A VS battle's winner from our side: 1 we won, 0 we lost, -1 a draw, -2 not known.
@@ -130,11 +135,23 @@ pub struct PreviewMon {
     pub max_hp: u32,
     /// Ours: the nickname in the game's text units (0 = none), from the party Pokémon.
     pub nick: [u16; 11],
+    /// An Egg: it can't be picked, and nothing else is known of it (all 0, no nickname).
+    pub egg: bool,
 }
 
 impl Default for PreviewMon {
     fn default() -> Self {
-        PreviewMon { species: 0, form: 0, level: 0, gender: 2, item: 0, hp: 0, max_hp: 0, nick: [0; 11] }
+        PreviewMon {
+            species: 0,
+            form: 0,
+            level: 0,
+            gender: 2,
+            item: 0,
+            hp: 0,
+            max_hp: 0,
+            nick: [0; 11],
+            egg: false,
+        }
     }
 }
 
@@ -314,6 +331,14 @@ impl Link<'_> {
         crate::runs::refuses_item(roll, false)
     }
 
+    fn mega_taken(&self) -> bool {
+        match &self.battle {
+            Some(Side::Host(h)) => h.mega_taken(),
+            Some(Side::Guest(g)) => g.mega_taken(),
+            None => false,
+        }
+    }
+
     /// Everything a screen may ask. With `mem` the battle's own data is read now
     /// ([`LinkState::view`]); without, that part is empty.
     ///
@@ -326,6 +351,8 @@ impl Link<'_> {
             hosting: matches!(self.battle, Some(Side::Host(_))),
             on_engine: self.battle.is_some(),
             key_stone: self.key_stone,
+            mega_taken: self.mega_taken(),
+            called_off: self.called_off,
             waiting_for_partner: self.running != 0 && self.wait_frames > WAITING_AFTER,
             winner: self.winner_now(),
             shared: self.shared_now(),

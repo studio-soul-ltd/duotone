@@ -305,7 +305,7 @@ impl Gate {
         if held == a.zone {
             return Answer::Go;
         }
-        // a game that never said anything about dungeons (an older game): judged by its zone
+        // a game that never said anything about dungeons (not yet, or its ROM has none): judged by its zone
         if others.iter().any(|o| self.others.get(&o.id).is_none_or(|x| x.claim.is_none()) && o.zone == a.zone)
         {
             return Answer::Refused;

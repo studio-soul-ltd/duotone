@@ -2,112 +2,17 @@
 //! battle on battler. Needs `make engine-setup`.
 //!
 //! Each test sets up a small battle where the affix should act, plays it, and reads the log.
+//! Every affix here is written without a grade (`affixswift`): as it was before grades, and as
+//! every trainer's set still is. The grades and the EVs: tests/affix_grades.rs.
 
-use std::sync::OnceLock;
-
-use duo_engine::affixes::{self, Affixes};
+use duo_engine::Format;
+use duo_engine::affixes::{self, Affixes, Body, Holder};
 use duo_engine::names::Names;
 use duo_engine::party_tier::{self, Row, Tier};
-use duo_engine::{Engine, Format, Kind, Player, Setup};
-use serde_json::{Value, json};
+use serde_json::json;
 
-/// The engine, loaded once for every test in this file.
-fn engine() -> &'static Engine {
-    // Rust note: a `static` lives for the whole program; `OnceLock` fills it the first time.
-    static E: OnceLock<Engine> = OnceLock::new();
-    E.get_or_init(|| Engine::load_default().expect("make engine-setup"))
-}
-
-/// One Pokémon (battler's team format), with affixes (`affixdialga`, `affixveteran:fire`).
-fn mon(name: &str, species: &str, moves: &[&str], affixes: &[&str]) -> Value {
-    json!({"name": name, "species": species, "ability": "No Ability", "moves": moves,
-           "nature": "Hardy", "level": 50, "affixes": affixes})
-}
-
-fn with(mut m: Value, key: &str, v: Value) -> Value {
-    m[key] = v;
-    m
-}
-
-/// A battle of two teams; each turn's choices for "me" and "foe"; the whole log.
-fn play(format: Format, me: Vec<Value>, foe: Vec<Value>, turns: &[(&str, &str)], seed: u64) -> Vec<String> {
-    let team = |m: Vec<Value>| serde_json::from_value(json!({ "members": m })).unwrap();
-    let setup = Setup {
-        run_effects: Default::default(),
-        format,
-        seed: Some(seed),
-        mega: false,
-        sides: [
-            vec![Player { id: "me".into(), name: "me".into(), kind: Kind::Trainer, team: team(me) }],
-            vec![Player { id: "foe".into(), name: "foe".into(), kind: Kind::Trainer, team: team(foe) }],
-        ],
-    };
-    let mut battle = engine().start(&setup).unwrap();
-    let mut log = battle.new_log();
-    for (a, b) in turns {
-        if battle.ended() {
-            break;
-        }
-        battle.choose("me", a).unwrap_or_else(|e| panic!("me {a}: {e:#}\n{}", log.join("\n")));
-        battle.choose("foe", b).unwrap_or_else(|e| panic!("foe {b}: {e:#}\n{}", log.join("\n")));
-        log.extend(battle.new_log());
-    }
-    log
-}
-
-fn has(log: &[String], part: &str) -> bool {
-    log.iter().any(|l| l.contains(part))
-}
-
-/// Lines starting with `part` (battler's public copies after a private line not counted).
-fn count(log: &[String], part: &str) -> usize {
-    let mut n = 0;
-    let mut skip_next = false;
-    for (i, l) in log.iter().enumerate() {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if i > 0 && log[i - 1].starts_with("split|") {
-            skip_next = true;
-        }
-        if l.starts_with(part) {
-            n += 1;
-        }
-    }
-    n
-}
-
-/// The damage each `damage|mon:<who>…|health:a/b` line did. battler writes a line with exact
-/// HP right after `split|…` and then a public copy in percent: the copies are skipped.
-fn damage_to(log: &[String], who: &str) -> Vec<u32> {
-    let mut last: Option<u32> = None;
-    let mut out = Vec::new();
-    let mut skip_next = false;
-    for (i, l) in log.iter().enumerate() {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if i > 0 && log[i - 1].starts_with("split|") {
-            skip_next = true;
-        }
-        if !l.contains(&format!("mon:{who},")) && !l.contains(&format!("|name:{who}|")) {
-            continue;
-        }
-        let Some(h) = l.split('|').find_map(|p| p.strip_prefix("health:")) else { continue };
-        let (now, max): (u32, u32) = match h.split_once('/') {
-            Some((n, m)) => (n.parse().unwrap(), m.parse().unwrap()),
-            None => (h.parse().unwrap(), last.unwrap_or(0)),
-        };
-        let before = last.unwrap_or(max);
-        if l.starts_with("damage|") {
-            out.push(before.saturating_sub(now));
-        }
-        last = Some(now);
-    }
-    out
-}
+mod affix_support;
+use affix_support::{count, damage_to, has, heal_to, max_hp, mon, play, with, with_lvl};
 
 /// Damage the same attack does with and without an affix (same seed, so the same roll).
 fn compare(affix: &str, attacker_has_it: bool, format: Format, moves: (&str, &str)) -> (u32, u32) {
@@ -143,10 +48,17 @@ fn compare_sum(affix: &str, attacker_has_it: bool, mv: &str) -> (u32, u32) {
     (0..20).map(|s| (run(false, s), run(true, s))).fold((0, 0), |(p, w), (a, b)| (p + a, w + b))
 }
 
+/// A Pokémon a roll knows only the types of.
+fn with_types(own_types: &[u8]) -> Holder<'_> {
+    Holder { own_types, ..Default::default() }
+}
+
 #[test]
 fn every_affix_has_a_rule_and_valid_numbers() {
     let conds = affixes::conditions().unwrap();
-    assert_eq!(conds.len(), affixes::table().affixes.len());
+    // one without a grade said (`affixswift`) and one for each of its grades (`affixswiftg1` …)
+    let each: usize = affixes::table().affixes.iter().map(|a| 1 + usize::from(a.grades)).sum();
+    assert_eq!(conds.len(), each);
     let mut ids: Vec<u8> = affixes::table().affixes.iter().map(|a| a.id).collect();
     ids.sort();
     ids.dedup();
@@ -162,11 +74,15 @@ fn bytes_round_trip() {
         &names,
     )
     .unwrap();
-    let (mut b, mut c) = ([0u8; 32], [0u8; 32]);
-    a.write_blocks(&mut b, &mut c);
-    assert_eq!(Affixes::from_blocks(&b, &c), a);
-    assert_eq!(a.to_battler(&names), vec!["affixdialga", "affixvictini", "affixveteran:fire", "affixswift"]);
-    assert_eq!(a.name_of(19, &names).unwrap(), "the Fire Veteran");
+    let (mut b, mut c, mut d) = ([0u8; 32], [0u8; 32], [0u8; 32]);
+    a.write_blocks(&mut b, &mut c, &mut d);
+    assert_eq!(Affixes::from_blocks(&b, &c, &d), a);
+    assert_eq!(
+        a.to_battler(&names, None),
+        vec!["affixdialga", "affixvictini", "affixveteran:fire", "affixswift"]
+    );
+    let veteran = &affixes::table().get(19).unwrap().name;
+    assert_eq!(a.name_of(19, &names).unwrap(), veteran.replace("%type%", "Fire"));
 }
 
 #[test]
@@ -176,7 +92,7 @@ fn rolls_follow_the_rules() {
     let route_none = party_tier::odds(Row::Route, Tier::None);
     let mut tiers = [0u32; 5];
     for seed in 0..20_000u64 {
-        let a = affixes::roll_with(&[9, 2], seed, route_none);
+        let a = affixes::roll_with(&with_types(&[9, 2]), seed, route_none);
         tiers[usize::from(a.rarity)] += 1;
         let r = t.rarity(a.rarity);
         if let Some(r) = r {
@@ -201,7 +117,10 @@ fn rolls_follow_the_rules() {
     assert!((120..250).contains(&tiers[3]), "{tiers:?}");
     assert!(tiers[4] < 60, "{tiers:?}");
     // the same seed, the same roll
-    assert_eq!(affixes::roll_with(&[1], 77, route_none), affixes::roll_with(&[1], 77, route_none));
+    assert_eq!(
+        affixes::roll_with(&with_types(&[1]), 77, route_none),
+        affixes::roll_with(&with_types(&[1]), 77, route_none)
+    );
 }
 
 #[test]
@@ -552,26 +471,34 @@ fn swift_is_faster() {
 #[test]
 fn the_screens_show_the_lasting_stat_changes() {
     let id = |key: &str| affixes::table().by_key(key).unwrap().id;
+    // (no grade written: each affix as it was before grades; the grades: tests/affix_grades.rs)
+    let lasting_stats = |ids: &[u8], stats| {
+        affixes::lasting_stats(
+            &Affixes { ids: ids.to_vec(), ..Default::default() },
+            &Body { stats, ..Default::default() },
+            false,
+        )
+    };
     let stats = [120, 50, 41, 35, 60, 43];
     // the Swift: Speed 35 -> 40, the number `swift_is_faster` proves in battle
-    let swift = affixes::lasting_stats(&[id("swift")], stats);
+    let swift = lasting_stats(&[id("swift")], stats);
     assert_eq!(swift.stats, [120, 50, 41, 40, 60, 43]);
     assert_eq!(swift.by, [0, 0, 0, id("swift"), 0, 0]);
     // the Stout: both defenses, rounded down (45.1 and 47.3)
-    let stout = affixes::lasting_stats(&[id("stout")], stats);
+    let stout = lasting_stats(&[id("stout")], stats);
     assert_eq!(stout.stats, [120, 50, 45, 35, 60, 47]);
     assert_eq!(stout.by, [0, 0, id("stout"), 0, 0, id("stout")]);
     // both at once, beside one that changes no stat
-    let both = affixes::lasting_stats(&[id("dialga"), id("swift"), id("stout")], stats);
+    let both = lasting_stats(&[id("dialga"), id("swift"), id("stout")], stats);
     assert_eq!(both.stats, [120, 50, 45, 40, 60, 47]);
     // every other affix leaves the page alone: what it does depends on the battle (the Survivor)
     for def in affixes::table().affixes.iter().filter(|d| d.key != "swift" && d.key != "stout") {
-        let same = affixes::lasting_stats(&[def.id], stats);
+        let same = lasting_stats(&[def.id], stats);
         assert_eq!((same.stats, same.by), (stats, [0; 6]), "{}", def.key);
     }
-    assert_eq!(affixes::lasting_stats(&[], stats).stats, stats);
+    assert_eq!(lasting_stats(&[], stats).stats, stats);
     // a low stat that rounds back to what it was isn't named as changed (9.9 -> 9; 6.9 -> 6)
-    let low = affixes::lasting_stats(&[id("stout"), id("swift")], [20, 9, 9, 6, 9, 10]);
+    let low = lasting_stats(&[id("stout"), id("swift")], [20, 9, 9, 6, 9, 10]);
     assert_eq!((low.stats, low.by), ([20, 9, 9, 6, 9, 11], [0, 0, 0, 0, 0, id("stout")]));
 }
 
@@ -624,10 +551,6 @@ fn marksman_raises_critical_hits_without_contact() {
     assert!(crits(&["affixmarksman"], "Tackle") <= crits(&[], "Tackle") + 3);
 }
 
-fn with_lvl(m: Value) -> Value {
-    with(m, "level", json!(100))
-}
-
 #[test]
 fn scrapper_answers_a_stat_drop_once() {
     let me = vec![mon("A", "Snorlax", &["Splash"], &["affixscrapper"])];
@@ -668,44 +591,6 @@ fn hoarder_resist_berry_softens_more() {
     let (plain, _) = run(&[]);
     let (with, log) = run(&["affixhoarder"]);
     assert!(ratio(plain, with, 0.66, 0.84), "{plain} -> {with}\n{}", log.join("\n"));
-}
-
-/// The HP each `heal|mon:<who>…|health:a/b` line gave (battler's public copies skipped, as in
-/// [`damage_to`]).
-fn heal_to(log: &[String], who: &str) -> Vec<u32> {
-    let mut last: Option<u32> = None;
-    let mut out = Vec::new();
-    let mut skip_next = false;
-    for (i, l) in log.iter().enumerate() {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if i > 0 && log[i - 1].starts_with("split|") {
-            skip_next = true;
-        }
-        if !l.contains(&format!("mon:{who},")) && !l.contains(&format!("|name:{who}|")) {
-            continue;
-        }
-        let Some(h) = l.split('|').find_map(|p| p.strip_prefix("health:")) else { continue };
-        let Some(Ok(now)) = h.split_once('/').map(|(n, _)| n.parse::<u32>()) else { continue };
-        if l.starts_with("heal|")
-            && let Some(before) = last
-        {
-            out.push(now.saturating_sub(before));
-        }
-        last = Some(now);
-    }
-    out
-}
-
-/// The Pokémon's max HP from its first exact `health:a/b`.
-fn max_hp(log: &[String], who: &str) -> u32 {
-    log.iter()
-        .filter(|l| l.contains(&format!("mon:{who},")) || l.contains(&format!("|name:{who}|")))
-        .find_map(|l| l.split('|').find_map(|p| p.strip_prefix("health:")).and_then(|h| h.split_once('/')))
-        .and_then(|(_, m)| m.parse().ok())
-        .unwrap_or(0)
 }
 
 #[test]

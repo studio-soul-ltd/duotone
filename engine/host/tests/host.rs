@@ -17,6 +17,11 @@ mod pretend;
 use duo_reader::mon::PartyBytes;
 use pretend::solo::*;
 
+/// A Normal-type Pokémon as a roll sees it (nothing else known of it).
+fn normal_type() -> affixes::Holder<'static> {
+    affixes::Holder { own_types: &[0], ..Default::default() }
+}
+
 fn host<'e>(engine: &'e Engine, data: &'e HostData, battle_type: u32, rule: u32) -> Host<'e> {
     host_with(engine, data, battle_type, rule, CLIENTS_TWO)
 }
@@ -555,6 +560,89 @@ fn a_move_learned_into_a_free_slot_ends_with_its_pp() {
 }
 
 #[test]
+fn a_move_learned_into_a_free_slot_pays_its_own_pp() {
+    // Inferno is learned into slot 3 from the first of two foes and used on the second: the client
+    // counts it off slot 3 (it came off slot 0: the translator's list didn't have the move)
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_SINGLE);
+    let lead = GameMon { exp: 150_476, ..mon(0, 6, 78, 50, 66, &[EMBER, 10, 53]) };
+    let foes = vec![mon(12, 1, 45, 30, 65, &[TACKLE]), patrat(13, 30)];
+    let mut plan = vec![vec![Act::Fight(2, 1)]; 8];
+    plan[1] = vec![Act::Fight(3, 1)];
+    let mut game = Game::new(vec![lead], foes, 1, plan);
+    game.learn = Some((0, 3, 517));
+    let (result, mons) = game.run(&mut h);
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_WON, "{log}");
+    let paid: Vec<Vec<u32>> = h
+        .sent
+        .iter()
+        .filter_map(|r| match r {
+            Request::Send { cmd: 8, data, .. } => scq::decode(data).ok(),
+            _ => None,
+        })
+        .flatten()
+        .filter(|(cmd, args)| *cmd == SUBTRACT_PP && args[0] == 0)
+        .map(|(_, args)| args)
+        .collect();
+    assert_eq!(paid[..2], [vec![0, 2, 1], vec![0, 3, 1]], "{log}");
+    assert_eq!(mons.iter().find(|m| m.id == 0).unwrap().pp[3], 4, "{log}");
+}
+
+/// A Pidgey one point short of Lv. 13 beats the first of two foes, where the game teaches it `mv` in
+/// slot 3, and picks that on the second: the log.
+fn pidgey_picks_what_it_learned(mv: u16) -> String {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_SINGLE);
+    let lead = GameMon { exp: 1_260, ..mon(0, 16, 51, 12, 60, &[TACKLE, 28, 16]) };
+    let foes = vec![GameMon { hp: 1, ..patrat(12, 5) }, patrat(13, 5)];
+    let mut plan = vec![vec![Act::Fight(3, 1)]; 12];
+    plan[0] = vec![Act::Fight(0, 1)];
+    let mut game = Game::new(vec![lead], foes, 1, plan);
+    game.learn = Some((0, 3, mv));
+    let (result, _) = game.run(&mut h);
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_WON, "{log}");
+    log
+}
+
+#[test]
+fn a_move_only_duotone_teaches_is_played_when_picked() {
+    // Pidgey learns Quick Attack at Lv. 13 in Duotone and never by level in battler's own data: the
+    // engine didn't have the move, and played the first one instead of the one picked
+    let log = pidgey_picks_what_it_learned(98);
+    assert!(log.contains("me chooses move 3"), "{log}");
+    assert!(log.contains("name:Quick Attack"), "{log}");
+    assert!(!log.contains("which the engine doesn't have"), "{log}");
+}
+
+#[test]
+fn a_pick_the_engine_doesnt_have_is_in_the_log() {
+    // Splash, which the engine teaches no Pidgey: the first move is played, and the log says why
+    let log = pidgey_picks_what_it_learned(150);
+    assert!(log.contains("me picked move number 150, which the engine doesn't have"), "{log}");
+}
+
+#[test]
+fn each_pick_the_engine_doesnt_have_gets_its_own_line() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let mut plan = vec![vec![Act::Fight(0, 6); 2]; 6];
+    plan[0] = vec![Act::FightWith(150, 6), Act::FightWith(151, 6)];
+    let foes = (12..14).map(|id| patrat(id, 5)).collect();
+    let mut game = Game::new(vec![garchomp(0, 100), garchomp(1, 100)], foes, 2, plan);
+    let (result, _) = game.run(&mut h);
+    let log = h.take_log().join("\n");
+    assert_eq!(result, RESULT_WON, "{log}");
+    for mv in [150, 151] {
+        assert!(log.contains(&format!("me picked move number {mv}, which the engine doesn't have")), "{log}");
+    }
+}
+
+#[test]
 fn not_learned_in_the_game_is_not_learned_in_the_engine() {
     let (choices, _, log, _) = level_up_battle(None, false);
     assert!(choices.contains(&"learnmove 4".to_owned()), "{choices:?}\n{}", log.join("\n"));
@@ -735,6 +823,7 @@ const ETHER: u16 = 38;
 const X_ATTACK: u16 = 57;
 const MASTER_BALL: u16 = 1;
 const POKE_BALL: u16 = 4;
+const PREMIER_BALL: u16 = 12;
 
 /// The commands from the first "PLAYER used the ITEM." to the end of the item's turn (0x19).
 fn item_turn(h: &Host<'_>) -> Vec<Command> {
@@ -909,6 +998,43 @@ fn a_master_ball_catches_the_wild_pokemon() {
     let caught = mons.iter().find(|m| m.id == 12).expect("the caught Pokémon's values");
     assert_eq!((caught.flags, caught.hp), (END_MON_HP, game.mons[1][0].max_hp));
     assert!(mons.iter().any(|m| m.id == 0));
+}
+
+/// The player's report of 2026-12-28: a Premier Ball, picked by both of ours in a wild double, was
+/// refused and each used its first move (battler's Premier Ball names no target).
+#[test]
+fn a_premier_ball_is_thrown() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    for (rule, places) in [(RULE_SINGLE, 1u8), (RULE_DOUBLE, 2)] {
+        let ours = (0..places).map(|id| tepig(id, 60)).collect();
+        let foes = (0..places).map(|k| patrat(12 + k, 3)).collect();
+        let plan = vec![vec![Act::Item(PREMIER_BALL, 1, 0)]; 12];
+        let mut game = Game::new(ours, foes, usize::from(places), plan);
+        let mut h = host(&engine, &data, SETUP_WILD, rule);
+        let (result, _) = game.run(&mut h);
+        let log = h.take_log().join("\n");
+        assert!(!log.contains("the engine refused"), "{places} a side:\n{log}");
+        assert_eq!(result, RESULT_CAUGHT, "{places} a side:\n{log}");
+        assert!(game.throws.iter().all(|t| t[5] == u32::from(PREMIER_BALL)), "{:?}", game.throws);
+    }
+}
+
+/// No ball can be left without a target again, whatever battler's data says of it.
+#[test]
+fn every_ball_aims_at_a_foe() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let dex = engine.dex().unwrap();
+    let mut balls = 0;
+    for name in (1..=16).chain(492..=500).chain([576]).filter_map(|id| data.names.items.name(id)) {
+        let Ok(item) = dex.items.get_by_id(&battler::Id::from(name)) else { continue };
+        if item.data.flags.contains(&battler::ItemFlag::Ball) {
+            assert_eq!(item.data.target, Some(battler::ItemTarget::Foe), "{name}");
+            balls += 1;
+        }
+    }
+    assert!(balls >= 24, "only {balls} balls looked at");
 }
 
 #[test]
@@ -1740,10 +1866,13 @@ fn the_team_preview_screen_picks_the_four_and_the_leads() {
 }
 
 /// Playwright, 2026-12-24: "make her always lead with Pachirisu". Against six Ground types nothing
-/// Electric does well, and she'd leave Pachirisu home (engine/core/tests/pick_four.rs).
+/// Electric does well, and she'd leave Pachirisu home (engine/core/tests/pick_four.rs), and
+/// Ampharos, her Mega ("every Leader should always bring their Mega", 2026-12-25).
 #[test]
-fn elesa_leads_with_pachirisu_against_an_all_ground_team() {
+fn elesa_leads_with_pachirisu_and_brings_her_mega_against_an_all_ground_team() {
     const ELESA: u32 = 153;
+    use duo_engine::ai::{Level, PickRules};
+    const AMPHAROSITE: u16 = 655;
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     // Sandile, Drilbur, Palpitoad, Rhyhorn, Cubone, Gligar: (species, HP, ability, moves)
@@ -1771,9 +1900,14 @@ fn elesa_leads_with_pachirisu_against_an_all_ground_team() {
         h.set_take_items(true);
         h.set_foe(Some(ELESA), false);
         assert!(h.pick_four(), "Elesa picks four");
+        // what she has to do stays, whatever level her AI plays at
+        h.set_ai_level(Some(Level::Gym));
+        assert_eq!(h.ai_config().pick, PickRules { leads_with: Some(0), brings_mega: true });
+        h.set_ai_level(None);
         let ours = ground.iter().zip(0..).map(|(&(n, hp, ab, m), id)| mon(id, n, hp, 36, ab, &m)).collect();
-        let foes =
+        let mut foes: Vec<GameMon> =
             hers.iter().zip(12..).map(|(&(n, hp, lv, ab, m), id)| mon(id, n, hp, lv, ab, &m)).collect();
+        foes[1].item = AMPHAROSITE;
         let mut game = Game::new(ours, foes, 2, vec![]);
         // to the first turn: her pick is made before anything is on the field
         while !h.choices.iter().any(|c| c.starts_with("foe: team")) {
@@ -1781,6 +1915,7 @@ fn elesa_leads_with_pachirisu_against_an_all_ground_team() {
         }
         let pick = h.choices.iter().find(|c| c.starts_with("foe: team")).unwrap();
         assert!(pick.starts_with("foe: team 0 "), "Pachirisu leads: {pick}");
+        assert!(pick.split(' ').skip(2).any(|slot| slot == "1"), "Ampharos, her Mega, comes: {pick}");
     }
 }
 
@@ -1800,6 +1935,136 @@ fn with_four_or_fewer_you_bring_them_all() {
     assert_eq!(result, RESULT_WON);
     assert!(h2.sent.iter().all(|r| !matches!(r, Request::Send { cmd: ARRANGE_CMD, .. })));
     assert!(h2.take_log().iter().any(|l| l.contains("nobody has more than four")));
+}
+
+// --- Eggs and fainted Pokémon: only those that can battle are picked ---------------------------
+
+fn egg(id: u8) -> GameMon {
+    GameMon { egg: true, ..tepig(id, 1) }
+}
+
+fn fainted(m: GameMon) -> GameMon {
+    GameMon { hp: 0, ..m }
+}
+
+/// Cheren's battle with `ours`, stopped at the team preview.
+fn at_the_preview(ours: Vec<GameMon>) -> (Host<'static>, Game) {
+    let engine: &'static Engine = Box::leak(Box::new(Engine::load_default().unwrap()));
+    let data: &'static HostData = Box::leak(Box::new(HostData::new(engine).unwrap()));
+    let mut h = host(engine, data, SETUP_TRAINER, RULE_DOUBLE);
+    h.set_foe(Some(156), false);
+    h.set_preview_wait(true);
+    let game = Game::new(ours, (12..18).map(|id| patrat(id, 5)).collect(), 2, vec![]);
+    for _ in 0..3 {
+        assert_eq!(h.step(&game.snapshot()), None, "waiting for the player's picks");
+    }
+    (h, game)
+}
+
+#[test]
+fn an_egg_is_not_picked_and_keeps_its_secret() {
+    let ours = vec![garchomp(0, 100), garchomp(1, 100), tepig(2, 20), cottonee(3, 20), patrat(4, 5), egg(5)];
+    let (mut h, mut game) = at_the_preview(ours);
+    let preview = h.team_preview().unwrap();
+    assert_eq!(preview.pick, 4);
+    let secret = duo_engine_host::host::PreviewMon { egg: true, ..Default::default() };
+    assert_eq!(preview.ours[5], secret, "nothing but that it's an Egg");
+    let refused = h.set_team_preview(&[0, 1, 2, 5]).unwrap_err().to_string();
+    assert!(refused.contains("Egg"), "{refused}");
+    h.set_team_preview(&[4, 0, 1, 2]).unwrap();
+    let (result, mons) = game.run(&mut h);
+    assert_eq!(result, RESULT_WON, "{}", h.take_log().join("\n"));
+    assert_eq!(&game.arranged[0][..7], &[4, 4, 0, 1, 2, 3, 5]);
+    assert!(mons.iter().all(|m| m.id != 5));
+}
+
+#[test]
+fn with_fewer_than_four_that_can_battle_the_player_picks_those() {
+    let ours = vec![
+        garchomp(0, 100),
+        fainted(tepig(1, 20)),
+        garchomp(2, 100),
+        fainted(cottonee(3, 20)),
+        fainted(patrat(4, 5)),
+        egg(5),
+    ];
+    let (mut h, mut game) = at_the_preview(ours);
+    assert_eq!(h.team_preview().unwrap().pick, 2);
+    let refused = h.set_team_preview(&[0, 1]).unwrap_err().to_string();
+    assert!(refused.contains("fainted"), "{refused}");
+    h.set_team_preview(&[2, 0]).unwrap();
+    let (result, _) = game.run(&mut h);
+    assert_eq!(result, RESULT_WON, "{}", h.take_log().join("\n"));
+    // the game still gets four: the picks, then fainted ones; the Egg stays home
+    assert_eq!(&game.arranged[0][..7], &[4, 2, 0, 1, 3, 4, 5]);
+}
+
+#[test]
+fn without_a_screen_those_that_can_battle_come_first() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    h.set_foe(Some(156), false);
+    let ours =
+        vec![egg(0), fainted(tepig(1, 20)), garchomp(2, 100), garchomp(3, 100), tepig(4, 20), patrat(5, 5)];
+    let mut game = Game::new(ours, (12..18).map(|id| patrat(id, 5)).collect(), 2, vec![]);
+    game.run(&mut h);
+    assert_eq!(&game.arranged[0][..5], &[4, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_player_with_only_an_egg_left_has_lost() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let mut game = Game::new(
+        vec![patrat(0, 3), patrat(1, 3), egg(2)],
+        vec![garchomp(12, 80), garchomp(13, 80)],
+        2,
+        vec![],
+    );
+    let (result, mons) = game.run(&mut h);
+    assert_eq!(result, RESULT_LOST, "{}", h.take_log().join("\n"));
+    assert!(mons.iter().all(|m| m.id != 2), "nothing is written to the Egg");
+}
+
+/// The game would wait for ever for a Pokémon nobody can send: with only an Egg on the bench it is
+/// never asked for one.
+#[test]
+fn nobody_is_asked_for_when_only_an_egg_is_left() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    // alone on the field: the battle ends
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_SINGLE);
+    let mut game = Game::new(vec![patrat(0, 3), egg(1)], vec![garchomp(12, 80)], 1, vec![]);
+    let (result, _) = game.run(&mut h);
+    assert_eq!(result, RESULT_LOST, "{}", h.take_log().join("\n"));
+    assert_eq!(game.replace_asked, [0u8; 0]);
+    // beside another: the battle goes on without the one that fainted
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let ours = vec![GameMon { hp: 1, ..tepig(0, 5) }, garchomp(1, 100), egg(2)];
+    let mut game = Game::new(ours, vec![garchomp(12, 50), garchomp(13, 50)], 2, vec![]);
+    let (_, mons) = game.run(&mut h);
+    let log = h.take_log().join("\n");
+    assert!(mons.iter().any(|m| m.id == 0 && m.hp == 0), "Tepig fainted: {mons:?}\n{log}");
+    assert_eq!(game.replace_asked, [0u8; 0], "{log}");
+}
+
+#[test]
+fn a_revive_does_nothing_to_an_egg() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_WILD, 0);
+    let mut game = Game::new(
+        vec![garchomp(0, 60), egg(1)],
+        vec![garchomp(12, 60)],
+        1,
+        vec![vec![Act::Item(REVIVE, 1, 0)]],
+    );
+    game.run(&mut h);
+    let log = h.take_log().join("\n");
+    assert!(log.contains("on an Egg"), "{log}");
+    assert!(game.taken.is_empty(), "the Revive stays in the Bag: {:?}", game.taken);
 }
 
 // --- The new-game settings (docs/BATTLE_ENGINE.md "New-game settings") -------------------------
@@ -2244,7 +2509,8 @@ fn the_party_tier_picks_the_wild_odds_row() {
                 assert!(log.contains(&line), "{line}\n{}", log.join("\n"));
                 // the roll is the row's (Normal = the game's type 0: Patrat's one type)
                 let want =
-                    affixes::roll_with(&[0], seed ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15), odds).rarity;
+                    affixes::roll_with(&normal_type(), seed ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15), odds)
+                        .rarity;
                 assert_eq!(rarity, want, "zone {zone:?} strong {strong} {} seed {seed}", tier.key());
             }
         }
@@ -2253,7 +2519,7 @@ fn the_party_tier_picks_the_wild_odds_row() {
     // not plain at Legendary (route odds 85 % plain against 25 %)
     let roll = |seed: u64, tier| {
         let odds = party_tier::odds(Row::Route, tier);
-        affixes::roll_with(&[0], seed ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15), odds).rarity
+        affixes::roll_with(&normal_type(), seed ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15), odds).rarity
     };
     let seed = (1..).find(|&s| roll(s, Tier::None) == 0 && roll(s, Tier::Legendary) != 0).unwrap();
     let none = wild_roll(&engine, &data, Some(128), false, Some(Tier::None), seed).0;
@@ -2300,8 +2566,8 @@ fn a_dungeon_patch_pokemon_battles_with_its_hand_set_and_keeps_it_when_caught() 
     // the write for the emulator: the set's moves with full PP, item, ability, nature, EVs
     let writes = h.take_set_writes();
     assert_eq!(writes.len(), 1, "{writes:?}");
-    let (pid, rec) = &writes[0];
-    assert_eq!(*pid, 0x0102_0304 + 12);
+    let SetWrite { pid, set: rec, made_room } = &writes[0];
+    assert_eq!((*pid, *made_room), (0x0102_0304 + 12, None));
     let ids: Vec<u16> = set.moves.iter().map(|m| names.moves.id(m).unwrap()).collect();
     assert_eq!(rec.moves.iter().map(|m| m.0).collect::<Vec<_>>(), ids);
     assert!(rec.moves.iter().all(|m| m.1 >= 5), "full PP: {rec:?}");
@@ -2369,4 +2635,111 @@ fn no_medicine_refuses_a_potion_and_lets_a_poke_ball_through() {
     assert!(!log.contains("refused"), "{log}");
     assert_eq!(our_choices(&h)[0], "item masterball,1");
     assert_eq!(game.taken, vec![(MASTER_BALL, 1)]);
+}
+
+/// Affix grades (docs/BATTLE_ENGINE.md "Affix grades"): **only a player's EVs make an affix
+/// stronger.** Our Tepig and the other side's Patrat both have the Swift at grade 3 and Speed EVs:
+/// ours fights with them counted, a wild Pokémon's and a trainer's never.
+#[test]
+fn only_a_players_evs_count_for_its_affixes() {
+    use duo_engine::affixes::{self, Affixes, BattlerId};
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let swift =
+        Affixes { rarity: 1, ids: vec![27], grades: vec![3], veteran_type: None, ..Default::default() };
+    // (the game's order: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def)
+    let trained = |m: GameMon| GameMon { affixes: swift.clone(), evs: [0, 0, 0, 126, 0, 0], ..m };
+    for battle_type in [SETUP_WILD, SETUP_TRAINER] {
+        let mut h = host(&engine, &data, battle_type, RULE_SINGLE);
+        let mut game = Game::new(vec![trained(tepig(0, 30))], vec![trained(patrat(12, 5))], 1, vec![]);
+        game.run(&mut h);
+        assert_eq!(h.affix_ids("me"), [["affixswiftg3e126"]], "battle type {battle_type}");
+        // the panel's view: ours in numbers, the foe's never
+        let view = h.affix_view();
+        let numbers = |id: u32| &view.iter().find(|m| m.id == id).expect("a Pokémon with affixes").numbers;
+        let ours = numbers(0);
+        assert_eq!(ours.len(), 1);
+        assert_eq!(
+            (ours[0].name.clone(), ours[0].split.as_str()),
+            (format!("{} III", affixes::table().get(27).unwrap().name), "20% + 2.5% from Speed EVs")
+        );
+        assert!(view.iter().filter(|m| m.id >= 12).all(|m| m.numbers.is_empty()), "a foe's numbers are said");
+        let foe = h.affix_ids("foe");
+        assert_eq!(foe.len(), 1);
+        for id in &foe[0] {
+            assert_eq!(BattlerId::parse(id).map(|id| id.evs), Some(0), "{id}: the foe's EVs counted");
+        }
+        if battle_type == SETUP_WILD {
+            assert_eq!(foe, [["affixswiftg3"]]);
+        }
+    }
+
+    // a multi battle: the partner the story gives us ("ally") is the game's, as the foes are
+    let mut h = host_with(&engine, &data, SETUP_TRAINER, RULE_DOUBLE, CLIENTS_ALLY);
+    let clients = vec![
+        (vec![trained(tepig(0, 30))], vec![0]),
+        (vec![trained(patrat(12, 5)), patrat(13, 5)], vec![1, 3]),
+        (vec![trained(tepig(6, 30))], vec![2]),
+    ];
+    Game::double_of(clients, vec![]).run(&mut h);
+    assert_eq!(h.affix_ids("me"), [["affixswiftg3e126"]], "ours in a multi battle");
+    let evs_of = |ids: Vec<Vec<String>>| -> Vec<u8> {
+        ids.iter().flatten().map(|id| BattlerId::parse(id).expect("an affix's name").evs).collect()
+    };
+    assert_eq!(h.affix_ids("ally"), [["affixswiftg3"]], "the story partner's EVs counted");
+    let said: Vec<u32> = h.affix_view().iter().filter(|m| !m.numbers.is_empty()).map(|m| m.id).collect();
+    assert_eq!(said, [0], "numbers only for the player's own: not for the partner the story gives");
+    assert!(evs_of(h.affix_ids("foe")).iter().all(|&evs| evs == 0), "the trainer's EVs counted");
+
+    // a facility (the World Tournament): our Pokémon are still ours, its trainer's are the game's
+    let mut setup = HostSetup::new(SETUP_FACILITY, RULE_SINGLE, CLIENTS_TWO);
+    setup.seed = Some(7);
+    let mut h = Host::new(&engine, &data, setup).unwrap();
+    h.set_take_items(true);
+    h.set_foe(Some(0x800), false);
+    let mut game = Game::new(vec![trained(tepig(0, 50))], vec![trained(patrat(12, 50))], 1, vec![]);
+    game.version = LEVEL_SYNC_SINCE;
+    game.run(&mut h);
+    assert_eq!(h.affix_ids("me"), [["affixswiftg3e126"]], "ours in a facility");
+    assert_eq!(evs_of(h.affix_ids("foe")), [0], "a facility trainer's EVs counted");
+}
+
+/// Our Pidgey's Whirlwind on the first of two foes (ability `ability`), one more on the bench or not:
+/// the log and the turn's commands.
+fn whirlwind_turn(ability: u16, bench: bool) -> (String, Vec<Command>) {
+    const WHIRLWIND: u16 = 18;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let mut foes = vec![mon(12, 700, 95, 15, ability, &[TACKLE]), mon(13, 531, 103, 15, 131, &[TACKLE])];
+    if bench {
+        foes.push(patrat(14, 15));
+    }
+    let ours = vec![mon(0, 16, 40, 17, 51, &[WHIRLWIND]), mon(1, 33, 61, 17, 38, &[GROWL])];
+    let mut game = Game::new(ours, foes, 2, vec![vec![Act::Fight(0, 1), Act::Fight(0, 6)]]);
+    for _ in 0..5 {
+        let snap = game.snapshot();
+        let Some(Request::Send { cmd, data, .. }) = h.step(&snap) else { break };
+        game.play(cmd, &data);
+    }
+    let sent = shown(&h);
+    (h.take_log().join("\n"), sent)
+}
+
+#[test]
+fn whirlwind_brings_in_another_or_leaves_the_target_in_sight() {
+    // a player's: Whirlwind on Cheren's Sylveon hid it, and it went on fighting unseen. The animation
+    // sends the target off the screen, so it plays only when somebody comes in after it.
+    let blown = |sent: &[Command]| sent.iter().any(|c| c.0 == MOVE_ANIM && c.1[2] == 18);
+    let comes_in = |sent: &[Command]| sent.iter().any(|c| c.0 == SWITCH_IN_ACT && c.1[..3] == [1, 0, 2]);
+    const PIXILATE: u16 = 182;
+    const SUCTION_CUPS: u16 = 21;
+    let (log, sent) = whirlwind_turn(PIXILATE, true);
+    assert!(log.contains("drag|player:foe|position:1|name:Patrat"), "{log}");
+    assert!(blown(&sent) && comes_in(&sent), "{}", scq::show(&sent));
+    for (ability, bench) in [(SUCTION_CUPS, true), (PIXILATE, false)] {
+        let (log, sent) = whirlwind_turn(ability, bench);
+        assert!(!log.contains("drag|"), "{log}");
+        assert!(!blown(&sent), "ability {ability}: {}", scq::show(&sent));
+    }
 }

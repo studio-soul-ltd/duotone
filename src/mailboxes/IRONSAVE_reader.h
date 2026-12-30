@@ -11,7 +11,7 @@ namespace IronMailbox::Save
 {
 constexpr char Magic[] = "IRONSAVE";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x45564153;   // the magic as two little-endian words
-constexpr uint32_t Size = 0x64;
+constexpr uint32_t Size = 0x6C;
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONSAVE"
 constexpr uint32_t MagicCount = 2;
@@ -36,6 +36,8 @@ constexpr uint32_t OffFlags = 0x54;   // the block's header flags (1 edited, 2 s
 constexpr uint32_t OffSettings = 0x58;   // record 2's bits (the new-game settings; melonDS reads them here)
 constexpr uint32_t OffSettingsFrom = 0x5C;   // 0 not read yet, 1 the record (mirror restored), 2 no record: made from the variable, 3 no record and no game: 0, 4 a new game's answer
 constexpr uint32_t OffCurrency = 0x60;   // the address of record 6's data (a CurrencyRecord); 0 = none (the block had no room)
+constexpr uint32_t OffWardrobe = 0x64;   // the address of record 7's data (a WardrobeRecord); 0 = none (the switch outfits is off, or the block had no room)
+constexpr uint32_t OffBusy = 0x68;   // 1 while the game reads or writes a copy of the block (the card's waiting calls take many frames): the app changes nothing in the block then
 
 // Record 6 of our save block, version 1 (docs/SAVE_BLOCK.md "Record 6"): how often this save has
 // used each currency item's job. Append-only.
@@ -46,7 +48,52 @@ constexpr uint32_t OffUses = 0x0;   // by the job's number - 1 (duo_engine.h DUO
 constexpr uint32_t UsesCount = 16;
 }
 
+// One look of a Pokemon in the wardrobe: its props (docs/DRESS_UP_PLAN.md section 4.1). Slots:
+// right ear, left ear, head, face, body, waist, right hand, left hand. A place: bits 0-5 x, 6-11 y
+// (signed, sprite pixels from our point, y down, at most 31), bit 12 hidden in this view, bits
+// 13-15 tilt (signed, -3 to 3 steps of 15 degrees, clockwise).
+namespace OutfitEntry
+{
+constexpr uint32_t Size = 0x34;
+constexpr uint32_t OffPid = 0x0;   // the Pokemon's PID
+constexpr uint32_t OffTrainer = 0x4;   // its original trainer's ID | secret ID << 16
+constexpr uint32_t OffSprite = 0x8;   // the sprite the props were moved on: species | form << 11
+constexpr uint32_t OffLook = 0xA;   // an OutfitLook: which of its looks this is
+constexpr uint32_t OffProps = 0xC;   // per slot: 0 nothing, else the prop's id (src/dressup/props.json) + 1; all 0 in an everyday look = the entry is free
+constexpr uint32_t PropsCount = 8;
+constexpr uint32_t OffFront = 0x14;   // per slot: its place on the front
+constexpr uint32_t FrontCount = 8;
+constexpr uint32_t OffBack = 0x24;   // per slot: its place on the back
+constexpr uint32_t BackCount = 8;
+}
+
+// Record 7 of our save block, version 2 (docs/SAVE_BLOCK.md "Record 7"): the dressed Pokemon and
+// the props the player owns. Only in builds with the switch outfits on. The app reads and writes it
+// (engine/reader/src/wardrobe.rs).
+namespace WardrobeRecord
+{
+constexpr uint32_t Size = 0xD84;
+constexpr uint32_t OffOutfits = 0x0;
+constexpr uint32_t OutfitsCount = 64;
+// (each one a OutfitEntry: 0x34 bytes)
+constexpr uint32_t OffTrainer = 0xD00;   // whose collection it is: the trainer's ID | secret ID << 16
+constexpr uint32_t OffOwned = 0xD04;   // how many the player owns of each prop, by its id (src/dressup/props.json), worn ones too; at most MostOwned
+constexpr uint32_t OwnedCount = 128;
+}
+
+// OutfitLook: `OutfitEntry.look`.
+constexpr uint16_t LookEveryday = 0;   // what it wears, whatever it looks like
+constexpr uint16_t LookBattleForm = 1;   // what it wears as the form in `sprite` (its Mega, or another form of its species), in place of its everyday look
+
 // the save block's record id of the currency items' uses
 constexpr uint32_t CurrencyRecordId = 6;
 constexpr uint32_t CurrencyRecordVersion = 1;
+// the save block's record id of the dressed Pokemon
+constexpr uint32_t WardrobeRecordId = 7;
+// 1 (developers' saves only): 0xD00 bytes, no collection, other places
+constexpr uint32_t WardrobeRecordVersion = 2;
+// of one prop
+constexpr uint32_t MostOwned = 0x63;
+// a prop as a find (run loot of kind LootProp, a FollowerFind): this + its id, past the Bag's items
+constexpr uint32_t PropItem = 0x1000;
 }   // namespace IronMailbox::Save

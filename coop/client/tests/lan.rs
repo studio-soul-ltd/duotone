@@ -8,7 +8,7 @@ use coop_client::lan::{Finder, Host, LanGame};
 use coop_client::Client;
 use coop_protocol::{
     read_message, write_message, Facing, Gait, LanPacket, Message, PlayerState, RoomRequest, LAN_GAME,
-    LAN_VERSION, OLDEST_PROTOCOL_VERSION,
+    LAN_VERSION, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION,
 };
 use std::io::BufReader;
 use std::net::{TcpStream, UdpSocket};
@@ -114,7 +114,7 @@ fn another_protocol_version_is_listed_as_incompatible_and_refused() {
                 let old = LanPacket::Game {
                     game: LAN_GAME.into(),
                     lan: LAN_VERSION,
-                    version: OLDEST_PROTOCOL_VERSION - 1,
+                    version: PROTOCOL_VERSION - 1, // (its game would refuse ours at the hello)
                     id: 7,
                     name: "Old".into(),
                     room: "ABCD".into(),
@@ -131,7 +131,7 @@ fn another_protocol_version_is_listed_as_incompatible_and_refused() {
         wait("the finder to hear the old game", 4, || finder.games().into_iter().find(|g| g.name == "Old"));
     assert!(!game.compatible());
 
-    // and a game of the old version saying hello to our relay is turned away with the reason
+    // and a game too old for our relay that says hello to it is turned away with the reason
     let stream = TcpStream::connect(("127.0.0.1", relay_port)).unwrap();
     let mut writer = stream.try_clone().unwrap();
     write_message(
@@ -144,7 +144,7 @@ fn another_protocol_version_is_listed_as_incompatible_and_refused() {
     )
     .unwrap();
     match read_message(&mut BufReader::new(stream)).unwrap() {
-        Some(Message::Rejected { reason }) => assert!(reason.contains("protocol"), "{reason}"),
+        Some(Message::Rejected { reason }) => assert!(reason.starts_with("Update Duotone"), "{reason}"),
         other => panic!("expected a rejection, got {other:?}"),
     }
 }

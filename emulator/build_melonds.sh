@@ -18,6 +18,10 @@ cd "$(dirname "$0")/.."
 # setup_melonds.sh (run first) moves a clean tree detached at BASE or an older fork commit to REV:
 # to build an older commit, put the tree on a branch (git worktree add -b) or run cmake yourself
 SRC="${DUOTONE_MELONDS_SRC:-third_party/melonDS}"
+# DUOTONE_VERSION=X.Y.Z = the version the app writes in its reports (default 0.1.0; the Linux build: always)
+VERSION=${DUOTONE_VERSION:-0.1.0}
+# DUOTONE_TESTER=ON = a tester's build (with --release; docs/RELEASE.md "Testers' builds")
+TESTER=${DUOTONE_TESTER:-OFF}
 # DUOTONE_JOBS = compile jobs (default: every core; a busy Mac: 4)
 JOBS="${DUOTONE_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"   # (Windows: no sysctl; set -e stopped the build)
 case "$(uname -s)" in
@@ -77,6 +81,7 @@ FLAG_ARGS=()
 # libraries from tools/release/mac_bundle.py (make release), the developer's links Homebrew's
 cmake -S "$SRC" -B "$OUT" -DCMAKE_BUILD_TYPE=Release -DMACOS_BUNDLE_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6);$(brew --prefix libarchive)" -DIRON_MAILBOX_DIR="$PWD/src/mailboxes" \
+  -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_TESTER="$TESTER" \
   "${COOP_ARGS[@]}" "${ENGINE_ARGS[@]}" ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"}
 cmake --build "$OUT" -j"$JOBS"
 # the app icon: our emblem (art/logo/app_icon.png); a developer's build without it falls back to the

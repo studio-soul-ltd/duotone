@@ -37,6 +37,7 @@
 //! Anti-aliasing: a frame may be drawn `ss` times larger and averaged down ([`downsample`]), so
 //! edges are smooth while textures keep the DS's sharp pixels (nearest filtering).
 
+use crate::daytime::Daytime;
 use crate::gl::{shaders::ShaderLibrary, DrawOptions, GlCamera, ObjectParams, ShaderSet};
 use crate::model::{Model, TILE_UNITS};
 use crate::vec3::{cross, norm, sub, V3};
@@ -219,6 +220,11 @@ pub struct Plan {
     /// fog then fades into the sky's own horizon colour (and `sky` / `post` aren't used).
     #[serde(default)]
     pub light: Option<String>,
+    /// The part of the day the DS's lights are at, without a sky: only what they shine on is
+    /// darkened ([`Daytime::on_the_lit`]). Not together with a `light`, which grades the whole
+    /// picture. The app's places set it.
+    #[serde(skip)]
+    pub hour: Option<Daytime>,
     /// The sun: (direction across the map, height above the horizon), degrees.
     #[serde(default = "default_sun")]
     pub sun: [f32; 2],
@@ -237,6 +243,11 @@ pub struct Plan {
     /// stand as the editor shows them.
     #[serde(default = "default_true")]
     pub people_move: bool,
+    /// The story flags that are set at this moment: whoever one of them hides isn't drawn
+    /// ([`crate::people::Person::is_there`]). A plan file names them (`--people` lists each
+    /// character's hide flag); code that draws the running game would give the game's own.
+    #[serde(default)]
+    pub flags_set: Vec<u16>,
     /// Extra people walking along paths of tiles.
     #[serde(default)]
     pub extras: Vec<Extra>,
@@ -294,11 +305,13 @@ impl Default for Plan {
             post: String::new(),
             hide: Vec::new(),
             light: None,
+            hour: None,
             sun: default_sun(),
             wind: 0.0,
             effects: crate::effects::Effects::default(),
             season: crate::season::Season::Spring,
             people_move: true,
+            flags_set: Vec::new(),
             extras: Vec::new(),
             scenery: None,
             time: 0.0,
@@ -504,6 +517,7 @@ impl Plan {
                 let a = self.wind.to_radians();
                 [a.cos(), a.sin()]
             },
+            hour_light: self.hour.map_or([1.0; 3], Daytime::on_the_lit),
         }
     }
 

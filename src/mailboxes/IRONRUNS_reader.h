@@ -5,16 +5,17 @@
 // as the next save will keep it (RunRecord below; tools/debug/save_block.py run_record decodes it).
 // The rest is what happened since power-on, for tests and the debug report, and **the roll's ask**
 // (docs/DUNGEON_REVAMP.md "Built: run-roll"; the run loot's inbox, store payout and clear report:
-// "Built: run-loot"): when a run reaches its dungeon's roll point the game asks (rollAsk = the run
-// number, rollDungeon, rollOwner), the app draws (duo_run_draw with the seed rollOwner << 32 |
-// rollAsk: a reload without saving draws the same roll again, so a roll can't be redrawn by
-// reloading) and answers (rollCodes, then rollAnswer = rollAsk, last); the game keeps the answer in
-// record 4 (roll, rollState) and clears rollAsk. Without our app nothing answers and no roll comes.
-// **One run for two players** (docs/DUNGEON_REVAMP.md "Built: run-coop"): a shared run is named by
-// its first player's owner and run number, kept beside the second player's own in record 4
+// "Built: run-loot"): when a run reaches one of its dungeon's Roll points the game asks (rollAsk =
+// the run number, rollIndex = which of its Rolls, rollDungeon, rollOwner), the app draws
+// (duo_run_draw with the seed rollOwner << 32 | rollAsk and that index: a reload without saving
+// draws the same Roll again, so a Roll can't be redrawn by reloading) and answers (rollCodes, then
+// rollAnswer = rollAsk, last); the game keeps the answer in record 4 (that Roll's codes and state)
+// and clears rollAsk. One Roll is asked for at a time. Without our app nothing answers and no roll
+// comes. **One run for two players** (docs/DUNGEON_REVAMP.md "Built: run-coop"): a shared run is
+// named by its first player's owner and run number, kept beside the second player's own in record 4
 // (sharedOwner, sharedRun); the co-op client (coop/client/src/run.rs) decides what the two players'
-// runs mean for each other, and the app writes that here every frame (joinDungeon ... sharedRoll:
-// all 0 alone). Written by the game, but the fields marked "by": "app".
+// runs mean for each other, and the app writes that here every frame (joinDungeon ... sharedRolls,
+// joinRolls: all 0 alone). Written by the game, but the fields marked "by": "app".
 // Offsets are from the mailbox's start; a layout's own offsets from its start.
 #pragma once
 
@@ -24,8 +25,8 @@ namespace IronMailbox::Runs
 {
 constexpr char Magic[] = "IRONRUNS";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x534E5552;   // the magic as two little-endian words
-constexpr uint32_t Version = 4;
-constexpr uint32_t Size = 0x148;
+constexpr uint32_t Version = 7;
+constexpr uint32_t Size = 0x170;
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONRUNS"
 constexpr uint32_t MagicCount = 2;
@@ -41,11 +42,11 @@ constexpr uint32_t OffClears = 0x28;   // runs ended well (the boss) since power
 constexpr uint32_t OffLastEnd = 0x2C;   // how the last run ended (RunEnd)
 constexpr uint32_t OffRequests = 0x30;   // the scripts' requests answered (RequestVar)
 constexpr uint32_t OffPaid = 0x34;   // run loot lines paid into the Bag by the last clear (or a later payout of what was owed)
-constexpr uint32_t OffOwed = 0x38;   // run loot lines won but waiting for room in the Bag
-constexpr uint32_t OffRollAsk = 0x3C;   // the run number whose roll the game asks for (its roll point reached, record 4's rollState RollAsked), 0 = no ask
+constexpr uint32_t OffOwed = 0x38;   // run loot lines won but waiting for room, in the Bag or the store (never an outfit prop's)
+constexpr uint32_t OffRollAsk = 0x3C;   // the run number whose Roll `rollIndex` the game asks for (its Roll point reached, its state in record 4 RollAsked), 0 = no ask
 constexpr uint32_t OffRollDungeon = 0x40;   // the dungeon asking (its id in src/dungeons.json): duo_run_draw's dungeon
-constexpr uint32_t OffRollOwner = 0x44;   // record 4's owner (the trainer + secret ID): the draw's seed is rollOwner << 32 | rollAsk
-constexpr uint32_t OffRollAnswer = 0x48;   // = rollAsk once rollCodes holds its roll (written last); the game zeroes it when it takes the roll
+constexpr uint32_t OffRollOwner = 0x44;   // record 4's owner (the trainer + secret ID): the draw's seed is rollOwner << 32 | rollAsk (with rollIndex beside it)
+constexpr uint32_t OffRollAnswer = 0x48;   // = rollAsk once rollCodes holds its Roll (written last); the game zeroes it when it takes the Roll, before it asks for another
 constexpr uint32_t OffRollCodes = 0x4C;   // the roll drawn (duo_run_draw's out: record 4's roll numbers, 0 = an empty slot)
 constexpr uint32_t RollCodesCount = 4;
 constexpr uint32_t OffRolls = 0x54;   // rolls taken into record 4 since power-on
@@ -70,17 +71,26 @@ constexpr uint32_t OffPayRun = 0xB8;   // the run number of the last run won (it
 constexpr uint32_t OffPayMoney = 0xBC;   // the prize money that clear paid
 constexpr uint32_t OffPayCount = 0xC0;   // lines in payBag
 constexpr uint32_t OffPayWaiting = 0xC4;   // bit i = record 4's loot line i is that clear's and still owed (waiting for room), as the report is published: read with payRun (the lines may move at a later field step). Lines owed from earlier runs aren't its
-constexpr uint32_t OffPayBag = 0xC8;   // what that clear paid into the Bag, a line each (kind LootItem; owed items of earlier runs paid with it too); the store's part is the app's to add (it made the store's change)
+constexpr uint32_t OffPayBag = 0xC8;   // what that clear paid, a line each: into the Bag (kind LootItem; owed items of earlier runs paid with it too) and into the outfit props' collection (LootProp); the store's part is the app's to add (it made the store's change)
 constexpr uint32_t PayBagCount = 24;
 // (each one a LootLine: 0x4 bytes)
 constexpr uint32_t OffJoinDungeon = 0x128;   // the partner is inside this dungeon (its id in src/dungeons.json) with a run on, and we hold it with none: a run started there now is joined to joinOwner / joinRun; 0 = none
 constexpr uint32_t OffJoinOwner = 0x12C;   // the partner's run to join: its first player's owner
 constexpr uint32_t OffJoinRun = 0x130;   // ... and that player's run number
-constexpr uint32_t OffSharedOwner = 0x134;   // the run `sharedRoll` is for (its first player's owner and number): the game takes it only while that run is on
+constexpr uint32_t OffSharedOwner = 0x134;   // the run `sharedRolls` is for (its first player's owner and number): the game takes it only while that run is on
 constexpr uint32_t OffSharedRun = 0x138;   // ... its number, 0 = none (nothing below counts)
-constexpr uint32_t OffSharedRolled = 0x13C;   // 1 = sharedRoll holds the shared run's roll (the partner's game reached the roll point), to be taken instead of drawing one
-constexpr uint32_t OffSharedRoll = 0x140;   // that roll (record 4's roll numbers)
-constexpr uint32_t SharedRollCount = 4;
+constexpr uint32_t OffSharedRolled = 0x13C;   // bit i = sharedRolls holds the shared run's Roll i (the partner's game reached its Roll point), to be taken instead of drawing one
+constexpr uint32_t OffSharedRolls = 0x140;   // those Rolls, four slots each (record 4's roll numbers)
+constexpr uint32_t SharedRollsCount = 12;
+constexpr uint32_t OffRollIndex = 0x158;   // which of the run's Rolls rollAsk asks for (0 to 2: its Roll point's place in its dungeon's list)
+constexpr uint32_t OffJoinRolls = 0x15C;   // how many Rolls the run to join has (its first player's rollCount), 0 = their app doesn't say
+constexpr uint32_t OffRunRolls = 0x160;   // how many Rolls the run on has in all (its dungeon's Roll points in use: run.cpp rule 11), drawn or still ahead: the card says when more come; 0 = no run
+constexpr uint32_t OffPropsFor = 0x164;   // = the run number once bossProp and lootProp are the ones drawn for that run (written last); the game keeps them in record 4 while it has none (rule 18)
+constexpr uint32_t OffBossProp = 0x168;   // as RunRecord.bossProp
+constexpr uint32_t OffLootProp = 0x169;   // as RunRecord.lootProp
+constexpr uint32_t OffPropPercent = 0x16A;   // the chance in percent that lootProp turns up after a battle won in the run (src/prop_finds.json battle_percent); 0 = the app hasn't said (none turns up)
+constexpr uint32_t OffPropSpare = 0x16B;   // 0
+constexpr uint32_t OffReopened = 0x16C;   // bit id - 1 = a new badge has opened that dungeon again and something came back in it (rule 19); the app takes the bits (writes 0) and tells the player once the field is free
 
 // One line of run loot in record 4: `count` of `id` (an item; a Material from work/run-loot),
 // `kind` = LootKind | LootOwed.
@@ -92,32 +102,34 @@ constexpr uint32_t OffCount = 0x2;   // how many (at most 255 a line: more goes 
 constexpr uint32_t OffKind = 0x3;   // LootItem / LootMaterial (low 7 bits), | LootOwed: won, waiting for room in the Bag (Q7)
 }
 
-// Record 4 of our save block, version 1: the run (docs/SAVE_BLOCK.md "Record 4";
+// Record 4 of our save block, version 2: the run (docs/SAVE_BLOCK.md "Record 4";
 // src/code/dungeon/run.cpp keeps its rules). The game, analyze.py and save_block.py all read it
-// through this layout. Version 1 stays open to change until the switch dungeon_runs is on for
-// players (developer saves only): the next dungeon branches shape it; after that it is append-only
-// like records 1-3 (a later version only adds bytes after these). Which trainers wait to be rescued
-// isn't kept here: it is worked out from the flags (a dungeon trainer's beaten flag set and the
-// dungeon's boss flag set: Playwright, 2026-12-16, review finding 2; run.cpp
-// IronRun::rescuedTrainers).
+// through this layout. Version 2 (work/roll-milestones) = version 1 (0xA8 bytes: one Roll) with
+// rollCount and the second and third Rolls after it; the game makes a version 1 record longer at
+// load, its bytes as they were (save_block.cpp growRecord). It stays open to change until the
+// switch dungeon_runs is on for players (developer saves only); after that it is append-only like
+// records 1-3, a later version only adding bytes after these (docs/SAVE_BLOCK.md says the same).
+// Which trainers wait to be rescued isn't kept here: it is worked out from the flags (a dungeon
+// trainer's beaten flag set and the dungeon's boss flag set: Playwright, 2026-12-16, review finding
+// 2; run.cpp IronRun::rescuedTrainers).
 namespace RunRecord
 {
-constexpr uint32_t Size = 0xA8;
+constexpr uint32_t Size = 0xBC;
 constexpr uint32_t OffOwner = 0x0;   // the trainer + secret ID of the game it belongs to; 0 = not claimed yet
 constexpr uint32_t OffDungeon = 0x4;   // the dungeon being run (its id in src/dungeons.json); 0 = no run
 constexpr uint32_t OffState = 0x6;   // RunState
-constexpr uint32_t OffFlags = 0x7;   // reserved: no bit used yet (0)
+constexpr uint32_t OffBossProp = 0x7;   // the outfit prop the boss leaves (run.cpp rule 18; builds with the switch outfits): a RunProp, else the prop's id (src/dressup/props.json) + 1. Drawn by the app at the run's start; 0 in every record from before
 constexpr uint32_t OffRunNumber = 0x8;   // +1 at every start (co-op and logs)
 constexpr uint32_t OffLayout = 0xC;   // the snapshot's layout fingerprint: FNV-1a 32 over the dungeon's first snapFlagCount locked run flags, then its first snapVarCount locked run variables, each u16 little-endian (iron_runs.h, src/dungeons.json run_flags / run_vars). A reset writes the snapshot back only while the build's lists still start with the same numbers (EndLayoutChanged otherwise)
 constexpr uint32_t OffSnapFlagCount = 0x10;   // how many of the dungeon's locked run flags the snapshot holds: the build's list's length at the start; a later build whose list is longer (the lock only appends) snapshots the new ones from their live values at its first use of the run after a load and raises this to its length (run.cpp rule 9)
 constexpr uint32_t OffSnapVarCount = 0x11;   // the same for its locked run variables
-constexpr uint32_t OffRollState = 0x12;   // RollState: the run's roll not reached yet, asked (the roll point reached, the app's answer awaited), or drawn (`roll` holds it: a reload never draws again). A reset or any end clears it
+constexpr uint32_t OffRollState = 0x12;   // RollState of the run's first Roll: its Roll point not reached yet, asked (reached, the app's answer awaited), or drawn (`roll` holds it: a reload never draws again). A reset or any end clears it
 constexpr uint32_t OffLootCount = 0x13;   // lines used in loot
 constexpr uint32_t OffSnapFlags = 0x14;   // locked run flag i of the dungeon was set at the start (all clear in the run after a lost record: EndLost): bit i % 8 of byte i / 8 (iron_runs.h IRON_RUN_MAX_FLAGS = 128 bits)
 constexpr uint32_t SnapFlagsCount = 16;
 constexpr uint32_t OffSnapVars = 0x24;   // locked run variable i at the start (0 in the run after a lost record) (IRON_RUN_MAX_VARS)
 constexpr uint32_t SnapVarsCount = 8;
-constexpr uint32_t OffRoll = 0x34;   // the run's roll once drawn (rollState RollDrawn): each slot list << 12 | effect id (lists 1 buff, 2 debuff, 3 neutral: src/dungeon_effects.json, append-only), 0 = empty
+constexpr uint32_t OffRoll = 0x34;   // the run's first Roll once drawn (rollState RollDrawn): each slot list << 12 | effect id (lists 1 buff, 2 debuff, 3 neutral: src/dungeon_effects.json, append-only), 0 = empty
 constexpr uint32_t RollCount = 4;
 constexpr uint32_t OffMoney = 0x3C;   // trainer money held for this run (Q6, work/run-loot: a battle won in a run adds its prize here, not to the player's money; paid when the run is won, dropped by a reset; at most MoneyMax)
 constexpr uint32_t OffLoot = 0x40;   // the run loot: lootCount lines held for this run or owed (a find that doesn't fit goes to the Bag at once, and so escapes the reset)
@@ -125,13 +137,19 @@ constexpr uint32_t LootCount = 24;
 // (each one a LootLine: 0x4 bytes)
 constexpr uint32_t OffSharedOwner = 0xA0;   // a joined run (co-op): the owner of the run's first player, 0 = this run is its own first. Two players' runs are one when owner and number are the same
 constexpr uint32_t OffSharedRun = 0xA4;   // ... and that player's run number when the run began (0 = not joined)
+constexpr uint32_t OffRollCount = 0xA8;   // how many Rolls the player's milestones gave when the run started (1 to 3: src/roll_milestones.json; a joined run: its first player's), so a badge won mid-run changes nothing; 0 = a run started before version 2. The run uses this many of its dungeon's Roll points, never fewer than the dungeon's own design (run.cpp rule 11)
+constexpr uint32_t OffLootProp = 0xA9;   // the outfit prop among the run's loot that hasn't turned up yet, as bossProp
+constexpr uint32_t OffLaterRollStates = 0xAA;   // RollState of the second and the third Roll
+constexpr uint32_t LaterRollStatesCount = 2;
+constexpr uint32_t OffLaterRolls = 0xAC;   // the second Roll's four slots, then the third's, as `roll`
+constexpr uint32_t LaterRollsCount = 8;
 }
 
 // RunEnd: How a run ended (lastEnd).
 constexpr uint32_t EndNone = 0;   // none yet since power-on
 constexpr uint32_t EndBlackout = 1;   // a blackout (reset)
 constexpr uint32_t EndWalkedOut = 2;   // the player left the dungeon's rooms (the Way in, a jump; reset)
-constexpr uint32_t EndCleared = 3;   // the boss beaten or caught: run loot paid (its beaten trainers now count as rescued: their flags and the boss's)
+constexpr uint32_t EndCleared = 3;   // the boss beaten: run loot paid (it and its beaten trainers count as rescued)
 constexpr uint32_t EndTestReset = 4;   // a developer's reset (request RequestTestReset; reset)
 constexpr uint32_t EndOtherGame = 5;   // record 4 was another game's (a new game this session): dropped, nothing written back
 constexpr uint32_t EndGone = 6;   // the dungeon being run is no longer in the build's data: the run ends where it stands, nothing written back, its held finds won (owed, paid into the Bag), as EndLayoutChanged
@@ -142,15 +160,16 @@ constexpr uint32_t EndLost = 8;   // record 4 was lost (a fresh one, but the sav
 constexpr uint8_t StateNone = 0;   // no run
 constexpr uint8_t StateRunning = 1;   // a run is on (dungeon names it)
 
-// RollState: RunRecord.rollState: where the run's roll stands (docs/DUNGEON_REVAMP.md "Built:
-// run-roll").
-constexpr uint8_t RollNone = 0;   // no roll yet: the roll point not reached (or the dungeon has none)
-constexpr uint8_t RollAsked = 1;   // the roll point reached: the game asks (rollAsk) until the app answers
-constexpr uint8_t RollDrawn = 2;   // the roll is in `roll` (also when the draw gave nothing: never asked again this run)
+// RollState: Where one of the run's Rolls stands (RunRecord.rollState, laterRollStates;
+// docs/DUNGEON_REVAMP.md "Built: run-roll").
+constexpr uint8_t RollNone = 0;   // no Roll yet: its Roll point not reached (or not in use)
+constexpr uint8_t RollAsked = 1;   // its Roll point reached: the game asks (rollAsk) until the app answers
+constexpr uint8_t RollDrawn = 2;   // the Roll is in its slots (also when the draw gave nothing: never asked again this run)
 
 // LootKind: LootLine.kind: what a line holds (low 7 bits: LootWhat) and whether it is owed.
 constexpr uint8_t LootItem = 1;   // an item (the Bag)
 constexpr uint8_t LootMaterial = 2;   // a Material (the Pocket's store, work/run-loot): won, it is offered to the store through the app (storeAsk), never to the Bag
+constexpr uint8_t LootProp = 3;   // an outfit prop (`id` = IRONSAVE PropItem + its id): won, it goes into the collection. A build without the switch outfits leaves the line owed
 constexpr uint8_t LootWhat = 0x7F;   // the bits that say what
 constexpr uint8_t LootOwed = 0x80;   // won (the run ended well), waiting for room (Q7)
 
@@ -162,17 +181,21 @@ constexpr uint8_t FindBagFull = 3;   // an item neither held (no room in the run
 constexpr uint8_t FindDropped = 4;   // a Material not held (its run has ended, no room in the run loot, or the game has no Pocket Dimension: then always): dropped (the game has no place for it)
 constexpr uint8_t FindRefused = 5;   // not a find (id or count 0, an unknown kind)
 
+// RunProp: RunRecord.bossProp and lootProp when they are no prop.
+constexpr uint8_t RunPropUndrawn = 0;   // not drawn yet
+constexpr uint8_t RunPropNone = 0xFF;   // there is none, or it has been given
+
 // RunRequest: What a dungeon script asks the run (story variable RequestVar; the game answers
 // within a field frame and sets it back to 0). Append-only: built ROMs' scripts keep them.
 constexpr uint32_t RequestNone = 0;   // nothing asked
 constexpr uint32_t RequestFind = 1;   // a find (ArgVar0 = the item, ArgVar1 = how many): held aside as run loot while a run is on. Answer in ArgVar0: 1 held (all of it), 0 not (no run, or no room in the run loot for all of it: nothing held): the script gives it as before
-constexpr uint32_t RequestCleared = 2;   // the boss is beaten or caught (its flag is set): the run ends well. Answered once the clear's store ask is settled (answered or withdrawn: Q7): ArgVar0 = lines paid (into the Bag or the store), ArgVar1 = lines still waiting for room
+constexpr uint32_t RequestCleared = 2;   // the boss is beaten (its flag is set): the run ends well. Answered once the clear's store ask is settled (answered or withdrawn: Q7): ArgVar0 = lines paid (into the Bag or the store), ArgVar1 = lines still waiting for room
 constexpr uint32_t RequestTestReset = 3;   // developer builds only: reset the run now (a release answers and does nothing)
 
 // the save block's record id of the run (docs/SAVE_BLOCK.md "Record 4")
 constexpr uint32_t RecordId = 4;
 // the version record 4 is written with
-constexpr uint32_t RecordVersion = 1;
+constexpr uint32_t RecordVersion = 2;
 // the story flag (in the game's own save, src/events_vars.json) set when record 4 is claimed for
 // this save: a fresh record 4 meeting it set was lost (EndLost), not a save from before the runs
 // (review finding 3)

@@ -8,6 +8,8 @@
 //! - **The draw** ([`draw`]): per dungeon (the file's `dungeons`, by the dungeon's key), either its
 //!   **fixed** effects (Dialga's and Palkia's: D16) or one buff, one debuff and, about one roll in
 //!   three, one neutral effect (D6, D7), never one the dungeon leaves out (D12). Pure and seeded.
+//!   A run may have up to [`MAX_ROLLS`] Rolls ("Built: roll-milestones"): each is drawn from the
+//!   run's seed and its own number, and never brings an effect an earlier one brought.
 //! - **In battle**: a [`Roll`] goes in with the battle ([`crate::Setup::run_effects`]). Each effect
 //!   built by the engine is a battler condition `run<key>` (its rule in fxlang,
 //!   `engine/core/data/run_effects.json`): a buff or debuff a **side condition** on side 0 (the
@@ -19,7 +21,8 @@
 //!   won battle, B6 Treasure Sense's loot, X2 No Medicine's refused Bag items; engine/host).
 //!
 //! A roll's slot as record 4 keeps it (docs/SAVE_BLOCK.md "Record 4"): `list << 12 | id`
-//! ([`Slot::code`]), up to four slots.
+//! ([`Slot::code`]), up to four slots a Roll. A run's Rolls **stack**: what a battle plays with is
+//! one [`Roll`] value holding the effects of them all ([`Roll::from_codes`] of all their numbers).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -223,8 +226,7 @@ pub fn check(t: &Table) -> Result<()> {
         let mut weathers = 0;
         for f in &r.fixed {
             let slot = parse_slot_key(t, f).with_context(|| format!("dungeons.{key}.fixed"))?;
-            if t.get(slot).and_then(|d| rules.get(&d.key)).is_some_and(|r| r.get("default_weather").is_some())
-            {
+            if t.get(slot).is_some_and(|d| weather_of(d).is_some()) {
                 weathers += 1;
             }
         }
@@ -247,26 +249,31 @@ pub fn check(t: &Table) -> Result<()> {
         }
     }
     for d in crate::dungeons::all() {
-        let at = d.roll_point.as_ref().map(|p| p.at.as_str());
-        check_roll_point(&d.key, at, t.dungeons.get(&d.key))?;
+        let at: Vec<&str> = d.roll_points.iter().map(|p| p.at.as_str()).collect();
+        check_roll_points(&d.key, &at, t.dungeons.get(&d.key))?;
     }
     Ok(())
 }
 
-/// A dungeon's roll point (src/dungeons.json `roll_point.at`, `None` = no roll) fits its draw
+/// A dungeon's Roll points (src/dungeons.json `roll_points`: where each is, `at`) fit its draw
 /// (`rules`, its entry in src/dungeon_effects.json "dungeons"; the run-roll review, finding 7):
-/// - a roll point needs rules, or the roll would draw nothing and the card show "No effects yet";
-/// - `way_in` (drawn as the run starts) only for fixed effects (Dialga's, Palkia's: D16): a rolled
-///   draw there would be a free reroll by walking out and in, before any of the run's cost.
-pub fn check_roll_point(key: &str, at: Option<&str>, rules: Option<&DungeonRules>) -> Result<()> {
-    let Some(at) = at else { return Ok(()) };
+/// - a Roll point needs rules, or the Roll would draw nothing and the card show "No effects yet";
+/// - `way_in` (drawn as the run starts) only for fixed effects (Dialga's, Palkia's: D16), which are
+///   the first Roll's: a rolled draw there would be a free reroll by walking out and in, before any
+///   of the run's cost.
+pub fn check_roll_points(key: &str, at: &[&str], rules: Option<&DungeonRules>) -> Result<()> {
+    if at.is_empty() {
+        return Ok(());
+    }
     let Some(rules) = rules else {
-        bail!("{key}: a roll point ({at}) but no draw in src/dungeon_effects.json \"dungeons\"");
+        bail!("{key}: roll points ({at:?}) but no draw in src/dungeon_effects.json \"dungeons\"");
     };
-    if at == "way_in" && rules.fixed.is_empty() {
+    // Rust note: `rposition` finds the last one's place.
+    let Some(last) = at.iter().rposition(|at| *at == "way_in") else { return Ok(()) };
+    if last > 0 || rules.fixed.is_empty() {
         bail!(
             "{key}: roll point way_in on a rolled draw (walking out and in would reroll it for free): \
-             way_in is for fixed effects only; use a flag a run reaches"
+             way_in is for the first Roll's fixed effects only; use a flag a run reaches"
         );
     }
     Ok(())
@@ -307,33 +314,37 @@ impl Slot {
     }
 }
 
-/// A roll: up to four effects (record 4 keeps four slots).
+/// One Roll's effects (up to [`MAX_SLOTS`]), or those of all a run's Rolls together.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Roll {
     pub slots: Vec<Slot>,
 }
 
-/// How many effects a roll may hold (record 4's slots).
+/// How many effects one Roll may hold (record 4's slots).
 pub const MAX_SLOTS: usize = 4;
+/// How many Rolls a run may have (record 4 keeps three).
+pub const MAX_ROLLS: usize = 3;
+/// The numbers of all a run's Rolls, [`MAX_SLOTS`] each.
+pub const MAX_CODES: usize = MAX_SLOTS * MAX_ROLLS;
 
 impl Roll {
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
     }
 
-    /// From record 4's numbers (empty and unknown slots left out: an id a newer game wrote that
-    /// this one doesn't know does nothing here).
+    /// From record 4's numbers, one Roll's or all the run's (empty and unknown slots left out: an id
+    /// a newer game wrote that this one doesn't know does nothing here; an effect counts once).
     pub fn from_codes(codes: &[u16]) -> Roll {
-        let slots = codes
-            .iter()
-            .filter_map(|&c| Slot::from_code(c))
-            .filter(|s| table().get(*s).is_some())
-            .take(MAX_SLOTS)
-            .collect();
+        let mut slots: Vec<Slot> = Vec::new();
+        for slot in codes.iter().take(MAX_CODES).filter_map(|&c| Slot::from_code(c)) {
+            if table().get(slot).is_some() && !slots.contains(&slot) {
+                slots.push(slot);
+            }
+        }
         Roll { slots }
     }
 
-    /// Record 4's numbers, four of them (0 = empty).
+    /// One Roll's record 4 numbers, four of them (0 = empty).
     pub fn codes(&self) -> [u16; MAX_SLOTS] {
         let mut out = [0; MAX_SLOTS];
         for (o, s) in out.iter_mut().zip(&self.slots) {
@@ -365,13 +376,11 @@ impl Roll {
     /// The format rules that put its engine effects on a battle (`Run Effect <key>`), and the
     /// field's default weather when one asks for it.
     pub(crate) fn battle_rules(&self) -> (Vec<String>, Option<String>) {
-        let rules = rules();
         let mut out = Vec::new();
         let mut weather = None;
         for (_, d) in self.effects().filter(|(_, d)| d.built_by == BuiltBy::Engine) {
             out.push(rule_name(&d.key));
-            if let Some(w) = rules.get(&d.key).and_then(|r| r.get("default_weather")).and_then(Value::as_str)
-            {
+            if let Some(w) = weather_of(d) {
                 weather = Some(w.to_owned());
             }
         }
@@ -402,15 +411,26 @@ fn entry_json(s: Slot, d: &Def) -> Value {
 }
 
 /// What the app's run card and badge show for a run (docs/DUNGEON_REVAMP.md "Built: run-roll"):
-/// `{"dungeon": its name, "fixed": the roll is the dungeon's own fixed effects (no draw: Dialga's
-/// and Palkia's, D16; a developer's forced roll there isn't), "effects": [the roll, as card_json],
-/// "words": {the run's words: src/dungeons.json "lines"}}`. `dungeon` = its id (0 or unknown: no
-/// name, not fixed).
-pub fn view(dungeon: u16, roll: &Roll) -> Value {
+/// `{"dungeon": its name, "fixed": the first Roll is the dungeon's own fixed effects (no draw:
+/// Dialga's and Palkia's, D16; a developer's forced roll there isn't), "effects": [the effects, as
+/// card_json, each with "roll": which Roll brought it, from 0], "words": {the run's words:
+/// src/dungeons.json "lines"}}`. `dungeon` = its id (0 or unknown: no name, not fixed); `codes` =
+/// the run's Rolls, [`MAX_SLOTS`] numbers each.
+pub fn view(dungeon: u16, codes: &[u16]) -> Value {
     let name = crate::dungeons::by_id(dungeon).map_or("", |d| d.name.as_str());
-    // (a fixed dungeon's draw ignores the seed)
-    let fixed = rules_for(dungeon).is_some_and(|r| !r.fixed.is_empty() && draw(r, 0) == *roll);
-    let effects: Vec<Value> = roll.effects().map(|(s, d)| entry_json(s, d)).collect();
+    // Rust note: `chunks` cuts the numbers into groups of four, a Roll each.
+    let rolls: Vec<Roll> = codes.chunks(MAX_SLOTS).take(MAX_ROLLS).map(Roll::from_codes).collect();
+    // (a fixed dungeon's first Roll ignores the seed)
+    let fixed = rules_for(dungeon)
+        .is_some_and(|r| !r.fixed.is_empty() && rolls.first().is_some_and(|roll| draw(r, 0, 0) == *roll));
+    let mut effects = Vec::new();
+    for (i, roll) in rolls.iter().enumerate() {
+        for (s, d) in roll.effects() {
+            let mut entry = entry_json(s, d);
+            entry["roll"] = i.into();
+            effects.push(entry);
+        }
+    }
     serde_json::json!({"dungeon": name, "fixed": fixed, "effects": effects, "words": crate::dungeons::lines()})
 }
 
@@ -422,20 +442,44 @@ pub fn rules_for(dungeon: u16) -> Option<&'static DungeonRules> {
     table().dungeon(&crate::dungeons::by_id(dungeon)?.key)
 }
 
-/// **The draw**: a dungeon's roll from a seed (the same seed, the same roll). Its `fixed` effects
-/// if it has them; else one buff and one debuff, and with `neutral_odds` one neutral effect (the
-/// neutral list's plain effects and the dungeon's `type_effects`; with `type_share`, that share of
-/// neutral draws are type effects), each picked evenly among the effects not retired and not
-/// left out. A list with nothing left to draw gives nothing.
-pub fn draw(rules: &DungeonRules, seed: u64) -> Roll {
+/// **The draw**: Roll number `index` (from 0) of a run in a dungeon, from the run's seed: the same
+/// seed and number, the same Roll, whichever Roll points were reached before it. The first Roll of a
+/// dungeon with `fixed` effects is those. Any other: one buff and one debuff, and with
+/// `neutral_odds` one neutral effect (the neutral list's plain effects and the dungeon's
+/// `type_effects`; with `type_share`, that share of neutral draws are type effects), each picked
+/// evenly among the effects not retired, not left out, and that fit beside those of the Rolls with
+/// lower numbers ([`fits`]). A list with nothing left to draw gives nothing.
+pub fn draw(rules: &DungeonRules, seed: u64, index: usize) -> Roll {
+    // (the Rolls before it are drawn again: a point reached out of order can't change what they are)
+    let mut before = Roll::default();
+    for i in 0..index {
+        before.slots.extend(draw_beside(rules, seed_of(seed, i), i, &before).slots);
+    }
+    draw_beside(rules, seed_of(seed, index), index, &before)
+}
+
+/// Each Roll's own seed: the run's, and the Roll's number spread over all its bits (0: the run's).
+fn seed_of(seed: u64, index: usize) -> u64 {
+    seed ^ (index as u64).wrapping_mul(0xA24B_AED4_963E_E407)
+}
+
+/// Whether an effect may come beside those a run has: not one of them, and no second weather (a
+/// battle starts in one only).
+fn fits(d: &Def, beside: &Roll) -> bool {
+    !beside.has(&d.key)
+        && !(weather_of(d).is_some() && beside.effects().any(|(_, b)| weather_of(b).is_some()))
+}
+
+/// One Roll (see [`draw`]) with a seed of its own, `before` = the effects of those before it.
+fn draw_beside(rules: &DungeonRules, seed: u64, index: usize, before: &Roll) -> Roll {
     let t = table();
-    if !rules.fixed.is_empty() {
+    if index == 0 && !rules.fixed.is_empty() {
         // (`check` proved each one names an effect, and that they fit a roll)
         let slots = rules.fixed.iter().filter_map(|f| parse_slot_key(t, f).ok()).collect();
         return Roll { slots };
     }
     let mut dice = Dice::new(seed);
-    let kept = |d: &&Def| !d.retired && !rules.leaves_out.contains(&d.key);
+    let kept = |d: &&Def| !d.retired && !rules.leaves_out.contains(&d.key) && fits(d, before);
     let mut slots = Vec::new();
     for list in [List::Buff, List::Debuff] {
         let pool: Vec<&Def> = t.list(list).iter().filter(kept).collect();
@@ -510,6 +554,11 @@ fn rule_name(key: &str) -> String {
 fn rules() -> &'static serde_json::Map<String, Value> {
     static R: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
     R.get_or_init(|| serde_json::from_str(RULES).expect("engine/core/data/run_effects.json is valid"))
+}
+
+/// The weather an effect starts a battle in, if it has one of its own.
+fn weather_of(d: &Def) -> Option<&'static str> {
+    rules().get(&d.key)?.get("default_weather")?.as_str()
 }
 
 /// An effect's rule with its numbers filled in (a type effect: the shared `type` rule).

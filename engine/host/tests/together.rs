@@ -777,7 +777,7 @@ fn the_guest_gets_the_affix_view_and_the_wild_rolls() {
             let route_none =
                 duo_engine::party_tier::odds(duo_engine::party_tier::Row::Route, Default::default());
             !duo_engine::affixes::roll_with(
-                &[0],
+                &duo_engine::affixes::Holder { own_types: &[0], ..Default::default() },
                 s ^ u64::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15),
                 route_none,
             )
@@ -800,7 +800,8 @@ fn the_guest_gets_the_affix_view_and_the_wild_rolls() {
     // Gifted, Touched by Dialga (1: shows itself on entry) and the Stout (28: never shows)
     let host_party = || {
         let mut t = tepig(0, 20);
-        t.affixes = Affixes { rarity: 1, ids: vec![27], veteran_type: None };
+        t.affixes =
+            Affixes { rarity: 1, ids: vec![27], grades: vec![], veteran_type: None, ..Default::default() };
         vec![t, cottonee(1, 20)]
     };
     let guest_party = || vec![snivy(0, 20), oshawott(1, 20)];
@@ -812,7 +813,8 @@ fn the_guest_gets_the_affix_view_and_the_wild_rolls() {
     };
     let wild = || {
         let mut p = patrat(12, 4);
-        p.affixes = Affixes { rarity: 2, ids: vec![1, 28], veteran_type: None };
+        p.affixes =
+            Affixes { rarity: 2, ids: vec![1, 28], grades: vec![], veteran_type: None, ..Default::default() };
         vec![p, lillipup(13, 4)]
     };
     let mut hg = Game::together(host_party(), wild(), with_ids(guest_party(), 6), vec![1, 0]);
@@ -834,13 +836,17 @@ fn the_guest_gets_the_affix_view_and_the_wild_rolls() {
     let by_id = |id: u64| last.as_array().unwrap().iter().find(|m| m["id"].as_u64() == Some(id)).cloned();
     let tepig = by_id(6).unwrap_or_else(|| panic!("the host's Tepig at the guest's ID 6: {last}"));
     assert_eq!(tepig["rarity"], 1);
-    assert_eq!(tepig["affixes"], serde_json::json!(["the Swift"]), "the partner's affixes in full");
+    assert_eq!(
+        tepig["affixes"],
+        serde_json::json!([duo_engine::affixes::table().get(27).unwrap().name]),
+        "the partner's affixes in full"
+    );
     assert!(by_id(0).is_none(), "the guest's own Snivy is plain");
     let patrat = by_id(12).unwrap_or_else(|| panic!("the wild Patrat: {last}"));
     assert_eq!(patrat["rarity"], 2);
     assert_eq!(
         patrat["affixes"],
-        serde_json::json!(["Touched by Dialga"]),
+        serde_json::json!([duo_engine::affixes::table().get(1).unwrap().name]),
         "only what showed itself: {last}"
     );
     // the wild rolls: whatever the host's game was told to write, the guest's was too (each once)
@@ -865,7 +871,8 @@ fn an_older_guest_gets_no_affix_pieces() {
     let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
     let mut guest = Guest::new();
     let mut t = tepig(0, 20);
-    t.affixes = Affixes { rarity: 3, ids: vec![1, 27], veteran_type: None };
+    t.affixes =
+        Affixes { rarity: 3, ids: vec![1, 27], grades: vec![], veteran_type: None, ..Default::default() };
     let with_id = |mut m: GameMon, id: u8| {
         m.id = id;
         m
@@ -959,4 +966,133 @@ fn a_catch_together_is_kept_by_who_threw_it_when_both_lose() {
     assert_eq!((gf & (END_CAUGHT | END_CAUGHT_KEPT), gpos), (END_CAUGHT_KEPT, 6 | 1 << 9), "{log}");
     assert_eq!(hf & (END_CAUGHT | END_CAUGHT_KEPT), 0, "the host caught nothing");
     assert!(end_of(&gg).2.iter().any(|m| m.id == 13) && !end_of(&hg).2.iter().any(|m| m.id == 13), "{log}");
+}
+
+/// Affix grades: in a battle between two players both sides' EVs count, in a battle together both
+/// players' but not the wild Pokémon's (docs/BATTLE_ENGINE.md "Affix grades").
+#[test]
+fn both_players_evs_count_for_their_affixes() {
+    use duo_engine::party::Stats;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let swift = |mut m: GameMon, speed_evs: u16| {
+        m.affixes =
+            Affixes { rarity: 1, ids: vec![27], grades: vec![3], veteran_type: None, ..Default::default() };
+        m.evs = Stats { spe: speed_evs, ..Default::default() };
+        m
+    };
+    let with_ids = |mut p: Vec<GameMon>, from: u8| {
+        for (k, m) in p.iter_mut().enumerate() {
+            m.id = from + k as u8;
+        }
+        p
+    };
+    let his = || vec![swift(tepig(0, 30), 100), snivy(1, 30)];
+    let hers = || vec![swift(oshawott(0, 30), 252), patrat(1, 30)];
+
+    // VS: the host's Pokémon are "me", the guest's "foe"
+    let mut host = shared(&engine, &data, SETUP_TRAINER, RemoteKind::Versus);
+    host.set_guest_affixes(true);
+    let mut guest = Guest::new();
+    let mut hg = Game::versus(his(), with_ids(hers(), 12), vec![]);
+    let mut gg = Game::versus(hers(), with_ids(his(), 12), vec![]);
+    let mut seen = Vec::new();
+    let mut guests_view = String::new();
+    run(&mut host, &mut hg, &mut guest, &mut gg, |_, host, guest, _| {
+        if let Some(p) = guest.team_preview() {
+            guest.set_team_preview(&(0..p.pick).collect::<Vec<_>>()).unwrap();
+        }
+        if seen.is_empty() && !host.affix_ids("me").is_empty() {
+            seen = vec![host.affix_ids("me"), host.affix_ids("foe")];
+        }
+        guests_view = guest.affix_json().unwrap_or_default();
+    });
+    let said = |view: &[AffixShown]| -> Vec<u32> {
+        view.iter().filter(|m| !m.numbers.is_empty()).map(|m| m.id).collect()
+    };
+    assert_eq!(said(&host.affix_view()), [0], "a VS opponent's grade and numbers are never said");
+    let guests: Vec<AffixShown> = serde_json::from_str(&guests_view).unwrap();
+    assert_eq!(said(&guests), [0], "nor the host's to the guest: {guests_view}");
+    assert!(guests.iter().any(|m| m.id == 12), "(its view has the host's Swift Pokémon: {guests_view})");
+    let none: Vec<String> = Vec::new();
+    assert_eq!(seen[0], [vec!["affixswiftg3e100".to_owned()], none.clone()], "the host's own");
+    assert_eq!(seen[1], [vec!["affixswiftg3e252".to_owned()], none.clone()], "the VS opponent's");
+
+    // together: both players' Pokémon are our side's team; the wild Patrat's EVs count for nothing
+    let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
+    host.set_guest_affixes(true);
+    let mut guest = Guest::new();
+    let wild = || vec![swift(patrat(12, 4), 252), lillipup(13, 4)];
+    let mut hg = Game::together(his(), wild(), with_ids(hers(), 6), vec![1, 0]);
+    let mut gg = Game::together(hers(), wild(), with_ids(his(), 6), vec![1, 0]);
+    let mut seen = Vec::new();
+    let mut guests_view = String::new();
+    run(&mut host, &mut hg, &mut guest, &mut gg, |_, host, guest, _| {
+        if seen.is_empty() && !host.affix_ids("me").is_empty() {
+            seen = vec![host.affix_ids("me"), host.affix_ids("foe")];
+        }
+        guests_view = guest.affix_json().unwrap_or_default();
+    });
+    // both players see both players' numbers, never the wild Pokémon's
+    assert_eq!(said(&host.affix_view()), [0, 6]);
+    let guests: Vec<AffixShown> = serde_json::from_str(&guests_view).unwrap();
+    assert_eq!(said(&guests), [0, 6], "{guests_view}");
+    let full = guests.iter().find(|m| m.id == 0).unwrap();
+    assert_eq!(full.numbers[0].split, "20% + 5% from Speed EVs", "the guest's own, at the most");
+    let ours: Vec<&String> = seen[0].iter().flatten().collect();
+    assert_eq!(ours, ["affixswiftg3e100", "affixswiftg3e252"], "the host's and the partner's: {seen:?}");
+    assert_eq!(seen[1][0], ["affixswiftg3"], "the wild Pokémon's EVs don't count");
+}
+
+/// Two teams of Legendary Pokémon, eight affixes each, the ones that say the most, EVs in every stat:
+/// it all fits in one message, so the guest gets both players' numbers. (Were it too much, the
+/// partner's would stay out: src/host/remote.rs `affix_text`.)
+#[test]
+fn two_teams_full_of_affixes_reach_the_guest_with_their_numbers() {
+    use duo_engine::affixes::{self, Kind};
+    use duo_engine::party::Stats;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    // the four prefixes and the four suffixes with the most words
+    let longest = |kind: Kind| {
+        let says = |def: &affixes::Def| {
+            let strength = def.strength(3, Some(&Stats::all(84)));
+            strength.name.len() + strength.detail.len() + strength.split.len()
+        };
+        let mut of: Vec<_> = affixes::table().affixes.iter().filter(|def| def.kind == kind).collect();
+        of.sort_by_key(|def| std::cmp::Reverse(says(def)));
+        of.iter().take(4).map(|def| def.id).collect::<Vec<u8>>()
+    };
+    let ids = [longest(Kind::Prefix), longest(Kind::Suffix)].concat();
+    let full = |mut mon: GameMon| {
+        mon.affixes = Affixes {
+            rarity: 4,
+            ids: ids.clone(),
+            grades: vec![3; ids.len()],
+            veteran_type: Some(9),
+            ..Default::default()
+        };
+        mon.evs = Stats::all(84);
+        mon
+    };
+    // (three each: the most a player brings to a battle together)
+    let team = |from: u8, make: fn(u8, u8) -> GameMon| -> Vec<GameMon> {
+        (from..from + 3).map(|id| full(make(id, 30))).collect()
+    };
+    let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
+    host.set_guest_affixes(true);
+    let mut guest = Guest::new();
+    let wild = || vec![patrat(12, 4), lillipup(13, 4)];
+    let mut hg = Game::together(team(0, tepig), wild(), team(6, oshawott), vec![1, 0]);
+    let mut gg = Game::together(team(0, oshawott), wild(), team(6, tepig), vec![1, 0]);
+    let mut guests_view = String::new();
+    run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, guest, _| {
+        guests_view = guest.affix_json().unwrap_or_default();
+    });
+    let view: Vec<AffixShown> = serde_json::from_str(&guests_view).unwrap();
+    let numbered: Vec<u32> =
+        view.iter().filter(|m| m.affixes.len() == 8 && m.numbers.len() == 8).map(|m| m.id).collect();
+    assert_eq!(numbered, [0, 1, 2, 6, 7, 8], "{} bytes: {guests_view}", guests_view.len());
+    let log = host.take_log().join("\n");
+    assert!(!log.contains("too big"), "{} bytes\n{log}", guests_view.len());
 }

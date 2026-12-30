@@ -44,11 +44,13 @@
 //! Threads are easy to follow and fine for a few thousand players. A much bigger server would
 //! use async I/O (e.g. the `tokio` crate) instead of two threads per connection.
 
+mod passing;
+
 use coop_protocol::{
-    protocol_compatible, read_message, write_message, Learning, Message, RoomRequest, RoomSettings, MAX_CHAT,
-    MAX_ENGINE_BODY, MAX_LEARNING_NAME, MAX_PARTY, OLDEST_PROTOCOL_VERSION, PARTY_POKEMON_BYTES,
-    PROTOCOL_VERSION, RESUME_GRACE, ROOM_CODE_LENGTH, ROOM_CODE_LETTERS, SILENCE_TIMEOUT,
+    read_message, refusal, write_message, Message, RoomRequest, RoomSettings, RESUME_GRACE, ROOM_CODE_LENGTH,
+    ROOM_CODE_LETTERS, SILENCE_TIMEOUT,
 };
+use passing::relay_messages;
 use std::collections::HashMap;
 use std::fs::File;
 use std::hash::{BuildHasher, Hasher};
@@ -104,9 +106,6 @@ struct Player {
     outbox: SyncSender<Out>,
     /// A handle to their connection, only to hang up on them from another thread.
     socket: TcpStream,
-    /// Their game said (in its `engine`) that it reads `run_sync`. An older one would drop its
-    /// connection over it, so it never gets one, whatever its partner sends.
-    reads_runs: bool,
 }
 
 impl Player {
@@ -156,12 +155,10 @@ struct Room {
 }
 
 impl Room {
-    /// Sends a message to every player in the room except `except` (`None`: to everyone) and those
-    /// whose game doesn't know it.
+    /// Sends a message to every player in the room except `except` (`None`: to everyone).
     fn broadcast(&self, message: &Message, except: Option<u8>) {
         let line = line(message);
-        let for_runs = matches!(message, Message::RunSync { .. });
-        for p in self.players.iter().filter(|p| Some(p.id) != except && (p.reads_runs || !for_runs)) {
+        for p in self.players.iter().filter(|p| Some(p.id) != except) {
             p.send(&line);
         }
     }
@@ -201,29 +198,6 @@ type Rooms = Arc<Mutex<HashMap<String, SharedRoom>>>;
 /// Rust note: a `static` lives for the whole program; `OnceLock` lets it be set once, at run
 /// time (here: when `serve` starts), and read from every thread afterwards.
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
-
-/// A message's type as it's written on the wire ("state", "party"...), and its payload size.
-fn describe(message: &Message) -> (&'static str, usize) {
-    match message {
-        Message::Hello { .. } => ("hello", 0),
-        Message::State { .. } => ("state", 0),
-        Message::Chat { text, .. } => ("chat", text.len()),
-        Message::Party { pokemon, .. } => ("party", pokemon.len()),
-        Message::BattleStart { foes, .. } => ("battle_start", foes.len()),
-        Message::Busy { busy, .. } => (if *busy { "busy(on)" } else { "busy(off)" }, 0),
-        Message::Ping => ("ping", 0),
-        Message::Settings { .. } => ("settings", 0),
-        Message::BattleDecline { .. } => ("battle_decline", 0),
-        Message::Bye => ("bye", 0),
-        Message::Engine { on, .. } => (if *on { "engine(on)" } else { "engine(off)" }, 0),
-        Message::RunSync { .. } => ("run_sync", 0),
-        Message::EngineBattle { body, .. } => ("engine_battle", body.len()),
-        Message::VsAsk { .. } => ("vs_ask", 0),
-        Message::VsAnswer { .. } => ("vs_answer", 0),
-        // Rust note: `_` catches the variants a game never sends (welcome, peer_joined...)
-        _ => ("other", 0),
-    }
-}
 
 /// Writes one line to the message log, if there is one.
 fn log(code: &str, id: u8, what: &str, size: usize) {
@@ -546,16 +520,13 @@ fn handle_player(
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut direct = stream.try_clone()?; // for answering before there's an outbox
 
-    // 1. The first message must be a hello with our protocol version.
-    let (name, request) = match read_message(&mut reader)? {
-        Some(Message::Hello { version, name, room }) if protocol_compatible(version) => (name, room),
-        Some(Message::Hello { version, .. }) => {
-            let reason = format!("this relay speaks protocol {OLDEST_PROTOCOL_VERSION}-{PROTOCOL_VERSION}, your game speaks {version}");
-            write_message(&mut direct, &Message::Rejected { reason })?;
-            return Ok(());
-        }
-        _ => return Ok(()), // not a game, or it hung up: just drop it
+    // 1. The first message must be a hello with a protocol version we speak.
+    let Some(Message::Hello { version, name, room: request }) = read_message(&mut reader)? else {
+        return Ok(()); // not a game, or it hung up: just drop it
     };
+    if let Some(reason) = refusal(version) {
+        return write_message(&mut direct, &Message::Rejected { reason });
+    }
 
     // 2. The outbox and the writer thread that empties it.
     //
@@ -683,15 +654,8 @@ fn join_room(
     };
 
     let socket = socket.try_clone().map_err(|e| e.to_string())?;
-    let me = Player {
-        id,
-        name: name.to_string(),
-        token: token.clone(),
-        conn,
-        outbox: outbox.clone(),
-        socket,
-        reads_runs: false,
-    };
+    let me =
+        Player { id, name: name.to_string(), token: token.clone(), conn, outbox: outbox.clone(), socket };
     // The welcome first, then who's already here, then the host's settings: all through the
     // outbox, so they arrive in this order and before anything passed on later.
     me.send(&line(&Message::Welcome {
@@ -738,103 +702,4 @@ fn leave_room(rooms: &Rooms, code: &str, shared: &SharedRoom, id: u8, conn: u64,
     if room.closed {
         all.remove(code); // the code is free again
     }
-}
-
-/// Reads a player's messages and passes their states, chats, parties and battle messages on to
-/// everyone else. `Ok(true)` = they said bye, `Ok(false)` = they hung up without one.
-fn relay_messages(
-    reader: &mut BufReader<TcpStream>,
-    shared: &SharedRoom,
-    code: &str,
-    id: u8,
-    me: &SyncSender<Out>,
-) -> io::Result<bool> {
-    // Rust note: `while let Some(x) = ...` loops as long as the pattern matches, here until
-    // `read_message` returns `None` (the player hung up). `?` ends the loop on an error.
-    while let Some(message) = read_message(reader)? {
-        let (what, size) = describe(&message);
-        if what != "ping" {
-            log(code, id, what, size);
-        }
-        // Stamp the sender's real number on it, whatever the game wrote there. Anything else a
-        // game sends (a second hello...) is ignored: `continue` skips to the next message.
-        let out = match message {
-            Message::Bye => return Ok(true),
-            Message::Ping => {
-                // answer this player only, through their own outbox (if it's full, the next
-                // message to them hangs up anyway)
-                let _ = me.try_send(Out::Line(line(&Message::Ping)));
-                continue;
-            }
-            Message::Settings { settings, .. } => {
-                // only the host decides; the relay keeps the latest for anyone joining later
-                if id != 0 {
-                    continue;
-                }
-                shared.lock().unwrap().settings = Some(settings);
-                Message::Settings { player_id: id, settings }
-            }
-            Message::State { state, time, .. } => Message::State { player_id: id, state, time },
-            Message::Chat { text, .. } => {
-                // Rust note: `chars().take(n).collect()` cuts by characters, not bytes, so a
-                // multi-byte letter like "é" is never split in half.
-                let text: String = text.chars().take(MAX_CHAT).collect();
-                Message::Chat { player_id: id, text }
-            }
-            Message::Party { pokemon, .. } => {
-                // pass on only a sane party: at most 6, each exactly 220 bytes of hex
-                if pokemon.len() > MAX_PARTY || pokemon.iter().any(|p| p.len() != PARTY_POKEMON_BYTES * 2) {
-                    continue;
-                }
-                Message::Party { player_id: id, pokemon }
-            }
-            Message::BattleStart { battle, kind, foes, trainer, level50, guest_party, .. } => {
-                // what this kind may carry (1-2 wild Pokemon, a lone trainer's team and its ID, or
-                // nothing for a VS battle), each Pokemon exactly 220 bytes of hex
-                if !kind.start_ok(foes.len(), trainer)
-                    || foes.iter().any(|p| p.len() != PARTY_POKEMON_BYTES * 2)
-                {
-                    continue;
-                }
-                Message::BattleStart { player_id: id, battle, kind, foes, trainer, level50, guest_party }
-            }
-            // v18: the dungeon claim goes on as it is (docs/COOP.md "Dungeons: one player at a time");
-            // v20: a move offer's Pokemon name, cut to MAX_LEARNING_NAME characters (as chats are);
-            // v21: the lesson goes on as it is (a name, nothing to cut)
-            Message::Busy { busy, dungeon, learning, lesson, .. } => {
-                let learning = learning.map(|l| Learning {
-                    species: l.species,
-                    name: l.name.chars().take(MAX_LEARNING_NAME).collect(),
-                });
-                Message::Busy { player_id: id, busy, dungeon, learning, lesson }
-            }
-            Message::BattleDecline { battle, .. } => Message::BattleDecline { player_id: id, battle },
-            Message::Engine { on, panel, affixes, level_cap, level_cap_off, runs, .. } => {
-                // remembered before the others hear it: what they then send reaches this player
-                if let Some(p) = shared.lock().unwrap().players.iter_mut().find(|p| p.id == id) {
-                    p.reads_runs = runs;
-                }
-                Message::Engine { player_id: id, on, panel, affixes, level_cap, level_cap_off, runs }
-            }
-            Message::RunSync { run, .. } => Message::RunSync { player_id: id, run },
-            Message::EngineBattle { battle, body, .. } => {
-                // the engine's own text, passed on as it is; only its size is checked
-                if body.len() > MAX_ENGINE_BODY {
-                    continue;
-                }
-                Message::EngineBattle { player_id: id, battle, body }
-            }
-            Message::VsAsk { battle, level50, .. } => Message::VsAsk { player_id: id, battle, level50 },
-            Message::VsAnswer { battle, accept, .. } => Message::VsAnswer { player_id: id, battle, accept },
-            _ => continue,
-        };
-        // Only this room's lock: other rooms carry on meanwhile, and putting lines in outboxes
-        // never waits.
-        let room = shared.lock().unwrap();
-        if room.closed {
-            break;
-        }
-        room.broadcast(&out, Some(id));
-    }
-    Ok(false)
 }

@@ -25,6 +25,12 @@
 // truncation garbles a message on the wire. (`u8::try_from`, or `#[allow]` with the reason.)
 #![warn(clippy::cast_possible_truncation)]
 
+mod follower;
+mod outfits;
+
+pub use follower::{Follower, ACTS, MAX_ACTS, MAX_FOLLOWER_NAME};
+pub use outfits::{outfits_from_text, outfits_to_text, Outfit, MAX_OUTFITS, OUTFIT_BYTES};
+
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Write};
 
@@ -73,17 +79,61 @@ use std::io::{self, BufRead, Write};
 /// cap battle at it, docs/PARTY_TIER.md "Built: branch 4"). Sent with `on` and again whenever the
 /// cap changes. Version 19-21 games still join: an `engine` without it reads as 0, "not said"
 /// (their Pokemon battle at their own levels), and they ignore the fields in what they get.)
-pub const PROTOCOL_VERSION: u32 = 22;
+/// 23: `run_sync` carries up to three Rolls (`rolls`, `roll_count`; was one `roll`). Version 19-22
+/// games still join: no released one of them ever sends `run_sync` or says `runs` (their build
+/// switch `dungeon_runs` is off), so nothing a player's game says changed shape.
+/// Also 23: `engine` gains `followers`, and those who say it get `follower`: the other player's
+/// follower Pokemon ([`Follower`], docs/FOLLOWERS_PLAN.md "Built: co-op"). Version 19-22 games never
+/// say it, so they never get one.
+/// Also 23, in the same way: `engine` gains `outfits`, and those who say it get `outfits`: what the
+/// other player's Pokemon wear ([`Outfit`], docs/DRESS_UP.md "In co-op").
+/// 24: no message changed. Pokemon have affix grades since 0.3.0, and an older game leaves a graded
+/// affix out of a battle without a word, so both players need 0.3.0 (docs/COOP.md "0.3.0: both
+/// players need it"): every older game is refused.
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// The oldest protocol version a game may still join with ([`protocol_compatible`]): a bump that
 /// only adds a field old games can leave out (with `#[serde(default)]`) keeps the older version in
-/// (16-18 let 15 in, 20-22 let 19 in); one that removes or reshapes a message moves it up to itself (19).
-pub const OLDEST_PROTOCOL_VERSION: u32 = 19;
+/// (16-18 let 15 in, 20-23 let 19 in); one that removes or reshapes a message players' games send
+/// moves it up to itself (19), and so does one after which two games would fight different battles
+/// (24). Moving it shuts the players of older releases out of the public relay the day that is
+/// replaced. Move [`OLDEST_RELEASE`] with it.
+pub const OLDEST_PROTOCOL_VERSION: u32 = 24;
 
-/// Whether a game speaking protocol `version` can play with this one (relay hello, games found on
-/// the Wi-Fi).
+/// The first release that speaks [`OLDEST_PROTOCOL_VERSION`], as a player who must update reads it.
+pub const OLDEST_RELEASE: &str = "0.3.0";
+
+/// Whether a game speaking protocol `version` may join a relay of this one (its hello).
 pub fn protocol_compatible(version: u32) -> bool {
     (OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&version)
+}
+
+/// How a relay's answer to a game newer than itself begins, in every version of the relay so far:
+/// the game knows by it what is wrong ([`why_refused`]).
+const RELAY_SPEAKS: &str = "this relay speaks protocol";
+
+/// Why a relay of this version turns away a game speaking protocol `version`; `None` = it may join.
+/// Every released game shows a relay's reason as it comes, so an older one reads here what to do.
+pub fn refusal(version: u32) -> Option<String> {
+    if protocol_compatible(version) {
+        None
+    } else if version < OLDEST_PROTOCOL_VERSION {
+        Some(format!("Update Duotone to play together (this relay needs {OLDEST_RELEASE} or newer)"))
+    } else {
+        Some(format!(
+            "{RELAY_SPEAKS} {OLDEST_PROTOCOL_VERSION}-{PROTOCOL_VERSION}, your game speaks {version}"
+        ))
+    }
+}
+
+/// A relay's reason as our game shows it: one that only names protocol versions comes from a relay
+/// older than our game, which is said first.
+pub fn why_refused(reason: String) -> String {
+    if reason.starts_with(RELAY_SPEAKS) {
+        format!("This relay is older than your game ({reason})")
+    } else {
+        reason
+    }
 }
 
 /// Whether a field where 0 means "not said" is left out of the JSON.
@@ -190,6 +240,13 @@ pub struct RunId {
     pub number: u32,
 }
 
+/// One Roll of a run, as the save keeps it: four slots of list << 12 | effect id, 0 = an empty one.
+pub type Roll = [u16; 4];
+/// The most Rolls a run has (src/mailboxes/IRONRUNS.json).
+pub const MAX_ROLLS: usize = 3;
+/// A run's Rolls by their number, those drawn.
+pub type Rolls = [Option<Roll>; MAX_ROLLS];
+
 /// The run a game has on ([`RunSync`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -199,9 +256,10 @@ pub struct RunOn {
     pub run: RunId,
     /// The sender joined it (false = it is their own, they are its first player).
     pub joined: bool,
-    /// Its roll, once drawn (the save's own numbers: list << 12 | effect id, 0 = an empty slot).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub roll: Option<[u16; 4]>,
+    /// How many Rolls it has in all, drawn or still ahead (0: not said).
+    pub roll_count: u8,
+    /// Its Rolls so far.
+    pub rolls: Rolls,
 }
 
 /// What a game says about its dungeon run ([`Message::RunSync`]; the rules are in
@@ -506,8 +564,8 @@ pub enum Message {
         /// Which version of the other player's party the sender's game built this battle with (the
         /// app's print of it, docs/COOP.md "The party a battle together uses"): the other game
         /// joins only while its party is still that one, as the battle's end writes back what
-        /// became of it. 0 = not said: a VS battle (nothing is written back), or an older game or
-        /// relay (added without a new version: they leave it out, and it's as it was before).
+        /// became of it. 0 = not said: a VS battle (nothing is written back), or a
+        /// game that doesn't know it.
         #[serde(default, skip_serializing_if = "not_said")]
         guest_party: u32,
     },
@@ -560,13 +618,15 @@ pub enum Message {
     /// `affixes` (v17): the sender's game takes the Host's affix view and wild rolls (Engine 9);
     /// a v15 / v16 game leaves it out (false).
     /// `level_cap` (v22): the sender's level cap now (1-100, 100 = none), as its game publishes it
-    /// (IRONCOOP v12 `levelCap`); 0 = not said (an older game or ROM, or not known yet).
+    /// (IRONCOOP v12 `levelCap`); 0 = not said (an older ROM, or not known yet).
     /// `level_cap_off`: its new-game setting "level cap off". Sent again when either changes.
     /// `runs`: the sender's game has dungeon runs and reads `run_sync`, so a partner may join its
-    /// run; an older game or relay leaves it out (false): one player per dungeon, as before.
+    /// run; without it, one player per dungeon.
+    /// `followers`: the sender's game has follower Pokemon and reads `follower`, in the same way.
+    /// `outfits`: the sender's game has dressed Pokemon and reads `outfits`, in the same way.
     ///
     /// Rust note: `#[serde(default)]` fills a field that isn't in the JSON with its type's default
-    /// (`false`), so messages from older games still read.
+    /// (`false`), so a field added later needs no new version.
     Engine {
         player_id: u8,
         on: bool,
@@ -580,13 +640,27 @@ pub enum Message {
         level_cap_off: bool,
         #[serde(default)]
         runs: bool,
+        #[serde(default)]
+        followers: bool,
+        #[serde(default)]
+        outfits: bool,
     },
     /// Both ways: the sender's dungeon run ([`RunSync`]), sent when it changes and to whoever starts
-    /// reading it. **Only for a game that said `runs`** in its `engine`: any other would drop its
-    /// connection over a message it doesn't know. The sender waits until its partner has said it
-    /// (which an older relay leaves out, so then nobody sends this), and the relay passes it on
-    /// only to those who did. The relay fills in the sender.
+    /// reading it. **Only for a game that said `runs`** in its `engine`: the sender waits until
+    /// somebody in the room has said it. The relay passes it on to the whole room (every game since
+    /// protocol 24 knows the message) and fills in the sender.
     RunSync { player_id: u8, run: RunSync },
+    /// Both ways: the sender's follower Pokemon as it is now, `None` = in its ball. Sent when that
+    /// changes and to whoever starts reading it; **only for a game that said `followers`** in its
+    /// `engine`, as with `run_sync`. The relay passes on only what [`Follower::checked`] lets through,
+    /// and not more than a game ever needs to say. The relay fills in the sender.
+    Follower { player_id: u8, follower: Option<Follower> },
+    /// Both ways: what the Pokemon in the sender's party wear now, each entry as hex text
+    /// ([`outfits_to_text`]); none = nobody is dressed. Sent when that changes and to whoever starts
+    /// reading it; **only for a game that said `outfits`** in its `engine`, as with `run_sync`. The relay
+    /// passes on only what [`outfits_from_text`] reads, and not more than a game ever needs to say. The
+    /// relay fills in the sender.
+    Outfits { player_id: u8, outfits: Vec<String> },
     /// Both ways (v15): one piece of a battle on the Host's battle engine (number `battle`):
     /// the host's requests for the guest's game, the guest's answers. `body` is the engine's own
     /// JSON text (engine/host/src/wire.rs): we pass it on without looking inside, in order, at
@@ -718,7 +792,7 @@ pub enum LanPacket {
     Game {
         game: String,
         lan: u32,
-        /// the host's [`PROTOCOL_VERSION`]: a game speaking another one can't join (it's listed,
+        /// the host's [`PROTOCOL_VERSION`]: a game speaking another one doesn't join (it's listed,
         /// marked as needing another version)
         version: u32,
         /// a random number per hosting game: the same game heard over two networks (or through
@@ -842,6 +916,28 @@ mod tests {
                 level_cap: 17,
                 level_cap_off: false,
                 runs: true,
+                followers: true,
+                outfits: true,
+            },
+            Message::Outfits { player_id: 1, outfits: outfits_to_text(&[[0xAB; OUTFIT_BYTES]]) },
+            Message::Follower { player_id: 1, follower: None },
+            Message::Follower {
+                player_id: 0,
+                follower: Some(Follower {
+                    species: 25,
+                    form: 1,
+                    sex: 1,
+                    name: "Sparky".into(),
+                    personality: 4,
+                    moments: 0x8001,
+                    zone: 427,
+                    away: true,
+                    list: 255,
+                    acts: vec![2, 10, 6, 6],
+                    x: 36,
+                    z: 716,
+                    height: -4096,
+                }),
             },
             Message::RunSync { player_id: 1, run: RunSync::default() },
             Message::RunSync {
@@ -851,7 +947,8 @@ mod tests {
                         dungeon: 1,
                         run: RunId { owner: 0xDEAD_BEEF, number: 7 },
                         joined: true,
-                        roll: Some([0x1002, 0x2003, 0x3001, 0]),
+                        roll_count: 2,
+                        rolls: [Some([0x1002, 0x2003, 0x3001, 0]), None, None],
                     }),
                 },
             },
@@ -924,7 +1021,7 @@ mod tests {
             level50: true,
             guest_party,
         };
-        // an older game's or relay's start: the field isn't there
+        // 0 is written as no field at all, and read back from none
         let old = r#"{"type":"battle_start","player_id":0,"battle":3,"kind":"versus","foes":[],"trainer":0,"level50":true}"#;
         assert_eq!(serde_json::from_str::<Message>(old).unwrap(), start(0));
         assert_eq!(serde_json::to_string(&start(0)).unwrap(), old);
@@ -994,8 +1091,6 @@ mod tests {
             "{\"type\":\"busy\",\"player_id\":0,\"busy\":true,\"learning\":{\"species\":498,\"name\":\"Tepig\"}}\n"
         );
         assert_eq!(read_message(&mut Cursor::new(wire)).unwrap(), Some(choosing));
-        // 19 games still join
-        assert!(protocol_compatible(19) && protocol_compatible(20));
     }
 
     #[test]
@@ -1038,8 +1133,6 @@ mod tests {
                 lesson: Some(Lesson::Other)
             })
         );
-        // 19 and 20 games still join
-        assert!(protocol_compatible(19) && protocol_compatible(20) && protocol_compatible(21));
     }
 
     #[test]
@@ -1049,7 +1142,10 @@ mod tests {
             b"{\"type\":\"engine\",\"player_id\":1,\"on\":true,\"panel\":true,\"level_cap\":17}\n".to_vec(),
         ))
         .unwrap();
-        assert!(matches!(old, Some(Message::Engine { runs: false, level_cap: 17, .. })));
+        assert!(matches!(
+            old,
+            Some(Message::Engine { runs: false, followers: false, outfits: false, level_cap: 17, .. })
+        ));
         // what a newer game adds is passed over
         let newer = read_message(&mut Cursor::new(
             b"{\"type\":\"run_sync\",\"player_id\":1,\"run\":{\"on\":{\"run\":{\"owner\":5,\"number\":2},\"floor\":3},\"cap\":30}}\n"
@@ -1121,21 +1217,22 @@ mod tests {
     }
 
     #[test]
-    fn a_battle_start_from_before_version_19_does_not_read_as_one() {
-        // v15-18 sent `trainers` (a list) and `split`; v19 reads `trainer` alone, so an old start
-        // would lose its trainer. That's why OLDEST_PROTOCOL_VERSION moved to 19.
-        assert!(!protocol_compatible(18));
-        assert!(protocol_compatible(PROTOCOL_VERSION));
-        let old = read_message(&mut Cursor::new(
-            concat!(
-                "{\"type\":\"battle_start\",\"player_id\":0,\"battle\":1,\"kind\":\"trainer_tag\",",
-                "\"foes\":[],\"trainers\":[171,171],\"split\":0,\"engine\":true}\n"
-            )
-            .as_bytes()
-            .to_vec(),
-        ))
-        .unwrap();
-        assert!(matches!(old, Some(Message::BattleStart { trainer: 0, .. })));
+    fn an_older_game_reads_what_to_do_and_a_newer_one_whose_fault_it_is() {
+        // every release before 0.3.0 speaks 22 or less; 23 only developers' builds
+        for version in [0, 18, 19, 22, 23] {
+            assert_eq!(
+                refusal(version).as_deref(),
+                Some("Update Duotone to play together (this relay needs 0.3.0 or newer)")
+            );
+        }
+        assert_eq!(refusal(PROTOCOL_VERSION), None);
+        // a later game on a relay of this version, and this game on a relay of 0.2.x
+        assert_eq!(
+            why_refused(refusal(25).unwrap()),
+            "This relay is older than your game (this relay speaks protocol 24-24, your game speaks 25)"
+        );
+        // any other reason stays as it is
+        assert_eq!(why_refused("there's no room KQ4M".into()), "there's no room KQ4M");
     }
 
     #[test]

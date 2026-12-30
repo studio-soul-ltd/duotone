@@ -31,9 +31,12 @@ mod record;
 mod remote;
 mod stream;
 mod sync;
+mod team_mega;
 mod think;
+mod wild_sets;
 
 pub use think::StepTimes;
+pub use wild_sets::SetWrite;
 
 pub use pick::{PreviewMon, TeamPreview};
 pub use remote::{RemoteKind, RemoteSetup, TOGETHER_TEAM, VS_LEVEL};
@@ -41,13 +44,13 @@ pub use stream::GuestRest;
 
 pub use kind::{BattleKind, SETUP_FACILITY, SETUP_TRAINER, SETUP_WILD};
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use duo_engine::ai::{AiConfig, FoeAi, Level};
 use duo_engine::names::{Names, battler_id};
-use duo_engine::party::{MonAfter, MoveSlot, PartyMon, Stats, Status};
+use duo_engine::party::{MonAfter, MoveSlot, PartyMon, Stats, Status, TrainedBy};
 use duo_engine::run_effects::Roll;
 use duo_engine::{Battle, Engine, Format, Kind, Player as SetupPlayer, Setup};
 use serde::{Deserialize, Serialize};
@@ -301,6 +304,40 @@ pub struct AffixShown {
     pub nickname: String,
     /// Affix names ("Touched by Dialga", "the Fire Veteran"): ours all, a foe's once shown.
     pub affixes: Vec<String>,
+    /// The same with grade and numbers, beside `affixes`: **only a player's own side's**. Empty for
+    /// a foe's (its grade is never said, a VS opponent's neither) and for the story partner's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<AffixNumbers>,
+    /// The legendaries among the same affixes, by id: the one whose aura shows first
+    /// ([`duo_engine::affixes::Affixes::auras`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auras: Vec<u8>,
+}
+
+/// One affix in this Pokémon's numbers, as the battle panel shows it while the player asks for them
+/// (`duo_engine::affixes::Strength`'s words, the Veteran's type filled in).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffixNumbers {
+    /// "the Swift II".
+    pub name: String,
+    /// "Its Speed is 17.5% higher."
+    pub detail: String,
+    /// "15% + 2.5% from Speed EVs"; empty: no EVs in it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub split: String,
+    /// Its plain words, when they aren't the affix's usual ones: it does nothing on this Pokémon now (a
+    /// Prodigy at its last form).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What the affix view says of a Pokémon beside its affixes ([`Host::affix_view`]).
+#[derive(Debug, Clone, Default)]
+struct AffixWho {
+    species: u16,
+    nickname: String,
+    /// Its affixes in numbers when a player trained it (empty: the game's).
+    numbers: Vec<AffixNumbers>,
 }
 
 /// One Pokémon's values for the end request (`EngineEndMon`, 16 bytes).
@@ -596,15 +633,10 @@ pub struct Host<'e> {
     /// The affix view from the first wait, before the translator exists ([`Host::affix_view`]).
     early_affixes: Option<Vec<AffixShown>>,
     /// Engine 9: each Pokémon's species and nickname by its ID (what the game's messages call it).
-    affix_who: HashMap<u32, (u16, String)>,
+    affix_who: HashMap<u32, AffixWho>,
     affix_writes: Vec<(u32, duo_engine::affixes::Affixes)>,
-    /// Hand sets given to a dungeon's shaking grass / dust cloud Pokémon (`wild.rustling_sets`):
-    /// by PID, the ones the emulator still has to write into the game's copies
-    /// ([`Host::take_set_writes`]), and by battle ID the ones that have a set (a caught one's
-    /// moves then come from its party data at the end: [`END_MON_MOVES`]).
-    set_writes: Vec<(u32, duo_reader::mon::RecordSet)>,
-    set_written: HashSet<u32>,
-    set_mons: HashSet<u32>,
+    /// The wild Pokémon whose moves the game's `BattleMon` hasn't got (host/wild_sets.rs).
+    wild_sets: wild_sets::WildSets,
     /// Every request sent (for tests and the debug report).
     pub sent: Vec<Request>,
     /// The engine choices sent, in order ("me: move 0,2;move 1").
@@ -719,9 +751,7 @@ impl<'e> Host<'e> {
             early_affixes: None,
             affix_who: HashMap::new(),
             affix_writes: Vec::new(),
-            set_writes: Vec::new(),
-            set_written: HashSet::new(),
-            set_mons: HashSet::new(),
+            wild_sets: wild_sets::WildSets::default(),
             sent: Vec::new(),
             choices: Vec::new(),
             rec: record::HostRecord::new(),
@@ -765,7 +795,7 @@ impl<'e> Host<'e> {
         let seed = self.setup.seed.unwrap_or(0x5EED)
             ^ u64::from(self.setup.foe_trainer.unwrap_or(0)).rotate_left(17);
         let mut config = AiConfig::new(level, archetype, seed);
-        config.leads_with = self.table_trainer().and_then(crate::ai_levels::leads_with);
+        config.pick = self.table_trainer().map_or_default(crate::ai_levels::pick_rules);
         config
     }
 
@@ -779,6 +809,7 @@ impl<'e> Host<'e> {
         if let Some(m) = self.mega.get_mut(place) {
             *m = on;
         }
+        self.remote_set_mega(on); // (a battle together has one Mega for both players)
     }
 
     /// The panel's Mega button for our place `place` as it is now (on / off while the player
@@ -1232,8 +1263,15 @@ impl<'e> Host<'e> {
         // trainer's Pokémon their EVs)
         self.apply_dungeon_sets(parties);
         self.give_trainer_evs(parties);
-        for r in parties.iter().flatten() {
-            self.affix_who.insert(r.mon.ident, (r.party.species, r.party.nickname.clone()));
+        for (n, r) in parties.iter().enumerate().flat_map(|(n, side)| side.iter().map(move |r| (n, r))) {
+            // (a player's affixes are what their record says: nothing below changes them)
+            let trained_by = self.seats.get(n).map_or(TrainedBy::Game, |seat| self.trained_by(seat));
+            let numbers = match trained_by {
+                TrainedBy::Player if !self.affixes_off => self.numbers_of(&r.party),
+                _ => Vec::new(),
+            };
+            let who = AffixWho { species: r.party.species, nickname: r.party.nickname.clone(), numbers };
+            self.affix_who.insert(r.mon.ident, who);
         }
         if self.affixes_off {
             // the player turned affixes off for this save: everyone battles plain (only this
@@ -1286,7 +1324,11 @@ impl<'e> Host<'e> {
                             let odds = self.wild_odds().odds;
                             self.rolled
                                 .entry(pid)
-                                .or_insert_with(|| affixes::roll_with(&types, seed, odds))
+                                .or_insert_with(|| {
+                                    let own_set = self.wild_sets.is_hand_set(r.mon.ident);
+                                    let holder = affixes::Holder { own_set, ..r.party.holder(&types) };
+                                    affixes::roll_with(&holder, seed, odds)
+                                })
                                 .clone()
                         }
                     };
@@ -1333,6 +1375,7 @@ impl<'e> Host<'e> {
                 r.mon.affixes = set;
             }
         }
+        self.teach_wild_ones(parties);
     }
 
     /// Pocket piece 7: a trainer's Pokémon carry EVs up to the ceiling of one badge fewer than
@@ -1365,138 +1408,6 @@ impl<'e> Host<'e> {
                 r.mon.evs = game_order(&p.evs);
             }
         }
-    }
-
-    /// A dungeon's battle with strong wild Pokémon (every shaking grass / dust cloud battle and 1
-    /// in 3 ordinary ones: docs/BATTLE_ENGINE.md "Patch Pokémon with hand sets"; docs/GAME_FACTS.md
-    /// "Wild levels"): each wild Pokémon whose species has a `wild.rustling_sets` entry (the build
-    /// keeps those to species only the patches draw: crate::dungeons) battles with
-    /// that set (moves with full PP, held item, ability, nature, IVs 31, EVs), and the set is
-    /// queued for the emulator to write into the game's copies of it, so a caught one keeps it
-    /// (the moves at the end through [`END_MON_MOVES`]: the game writes the party back from its
-    /// own `BattleMon`, which still has the moves it was made with). Called at every party read:
-    /// the game's `BattleMon` keeps its own moves, so the set goes on again each time.
-    fn apply_dungeon_sets(&mut self, parties: &mut [Vec<Read>]) {
-        let Some(dungeon) = self.dungeon.filter(|_| self.strong_wild && self.wild() && self.remote.is_none())
-        else {
-            return;
-        };
-        let names = &self.data.names;
-        let Ok(dex) = self.engine.dex() else { return };
-        for (n, seat) in self.seats.iter().enumerate() {
-            if seat.side != 1 {
-                continue;
-            }
-            let Some(side) = parties.get_mut(n) else { continue };
-            for r in side.iter_mut() {
-                let Some(species) = names
-                    .species(r.party.species, 0)
-                    .or_else(|| names.species(r.party.species, r.party.form))
-                else {
-                    continue;
-                };
-                let Some(set) = dungeon.rustling_set(species) else { continue };
-                // (the HP IV stays the game's, as the HP EVs: the game's BattleMon keeps its own
-                // maximum HP, which the engine's must match; wild IVs are 31 anyway: max_ivs.json)
-                let hp_iv = r.party.ivs.hp.min(31) as u8;
-                let ivs = [hp_iv, 31, 31, 31, 31, 31];
-                let mut rec = duo_reader::mon::RecordSet {
-                    ivs: Some(ivs),
-                    evs: Some(set.evs),
-                    nature: set.nature,
-                    ..Default::default()
-                };
-                let mut problems = Vec::new();
-                for m in &set.moves {
-                    let Some(id) = names.moves.id(m) else {
-                        problems.push(format!("no move {m:?}"));
-                        continue;
-                    };
-                    let pp = names
-                        .moves
-                        .name(id)
-                        .and_then(|b| dex.moves.get_by_id(&battler::Id::from(b)).ok())
-                        .map_or(5, |d| d.data.pp);
-                    rec.moves.push((id, pp));
-                }
-                rec.item = set.item.as_ref().and_then(|i| {
-                    let id = names.items.id(i);
-                    if id.is_none() {
-                        problems.push(format!("no item {i:?}"));
-                    }
-                    id
-                });
-                if let Some(a) = &set.ability {
-                    match names.abilities.id(a) {
-                        Some(id) => {
-                            rec.ability = Some(id);
-                            let form_name = names.species(r.party.species, r.party.form).unwrap_or(species);
-                            let hidden =
-                                dex.species.get(form_name).ok().and_then(|d| d.data.hidden_ability.clone());
-                            rec.hidden = hidden.is_some_and(|h| battler_id(&h) == battler_id(a));
-                        }
-                        None => problems.push(format!("no ability {a:?}")),
-                    }
-                }
-                // into the engine's view of it ...
-                let p = &mut r.party;
-                if !rec.moves.is_empty() {
-                    p.moves = rec.moves.iter().map(|&(id, pp)| MoveSlot { id, pp, pp_ups: 0 }).collect();
-                }
-                if let Some(item) = rec.item {
-                    p.item = item;
-                }
-                if let Some(ability) = rec.ability {
-                    p.ability = ability;
-                }
-                if let Some(nature) = rec.nature {
-                    p.nature = nature;
-                }
-                p.ivs = Stats { hp: p.ivs.hp, ..Stats::all(31) };
-                // (HP EVs stay the game's: its BattleMon keeps its own maximum HP)
-                let e = set.evs;
-                p.evs = Stats {
-                    hp: p.evs.hp,
-                    atk: e[1].into(),
-                    def: e[2].into(),
-                    spe: e[3].into(),
-                    spa: e[4].into(),
-                    spd: e[5].into(),
-                };
-                r.mon.moves = p.moves.iter().map(|m| m.id).collect();
-                r.mon.ivs = game_order(&p.ivs);
-                r.mon.evs = game_order(&p.evs);
-                r.mon.nature = p.nature;
-                self.set_mons.insert(r.mon.ident);
-                // ... and into the game's copies, once (PID 0: a test Pokémon, not written)
-                if let Some(pid) = r.pid.filter(|&pid| pid != 0)
-                    && self.set_written.insert(pid)
-                {
-                    let moves: Vec<&str> = set.moves.iter().map(String::as_str).collect();
-                    let item = set.item.as_deref().unwrap_or("its own item");
-                    let nature =
-                        rec.nature.map_or("its own nature", |k| crate::dungeons::NATURES[usize::from(k)]);
-                    self.log.push(format!(
-                        "dungeon set: {species} (PID {pid:08x}): {}, {item}, {}, {nature}, EVs {:?}{}",
-                        moves.join(" / "),
-                        set.ability.as_deref().unwrap_or("its own ability"),
-                        set.evs,
-                        if problems.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" ({})", problems.join("; "))
-                        }
-                    ));
-                    self.set_writes.push((pid, rec));
-                }
-            }
-        }
-    }
-
-    /// Hand sets the emulator must still write into the game's copies of those Pokémon (PID,
-    /// set: [`duo_reader::mon::set_wild_set_in_record`]); taken once.
-    pub fn take_set_writes(&mut self) -> Vec<(u32, duo_reader::mon::RecordSet)> {
-        std::mem::take(&mut self.set_writes)
     }
 
     /// The odds this battle's wild Pokémon roll their rarity with: where it is (a dungeon or
@@ -1576,12 +1487,19 @@ impl<'e> Host<'e> {
                 } else {
                     Vec::new()
                 };
+                let who = self.affix_who.get(&r.mon.ident).cloned().unwrap_or_default();
                 view.push(AffixShown {
                     id: r.mon.ident,
                     rarity: a.rarity,
-                    species: r.party.species,
-                    nickname: r.party.nickname.clone(),
+                    species: who.species,
+                    nickname: who.nickname,
                     affixes: names,
+                    numbers: if seat.side == 0 { who.numbers } else { Vec::new() },
+                    auras: if seat.side == 0 {
+                        self.data.lookup.auras(a, &r.party.moves.iter().map(|m| m.id).collect::<Vec<_>>())
+                    } else {
+                        Vec::new()
+                    },
                 });
             }
         }
@@ -1602,6 +1520,36 @@ impl<'e> Host<'e> {
         std::mem::take(&mut self.affix_writes)
     }
 
+    /// battler's names for the affixes of each Pokémon of the engine's player `ident` ("me",
+    /// "foe", …), in team order: the grade and the EVs each fights with
+    /// (`duo_engine::affixes::BattlerId`). Empty before the battle is made. **For tests and a
+    /// debugging dump only** (it copies the whole battle to look inside: never per frame); the
+    /// screens ask [`Host::affix_view`].
+    pub fn affix_ids(&self, ident: &str) -> Vec<Vec<String>> {
+        let copy = self.battle.as_ref().and_then(|b| b.try_clone().ok());
+        copy.and_then(|mut b| duo_engine::ai::view::affix_ids(&mut b, ident).ok()).unwrap_or_default()
+    }
+
+    /// A player's Pokémon's affixes with their grades and numbers, its EVs counted.
+    fn numbers_of(&self, party: &PartyMon) -> Vec<AffixNumbers> {
+        let typ = party
+            .affixes
+            .veteran_type
+            .and_then(|v| self.data.names.type_of(v))
+            .map_or_default(duo_engine::affixes::type_word);
+        let fill = |words: String| words.replace("%type%", &typ);
+        let strengths = party.affixes.strengths(&party.holder(&[]), Some(&party.evs));
+        strengths
+            .into_iter()
+            .map(|s| AffixNumbers {
+                name: fill(s.name),
+                detail: fill(s.detail),
+                split: s.split,
+                text: s.text,
+            })
+            .collect()
+    }
+
     /// Engine 9: what the player may see of the battle's Pokémon: per Pokémon ID in the game's
     /// battle, its rarity and the affixes it showed (ours: all of them).
     pub fn affix_view(&self) -> Vec<AffixShown> {
@@ -1611,11 +1559,11 @@ impl<'e> Host<'e> {
 
     /// The affix view through one translator's eyes (the host's, or the guest's in a shared
     /// battle: its own battle IDs, its own side 0): side 0 shows every affix, the other side only
-    /// what that translator saw revealed. `who` gives a Pokémon's species and nickname by ID.
+    /// what that translator saw revealed, never in numbers. `who` gives the rest of a Pokémon by ID.
     ///
     /// Rust note: `impl Fn(u32) -> …` takes any closure with that shape, so each caller passes
     /// its own way of looking the names up (the guest's IDs go through the host's first).
-    fn affix_view_of(&self, tr: &Translator, who: impl Fn(u32) -> Option<(u16, String)>) -> Vec<AffixShown> {
+    fn affix_view_of(&self, tr: &Translator, who: impl Fn(u32) -> Option<AffixWho>) -> Vec<AffixShown> {
         let mut out = Vec::new();
         for p in &tr.players {
             for m in &p.mons {
@@ -1631,13 +1579,18 @@ impl<'e> Host<'e> {
                     .filter(|id| ours || shown.is_some_and(|v| v.contains(id)))
                     .filter_map(|&id| m.affixes.name_of(id, &self.data.names))
                     .collect();
-                let (species, nickname) = who(m.ident).unwrap_or((m.species, String::new()));
+                let mut auras = self.data.lookup.auras(&m.affixes, &m.moves);
+                auras.retain(|id| ours || shown.is_some_and(|v| v.contains(id)));
+                let who =
+                    who(m.ident).unwrap_or_else(|| AffixWho { species: m.species, ..Default::default() });
                 out.push(AffixShown {
                     id: m.ident,
                     rarity: m.affixes.rarity,
-                    species,
-                    nickname,
+                    species: who.species,
+                    nickname: who.nickname,
                     affixes: names,
+                    numbers: if ours { who.numbers } else { Vec::new() },
+                    auras,
                 });
             }
         }
@@ -1650,7 +1603,7 @@ impl<'e> Host<'e> {
     fn rewards_for(&self, ours: &[Read], level_cap: u32, ev_ceiling: u16) -> Rewards {
         let cap = u8::try_from(level_cap).unwrap_or(rewards::NO_CAP);
         let mut rewards = Rewards::new(Arc::clone(&self.data.lookup), cap, ev_ceiling);
-        for r in ours {
+        for r in ours.iter().filter(|r| !r.party.egg) {
             let p = &r.party;
             rewards.add(Earner {
                 ident: r.mon.ident,
@@ -1703,7 +1656,9 @@ impl<'e> Host<'e> {
         pm.species = bm.species;
         pm.form = bm.form;
         pm.level = bm.level;
-        pm.hp = bm.hp;
+        // an Egg has HP in the game's data, but never battles (the game checks its Egg flag): with
+        // none here, the engine never sends it out and a player with only Eggs left has lost
+        pm.hp = if pm.egg { 0 } else { bm.hp };
         pm.ability = bm.ability;
         if bm.item != 0 {
             pm.item = bm.item;
@@ -1741,7 +1696,7 @@ impl<'e> Host<'e> {
             name: String::new(), // set once the team's names are known (start_engine)
             ident: u32::from(bm.id),
             moves: pm.moves.iter().map(|m| m.id).collect(),
-            hp: u32::from(bm.hp),
+            hp: u32::from(pm.hp),
             max_hp: u32::from(bm.max_hp),
             status: String::new(),
             species: pm.species,
@@ -1753,6 +1708,7 @@ impl<'e> Host<'e> {
             nature: pm.nature,
             disguised_as: String::new(),
             affixes: pm.affixes.clone(),
+            egg: pm.egg,
         };
         let pid = if known {
             bytes.party.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -1820,7 +1776,10 @@ impl<'e> Host<'e> {
                         pm.experience = exp; // a guest's Pokémon: its own level cap and bank
                     }
                     self.sync_engine_mon(r, &mut pm); // VS at level 50 (a cap sync is in the read)
-                    let mut member = pm.to_battler(names).with_context(|| format!("side {s} member {k}"))?;
+                    // (a seat's Pokémon; a party past the seats can't be: both come from the mask)
+                    let trained_by = self.seats.get(s).map_or(TrainedBy::Game, |seat| self.trained_by(seat));
+                    let mut member =
+                        pm.to_battler(names, trained_by).with_context(|| format!("side {s} member {k}"))?;
                     member.name = name.clone();
                     if s == 0 {
                         member.field_position = self.remote_place(k);
@@ -2041,7 +2000,8 @@ impl<'e> Host<'e> {
         {
             return Ok(());
         }
-        self.choose(foe, "randomall", false)
+        self.choose(foe, "randomall", false)?;
+        Ok(())
     }
 
     fn note_unmapped(&mut self, out: &Output) {
@@ -2087,8 +2047,13 @@ impl<'e> Host<'e> {
         if asked("me") {
             let mut acts = actions(&snap.answers[0].data);
             self.refuse_run_items(&mut acts)?;
+            let note = self.refuse_egg_items(self.tr.as_ref().context("no translator")?, "me", &mut acts)?;
+            self.log.extend(note);
             let request = self.request("me");
             let ours = self.engine_choice("me", &acts, request.as_ref(), true)?;
+            if let Some(tr) = &self.tr {
+                self.log.extend(unknown_picks(tr, "me", &acts));
+            }
             self.choose("me", &ours, true)?;
         }
         self.mega = [false; 3];
@@ -2113,14 +2078,15 @@ impl<'e> Host<'e> {
 
     /// Sends a choice; a refused one (the game's menu offered something the engine's rules
     /// don't allow) falls back to the first move, as play_battler.py did, then to a random one.
-    fn choose(&mut self, player: &str, choice: &str, fallback: bool) -> Result<()> {
+    /// Returns the choice that was taken.
+    fn choose(&mut self, player: &str, choice: &str, fallback: bool) -> Result<String> {
         self.changes += 1; // (a decision thought ahead is for the battle before this)
         let battle = self.battle.as_mut().context("no battle")?;
         match battle.choose(player, choice) {
             Ok(()) => {
                 self.choices.push(format!("{player}: {choice}"));
                 self.log.push(format!("{player} chooses {choice}"));
-                Ok(())
+                Ok(choice.to_owned())
             }
             Err(e) if fallback => {
                 self.log
@@ -2131,7 +2097,7 @@ impl<'e> Host<'e> {
                     if battle.choose(player, &alt).is_ok() {
                         self.choices.push(format!("{player}: {alt}"));
                         self.log.push(format!("{player} chooses {alt} (fallback)"));
-                        return Ok(());
+                        return Ok(alt);
                     }
                 }
                 Err(e.context(format!("{player}: no choice was taken")))
@@ -2170,13 +2136,7 @@ impl<'e> Host<'e> {
             request.and_then(|r| r.get("active")).and_then(Value::as_array).cloned().unwrap_or_default();
         let mut parts = Vec::new();
         for (n, (&epos, &index)) in me.active.iter().enumerate() {
-            // one answer per place on the field when every place has one (a fainted one's is 0)
-            let act = if acts.len() == me.positions.len() {
-                acts.get(me.place(epos) as usize).copied()
-            } else {
-                acts.get(n.min(acts.len().saturating_sub(1))).copied()
-            }
-            .unwrap_or(ACTION_FIGHT);
+            let act = answer_at(me, acts, n, epos);
             let mon = &me.mons[index];
             let text = match act & 15 {
                 ACTION_SWITCH => {
@@ -2285,6 +2245,25 @@ impl<'e> Host<'e> {
             }
         }
         Ok(())
+    }
+
+    /// Each Bag item in `who`'s answers that is meant for an Egg becomes a Fight answer with no
+    /// move picked, as [`Host::refuse_run_items`] does it (the item stays in the Bag): to the
+    /// engine an Egg is a fainted Pokémon, which a Revive would bring into the battle. Returns a
+    /// note for the log.
+    fn refuse_egg_items(&self, tr: &Translator, who: &str, acts: &mut [u32]) -> Result<Option<String>> {
+        let Some(me) = tr.player(who) else { return Ok(None) };
+        let mut note = None;
+        for act in acts.iter_mut().filter(|a| **a & 15 == ACTION_ITEM) {
+            let member = ((*act >> 4) & 7) as usize;
+            let team = me.order.get(member).copied().unwrap_or(member);
+            let item = self.bag_item(((*act >> 7) & 0xFFFF) as u16)?;
+            if item.target == Some(battler::ItemTarget::Party) && me.mons.get(team).is_some_and(|m| m.egg) {
+                note = Some(format!("{who}: no {} on an Egg; the first move instead", item.name));
+                *act = ACTION_FIGHT;
+            }
+        }
+        Ok(note)
     }
 
     /// An item from the Bag (BattleActionParam kind 2) in battler's words: `item potion,-2`
@@ -2617,6 +2596,9 @@ impl<'e> Host<'e> {
         let mut notes = Vec::new();
         for a in &after {
             let (Some(mon), Some(start)) = (me.mons.get(a.slot), self.ours.get(a.slot)) else { continue };
+            if start.egg {
+                continue; // (untouched: nothing of it is written back)
+            }
             let pp = a.end_pp(&start.moves);
             // the held item: what it holds at the end; an item taken by a foe's move (Knock Off,
             // Thief) comes back after the battle in Gen 5, a used-up one doesn't
@@ -2735,23 +2717,27 @@ impl Host<'_> {
         let after = self.battle.as_mut().context("no battle")?.party_after(&ident, names).unwrap_or_default();
         let a = after.iter().find(|a| a.slot == c.mon);
         let hp = a.map_or(tracked as u16, |a| a.hp);
-        if !self.set_mons.contains(&c.ident) {
+        let hand_set = self.wild_sets.is_hand_set(c.ident);
+        if !hand_set && !self.wild_sets.is_taught(c.ident) {
             return Ok(EndMon { id: c.ident as u8, flags: END_MON_HP, hp, ..Default::default() });
         }
-        // a dungeon's patch Pokémon with a hand set: its moves (in the party data since the
-        // first wait) into the server's BattleMon, the engine's PP, and the item it ends with
+        // a dungeon's patch Pokémon with a hand set, or one Mew taught a move: its moves (in the party
+        // data since the first wait) into the server's BattleMon, the engine's PP, and a hand set's
+        // item as it ends with it
         let mut pp = [0u8; 4];
         for (k, v) in a.map_or_default(|a| a.pp.as_slice()).iter().take(4).enumerate() {
             pp[k] = *v;
         }
         let item = a.and_then(|a| a.item).unwrap_or(0);
         self.log.push(format!(
-            "caught {}: its hand set kept (moves from its party data, PP {pp:?}, item {item})",
-            c.ident
+            "caught {}: its {} kept (moves from its party data, PP {pp:?}, item {item})",
+            c.ident,
+            if hand_set { "hand set" } else { "taught move" }
         ));
+        let item_flag = if hand_set { END_MON_ITEM } else { 0 };
         Ok(EndMon {
             id: c.ident as u8,
-            flags: END_MON_HP | END_MON_PP | END_MON_ITEM | END_MON_MOVES,
+            flags: END_MON_HP | END_MON_PP | item_flag | END_MON_MOVES,
             hp,
             item,
             pp,
@@ -2807,6 +2793,34 @@ fn foe_number(tr: &Translator, me: &Player, pos: u32) -> i64 {
         .filter(|p| p.side != me.side)
         .find_map(|p| p.active.keys().next().copied())
         .map_or(1, i64::from)
+}
+
+/// The answer for the Pokémon at place `epos`, the `n`-th of ours on the field: one answer per place
+/// when every place has one (a fainted one's is 0).
+fn answer_at(me: &Player, acts: &[u32], n: usize, epos: u32) -> u32 {
+    if acts.len() == me.positions.len() {
+        acts.get(me.place(epos) as usize).copied()
+    } else {
+        acts.get(n.min(acts.len().saturating_sub(1))).copied()
+    }
+    .unwrap_or(ACTION_FIGHT)
+}
+
+/// A line for the log for each pick of a move the engine's Pokémon doesn't have: its first move
+/// is played ([`Host::engine_choice_in`]), so without it nobody could tell the pick was lost. No move
+/// picked (0) is asked for on purpose ([`Host::refuse_run_items`]).
+fn unknown_picks(tr: &Translator, who: &str, acts: &[u32]) -> Vec<String> {
+    let Some(me) = tr.player(who) else { return Vec::new() };
+    let line = |(n, (&epos, &index)): (usize, (&u32, &usize))| {
+        let act = answer_at(me, acts, n, epos);
+        let (mv, moves) = (((act >> 7) & 0xFFFF) as u16, &me.mons[index].moves);
+        (act & 15 == ACTION_FIGHT && mv != 0 && !moves.contains(&mv)).then(|| {
+            format!(
+                "{who} picked move number {mv}, which the engine doesn't have in {moves:?}: the first move is played"
+            )
+        })
+    };
+    me.active.iter().enumerate().filter_map(line).collect()
 }
 
 /// Who stands at a battle position: (player index, place 0-based).

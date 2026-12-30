@@ -260,19 +260,91 @@ fn the_draw_rules_name_known_dungeons_and_fit_a_roll() {
 }
 
 #[test]
-fn a_roll_point_fits_its_dungeons_draw() {
+fn roll_points_fit_their_dungeons_draw() {
     // the run-roll review, finding 7: way_in only for a fixed draw (else walking out and in is a
-    // free reroll); a roll point needs a draw at all
+    // free reroll), which only the first Roll is; a Roll point needs a draw at all
     let fixed = DungeonRules { fixed: vec!["neutral:high_tide".into()], ..DungeonRules::default() };
     let rolled = DungeonRules { neutral_odds: Some("1/3".into()), ..DungeonRules::default() };
-    assert!(run_effects::check_roll_point("a", Some("way_in"), Some(&fixed)).is_ok());
-    assert!(run_effects::check_roll_point("a", Some("flag"), Some(&rolled)).is_ok());
-    assert!(run_effects::check_roll_point("a", None, None).is_ok(), "no roll point, no draw needed");
-    let e = run_effects::check_roll_point("a", Some("way_in"), Some(&rolled)).unwrap_err();
-    assert!(e.to_string().contains("free"), "{e}");
-    assert!(run_effects::check_roll_point("a", Some("flag"), None).is_err(), "nothing to draw");
+    assert!(run_effects::check_roll_points("a", &["way_in", "flag", "flag"], Some(&fixed)).is_ok());
+    assert!(run_effects::check_roll_points("a", &["flag", "flag"], Some(&rolled)).is_ok());
+    assert!(run_effects::check_roll_points("a", &[], None).is_ok(), "no Roll point, no draw needed");
+    for (at, rules) in [(vec!["way_in"], &rolled), (vec!["flag", "way_in"], &fixed)] {
+        let e = run_effects::check_roll_points("a", &at, Some(rules)).unwrap_err();
+        assert!(e.to_string().contains("free"), "{e}");
+    }
+    assert!(run_effects::check_roll_points("a", &["flag"], None).is_err(), "nothing to draw");
     // and the data as it is passes (the table's own check runs it for every dungeon)
     assert!(run_effects::check(run_effects::table()).is_ok());
+}
+
+#[test]
+fn a_runs_rolls_stack_in_a_battle() {
+    // three Rolls as record 4 keeps them, four numbers each: with one, two and three of them drawn
+    let codes = [
+        roll(&["head_start"]).codes(),
+        roll(&["rally", "cursed_ground"]).codes(),
+        roll(&["thick_skin", "worn_out", "endless_rain"]).codes(),
+    ]
+    .concat();
+    let play = |rolls: usize| {
+        let me = vec![mon("Me", "Snorlax", &["Splash"])];
+        let foe = vec![mon("Foe", "Pikachu", &["Splash"])];
+        let mut setup = setup(Format::Singles, &[], me, foe, 2);
+        setup.run_effects = Roll::from_codes(&codes[..4 * rolls]);
+        assert_eq!(setup.run_effects.slots.len(), [1, 3, 6][rolls - 1]);
+        let mut battle = engine().start(&setup).unwrap();
+        battle.choose("me", "move 0").unwrap();
+        battle.choose("foe", "move 0").unwrap();
+        battle.new_log()
+    };
+    for rolls in 1..=3 {
+        let log = play(rolls);
+        let text = log.join("\n");
+        assert!(has(&log, "activate|mon:Me,me,1|condition:Run head_start"), "{rolls}: {text}");
+        assert_eq!(has(&log, "from:condition:Run cursed_ground"), rolls >= 2, "{rolls}: {text}");
+        assert_eq!(has(&log, "from:condition:Run worn_out"), rolls == 3, "{rolls}: {text}");
+        assert_eq!(log.iter().any(|l| l.starts_with("weather|")), rolls == 3, "{rolls}: {text}");
+    }
+}
+
+#[test]
+fn a_battle_takes_three_full_rolls() {
+    // the most a run can hold: three Rolls of a buff, a debuff and a neutral effect each
+    let names = [
+        ["head_start", "cursed_ground", "endless_rain"],
+        ["rally", "worn_out", "high_tide"],
+        ["thick_skin", "no_medicine", "frozen_hour"],
+    ];
+    let codes: Vec<u16> = names.iter().flat_map(|n| roll(n).codes()).collect();
+    let me = vec![mon("Me", "Snorlax", &["Splash"]), mon("Me two", "Lapras", &["Splash"])];
+    let foe = vec![mon("Foe", "Pikachu", &["Splash"]), mon("Foe two", "Eevee", &["Splash"])];
+    let mut setup = setup(Format::Doubles, &[], me, foe, 2);
+    setup.run_effects = Roll::from_codes(&codes);
+    assert_eq!(setup.run_effects.slots.len(), 9);
+    let mut battle = engine().start(&setup).unwrap();
+    let mut log = battle.new_log();
+    for _ in 0..3 {
+        battle.choose("me", "move 0; move 0").unwrap();
+        battle.choose("foe", "move 0; move 0").unwrap();
+        log.extend(battle.new_log());
+    }
+    let text = log.join("\n");
+    for line in
+        ["condition:Run head_start", "from:condition:Run cursed_ground", "from:condition:Run worn_out"]
+    {
+        assert!(has(&log, line), "{line}: {text}");
+    }
+    assert!(log.iter().any(|l| l.starts_with("weather|")), "{text}");
+    assert!(log.iter().any(|l| l == "turn|turn:4"), "three turns under all nine: {text}");
+}
+
+#[test]
+fn an_effect_two_rolls_hold_counts_once() {
+    // (a developer's forced codes: the draw never gives one twice)
+    let rally = roll(&["rally"]).codes();
+    assert_eq!(Roll::from_codes(&[rally, rally, rally].concat()), roll(&["rally"]));
+    let more_than_three = [[0; 4], [0; 4], [0; 4], rally].concat();
+    assert!(Roll::from_codes(&more_than_three).is_empty());
 }
 
 #[test]
@@ -295,15 +367,25 @@ fn slots_keep_record_4s_numbers() {
 #[test]
 fn the_card_s_view_names_the_dungeon_and_its_words() {
     // the Rift Grotto (2): a fixed effect; its words from src/dungeons.json "lines"
-    let v = run_effects::view(2, &roll(&["high_tide"]));
+    let v = run_effects::view(2, &roll(&["high_tide"]).codes());
     assert_eq!((v["dungeon"].as_str(), v["fixed"].as_bool()), (Some("Rift Grotto"), Some(true)));
     assert_eq!(v["effects"][0]["name"], "High Tide");
     assert_eq!(v["words"]["card_held"], "Held until you win:", "Q12's words");
+    // a second Roll there: each effect says which Roll brought it, the first is still the dungeon's own
+    let two = [roll(&["high_tide"]).codes(), roll(&["rally", "no_reset"]).codes()].concat();
+    let v = run_effects::view(2, &two);
+    let brought: Vec<_> =
+        v["effects"].as_array().unwrap().iter().map(|e| (e["name"].as_str(), e["roll"].as_u64())).collect();
+    assert_eq!(
+        brought,
+        [(Some("High Tide"), Some(0)), (Some("Rally"), Some(1)), (Some("No Reset"), Some(1))]
+    );
+    assert_eq!(v["fixed"].as_bool(), Some(true));
     // another roll there (a developer's forced one) isn't the dungeon's own: not fixed
-    let v = run_effects::view(2, &roll(&["head_start", "no_medicine"]));
+    let v = run_effects::view(2, &roll(&["head_start", "no_medicine"]).codes());
     assert_eq!(v["fixed"].as_bool(), Some(false));
     // a dungeon that isn't one: no name, not fixed, the words still there
-    let v = run_effects::view(0, &Roll::default());
+    let v = run_effects::view(0, &[]);
     assert_eq!((v["dungeon"].as_str(), v["fixed"].as_bool()), (Some(""), Some(false)));
     assert!(v["effects"].as_array().unwrap().is_empty() && v["words"]["badge"].is_string());
 }
@@ -316,8 +398,8 @@ fn the_dungeons_draw_by_their_id() {
     let woods = run_effects::rules_for(1).unwrap();
     let grotto = run_effects::rules_for(2).unwrap();
     for seed in 0..50 {
-        assert_eq!(run_effects::draw(woods, seed), roll(&["frozen_hour"]));
-        assert_eq!(run_effects::draw(grotto, seed), roll(&["high_tide"]));
+        assert_eq!(run_effects::draw(woods, seed, 0), roll(&["frozen_hour"]));
+        assert_eq!(run_effects::draw(grotto, seed, 0), roll(&["high_tide"]));
     }
     assert!(run_effects::rules_for(99).is_none());
 }
@@ -327,7 +409,7 @@ fn draws(rules: &DungeonRules) -> (HashMap<Slot, u32>, u32) {
     let mut counts = HashMap::new();
     let mut neutral = 0;
     for seed in 0..20_000u64 {
-        let r = run_effects::draw(rules, seed);
+        let r = run_effects::draw(rules, seed, 0);
         let lists: Vec<List> = r.slots.iter().map(|s| s.list).collect();
         assert_eq!(&lists[..2], [List::Buff, List::Debuff], "{r:?}");
         assert!(r.slots.len() <= 3);
@@ -407,11 +489,64 @@ fn a_dungeon_can_leave_out_buffs_and_set_the_type_share() {
 fn the_same_seed_draws_the_same_roll() {
     let kyogre = run_effects::table().dungeon("kyogre").unwrap();
     for seed in [0, 1, 77, u64::MAX] {
-        assert_eq!(run_effects::draw(kyogre, seed), run_effects::draw(kyogre, seed));
+        assert_eq!(run_effects::draw(kyogre, seed, 0), run_effects::draw(kyogre, seed, 0));
     }
     // and different seeds don't all agree
-    let first = run_effects::draw(kyogre, 1);
-    assert!((2..40).any(|s| run_effects::draw(kyogre, s) != first));
+    let first = run_effects::draw(kyogre, 1, 0);
+    assert!((2..40).any(|s| run_effects::draw(kyogre, s, 0) != first));
+}
+
+/// A run's three Rolls in a dungeon, from its seed.
+fn three(rules: &DungeonRules, seed: u64) -> [Roll; 3] {
+    [0, 1, 2].map(|i| run_effects::draw(rules, seed, i))
+}
+
+#[test]
+fn a_runs_rolls_differ_and_never_repeat_an_effect_or_bring_a_second_weather() {
+    let t = run_effects::table();
+    // a draw with a neutral effect every time, both weathers among them
+    let every = DungeonRules { neutral_odds: Some("1/1".into()), ..DungeonRules::default() };
+    let weather = |s: &Slot| ["endless_rain", "blazing_sun"].contains(&t.get(*s).unwrap().key.as_str());
+    let mut weathers = 0;
+    for seed in 0..5_000 {
+        let rolls = three(&every, seed);
+        let all: Vec<Slot> = rolls.iter().flat_map(|r| r.slots.clone()).collect();
+        assert_eq!(all.len(), 9, "seed {seed}: {rolls:?}");
+        for (i, s) in all.iter().enumerate() {
+            assert!(!all[..i].contains(s), "seed {seed}: {rolls:?}");
+        }
+        let n = all.iter().filter(|s| weather(s)).count();
+        assert!(n <= 1, "seed {seed}: {rolls:?}");
+        weathers += n;
+    }
+    assert!(weathers > 2_000, "a weather still comes: {weathers}");
+    // each later Roll picks as evenly as the first: 20,000 second Rolls, 2,500 of each buff
+    let mut counts = HashMap::new();
+    for seed in 0..20_000 {
+        for s in run_effects::draw(&every, seed, 1).slots {
+            *counts.entry(s).or_insert(0u32) += 1;
+        }
+    }
+    for d in t.list(List::Buff) {
+        let n = counts[&Slot { list: List::Buff, id: d.id }];
+        assert!((2_330..2_670).contains(&n), "{} {n}", d.key);
+    }
+}
+
+#[test]
+fn a_fixed_dungeons_later_rolls_are_drawn_beside_its_own_effect() {
+    let grotto = run_effects::rules_for(2).unwrap();
+    let mut seconds = Vec::new();
+    for seed in 0..50 {
+        let [first, second, third] = three(grotto, seed);
+        assert_eq!(first, roll(&["high_tide"]));
+        for r in [&second, &third] {
+            let lists: Vec<List> = r.slots.iter().map(|s| s.list).collect();
+            assert_eq!(lists, [List::Buff, List::Debuff], "{r:?}");
+        }
+        seconds.push(second);
+    }
+    assert!(seconds.iter().any(|r| *r != seconds[0]));
 }
 
 // --- each engine effect in a real battle --------------------------------------------------------

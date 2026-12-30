@@ -14,6 +14,7 @@
 //! duo_opening_gl_init(o, get_proc_address, user);
 //! every frame: bind the framebuffer; duo_opening_draw(o, t, w, h);
 //!              char* s = duo_opening_state(o, t, w, h);   // cards, actors' boxes, music cues
+//! the choice is on her: duo_opening_ring(o, 2);            // the floor's ring round her
 //! on a tap / A: duo_opening_pick(o, 2, t);                 // the girl
 //! the context went away: duo_opening_gl_lost(o); later duo_opening_gl_init on the new one
 //! duo_opening_gl_free(o);                                  // context current
@@ -594,6 +595,34 @@ pub unsafe extern "C" fn duo_opening_draw(o: *mut DuoOpening, t: f32, w: c_int, 
         Target { viewport: whole, scissor: whole },
     );
     report(&mut gpu.scene)
+}
+
+/// From the next [`duo_opening_draw`] on, a ring lies on the floor round the boy (`who` 1) or the
+/// girl (2), in their colours; 0 = nobody (as it begins). It is part of the scene, so whoever
+/// stands in front of it hides it (flyview's `ring`); the app says who the choice is on. 0 = done,
+/// -1 = not loaded, or a bad `who`.
+///
+/// # Safety
+/// `o` is null or a live pointer from [`duo_opening_load`], not used by another thread meanwhile.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_opening_ring(o: *mut DuoOpening, who: c_int) -> c_int {
+    // SAFETY: the caller's promise.
+    let Some(o) = (unsafe { opening(o) }) else { return -1 };
+    let ring = match who {
+        0 => None,
+        1 => Some(Role::Boy),
+        2 => Some(Role::Girl),
+        _ => {
+            set_error(format!("who = {who} (0 nobody, 1 the boy, 2 the girl)"));
+            return -1;
+        }
+    };
+    let Some(l) = o.worker.loaded() else {
+        set_error("the opening isn't loaded");
+        return -1;
+    };
+    l.opening.ring = ring;
+    0
 }
 
 /// The player picks the boy (`who` 1) or the girl (2) at `t` seconds (the prologue's choice; a

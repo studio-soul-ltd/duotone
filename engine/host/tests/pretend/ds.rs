@@ -97,6 +97,10 @@ pub const TRAINER_SETUP: u32 = 0x0227_1000;
 pub const ALLY_TRAINER_SETUP: u32 = 0x0227_1800;
 pub const BAG: u32 = 0x0227_2000;
 pub const DATA: u32 = 0x0228_0000;
+/// The player's battle client: only its copy of the server command queue is used.
+pub const CLIENT: u32 = 0x022F_0000;
+/// ... and its copy of the server command queue (the client points at it).
+pub const CLIENT_QUEUE_COPY: u32 = 0x022F_8000;
 pub const BATTLE_MONS: u32 = 0x0230_0000;
 pub const RECORDS: u32 = 0x0231_0000;
 /// A second copy of every party record (the game keeps several: the set-up's party, the
@@ -243,6 +247,8 @@ impl<C: Clients> Ds<C> {
         self.poke32(SETUP + SETUP_BAG, BAG);
         self.poke32(MAIN_MODULE + MAIN_SETUP, SETUP);
         self.poke(MAIN_MODULE + MAIN_MY_CLIENT, &[self.my_client]);
+        self.poke32(MAIN_MODULE + MAIN_CLIENTS + 4 * u32::from(self.my_client), CLIENT);
+        self.client_queue(0, 0);
         // the mailbox: everything is there before the state says Ask
         let mailbox = self.mailbox;
         self.poke(mailbox, &vec![0u8; SIZE]);
@@ -256,6 +262,13 @@ impl<C: Clients> Ds<C> {
         self.publish();
         self.set_box32(OFF_STATE, STATE_ASK);
         self.phase = Phase::Ask;
+    }
+
+    /// The client has read `read` of a queue of `size` bytes.
+    pub fn client_queue(&mut self, size: u32, read: u32) {
+        self.poke32(CLIENT + CLIENT_QUEUE, CLIENT_QUEUE_COPY);
+        self.poke32(CLIENT_QUEUE_COPY, size);
+        self.poke32(CLIENT_QUEUE_COPY + 4, read);
     }
 
     /// The battle's closing is over: back on the map (the battle code unloads; the mailbox's

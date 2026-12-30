@@ -66,15 +66,27 @@ pub struct Flyover {
 impl Flyover {
     /// The scene's people and the plan's extras, each model's frames read once with
     /// `frames_of` (`None`: a model with no readable frames; [`Flyover::frame`] then asks for a
-    /// still picture). Refuses an extra walker without walking frames.
+    /// still picture). Whoever the plan's `flags_set` hide is left out. Refuses an extra walker
+    /// without walking frames.
     pub fn new(
         plan: Plan,
-        scene: Scene,
+        mut scene: Scene,
         frames_of: impl FnMut(u16) -> Option<OverworldSprite>,
     ) -> Result<Flyover, String> {
+        scene.people.retain(|p| p.is_there(&plan.flags_set));
         let crowd = Crowd::new(walkers(&scene.people, &plan.extras), scene.people.len(), frames_of)?;
         let drips = drip_tips(&plan, &scene);
         Ok(Flyover { plan, scene, crowd, params: ObjectParams::default(), shades: HashMap::new(), drips })
+    }
+
+    /// The tiles two or more of the drawn people stand on ([`crate::people::shared_tiles`]), for
+    /// whoever makes the picture. Not one of [`Flyover::warnings`]: those refuse an opening, and a
+    /// player's opening must play even when somebody is drawn twice.
+    pub fn shared_tiles(&self) -> Vec<String> {
+        if !self.plan.sprites {
+            return Vec::new();
+        }
+        crate::people::shared_tiles(&self.scene.people)
     }
 
     /// The town's own walkers (the scene's people, as the crowd moves them), without the
@@ -202,7 +214,7 @@ mod tests {
             surface: None,
             model: Some(model),
         };
-        let person = Person { zone: 1, id: 0, model: 7, movement: 0, facing: 1, x: 3, z: 5 };
+        let person = Person { zone: 1, id: 0, model: 7, movement: 0, facing: 1, x: 3, z: 5, flag: 0 };
         let scene = Scene { blocks: vec![block], people: vec![person], ..Default::default() };
         let key = |t: f32| Key { t, eye: [16.0, 20.0, 40.0], look: [16.0, 0.0, 16.0], fov: None };
         let text = format!(
@@ -253,5 +265,34 @@ mod tests {
         assert_eq!(fly.crowd.walkers.len(), 2);
         assert_eq!(fly.town_walkers().len(), 1);
         assert_eq!(fly.town_walkers()[0].0.home, (3, 5));
+    }
+
+    /// Two characters swapped by the story on one tile: only the one whose flag is clear is
+    /// drawn, and a plan that names no flag is warned about the pair.
+    #[test]
+    fn whoever_a_story_flag_hides_is_not_drawn() {
+        let pair = |flags_set: Vec<u16>| {
+            let one = flyover(true, Vec::new());
+            let before = Person { flag: 0x2fb, ..one.scene.people[0] };
+            let after = Person { id: 4, model: 8, flag: 0x2d1, ..before };
+            let always = Person { id: 5, x: 9, flag: 0, ..before };
+            let scene = Scene { people: vec![before, after, always], ..one.scene };
+            Flyover::new(Plan { flags_set, ..one.plan }, scene, |_| None).unwrap()
+        };
+        let ids = |f: &Flyover| f.scene.people.iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(ids(&pair(vec![0x2d1])), [0, 5], "before the battle");
+        assert_eq!(ids(&pair(vec![0x2fb])), [4, 5], "after it");
+        let mut fly = pair(vec![0x2d1]);
+        assert!(fly.shared_tiles().is_empty());
+        let drawn = fly.frame(0.0, (320, 180), |_, _| Some(pic()), &[]);
+        assert_eq!(drawn.cards.len(), 4, "two people and their shadows");
+        let both = pair(Vec::new());
+        let said = both.shared_tiles();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("tile (3, 5)") && said[0].contains("id 4 (hide flag 0x2d1)"), "{said:?}");
+        // nobody drawn: nothing to say
+        let mut unseen = pair(Vec::new());
+        unseen.plan.sprites = false;
+        assert!(unseen.shared_tiles().is_empty());
     }
 }

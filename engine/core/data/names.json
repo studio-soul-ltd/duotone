@@ -2519,8 +2519,8 @@
 {"id": 685, "battler": "Audinite"},
 {"id": 686, "battler": "Diancite"},
 {"id": 687, "battler": null, "game": "Pocket Key"},
-{"id": 688, "battler": null, "game": "Time Shard"},
-{"id": 689, "battler": null, "game": "Space Shard"},
+{"id": 688, "battler": null, "game": "Fragment of Time"},
+{"id": 689, "battler": null, "game": "Fragment of Space"},
 {"id": 690, "battler": null, "game": "Ragged Tooth"},
 {"id": 691, "battler": null, "game": "Whole Skin"},
 {"id": 692, "battler": null, "game": "Antler"},
@@ -2552,7 +2552,8 @@
 {"id": 718, "battler": null, "game": "Small Candy"},
 {"id": 719, "battler": null, "game": "Medium Candy"},
 {"id": 720, "battler": null, "game": "Large Candy"},
-{"id": 721, "battler": null, "game": "Mega Candy"}
+{"id": 721, "battler": null, "game": "Mega Candy"},
+{"id": 722, "battler": null, "game": "Startled Heart"}
 ], "natures": [
 "Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish", "Lax", "Timid", "Hasty", "Serious", "Jolly", "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm", "Gentle", "Sassy", "Careful", "Quirky"
 ], "types": [

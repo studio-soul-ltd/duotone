@@ -392,6 +392,15 @@ static void touch_stick()
     CHECK(m3.update(t.x, t.y, 0.25f) == None);
 }
 
+// the stick that doesn't walk, as a page scrolls with it
+static void scroll_push()
+{
+    CHECK(ScrollPush(0, 0.2f, 0.25f) == 0 && ScrollPush(0, -0.25f, 0.25f) == 0);   // at rest
+    CHECK(near(ScrollPush(0, 1, 0.25f), 1) && near(ScrollPush(0, -1, 0.25f), -1));
+    CHECK(near(ScrollPush(0, 0.625f, 0.25f), 0.5f));                               // from 0 at the dead zone's edge
+    CHECK(ScrollPush(0.9f, 0.5f, 0.25f) == 0 && ScrollPush(0.4f, 0.5f, 0.25f) > 0);   // further sideways: nothing
+}
+
 int main()
 {
     deadzone();
@@ -402,6 +411,7 @@ int main()
     menus();
     android_pad();
     touch_stick();
+    scroll_push();
     if (g_fail) { std::printf("%d failed\n", g_fail); return 1; }
     std::printf("ok\n");
     return 0;

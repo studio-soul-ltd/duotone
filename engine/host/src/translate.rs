@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
+use duo_engine::affixes;
 use duo_engine::names::battler_id;
 use duo_engine::party::Stats;
 
@@ -261,6 +262,8 @@ pub struct Mon {
     /// Engine 9: its rarity and affixes (all of them; which ones the player has seen is
     /// [`Translator::revealed`]).
     pub affixes: duo_engine::affixes::Affixes,
+    /// An Egg: never battles, and no item is used on it.
+    pub egg: bool,
 }
 
 impl Mon {
@@ -581,6 +584,10 @@ pub struct Translator {
     pub rewards: Option<crate::rewards::Rewards>,
     /// Engine 9: the affixes each Pokémon (by its ID in the game's battle) has shown so far.
     pub revealed: HashMap<u32, Vec<u8>>,
+    /// The affixes noted as acting in this move or, outside one, in this chunk (engine9.rs).
+    acted: Vec<(u32, u8)>,
+    /// How often each that is used up one day has acted in this battle.
+    act_counts: HashMap<(u32, u8), u8>,
     /// What wild foes drop when they faint (the host sets it: crate::loot), said with our set
     /// messages ([`loot::Dropped::said`]).
     pub loot: Option<loot::LootRoller>,
@@ -638,6 +645,8 @@ impl Translator {
             r4: round4::Round4::default(),
             last_foe_caught: false,
             revealed: HashMap::new(),
+            acted: Vec::new(),
+            act_counts: HashMap::new(),
             rewards: None,
             loot: None,
         }
@@ -743,6 +752,7 @@ impl Translator {
     pub fn translate(&mut self, lines: &[String], emit: bool) -> Output {
         self.out = Output::default();
         self.emit = emit;
+        self.acted.clear();
         let parsed = drop_public(lines);
         self.out.lines = parsed.iter().map(|l| l.raw.clone()).collect();
         let mut k = 0;
@@ -828,6 +838,7 @@ impl Translator {
     // --- a move and what it did ---
     fn do_move(&mut self, line: &Line, block: &[Line], index: usize) -> Result<()> {
         self.close_banner();
+        self.acted.clear();
         let user = self.find(line.get("mon"))?;
         let name = line.get("name");
         // Engine 8: `shown` names the move in the texts ("X used Y!": ours 1-621, or 622+ for a
@@ -945,8 +956,20 @@ impl Translator {
         let distinct: HashSet<&str> = own_damage.iter().map(|&n| block[n].get("mon")).collect();
         let together: Vec<usize> =
             if distinct.len() > 1 && spread.len() > 1 { own_damage } else { Vec::new() };
+        // Whirlwind's and Roar's animations send the target off the screen, and only the Pokémon dragged
+        // in after the block fills the place again: none for a target that stays (Suction Cups, Ingrain)
+        let dragged = self.out.lines.get(index + 1 + block.len()).is_some_and(|l| l.starts_with("drag|"));
+        let left_hidden = SENDS_AWAY.contains(&anim) && !dragged;
         // Substitute shows no move animation (captured): the doll is its animation
-        if success && !line.has("noanim") && mv != SUBSTITUTE {
+        let mut boosts = Vec::new();
+        if success && !line.has("noanim") && mv != SUBSTITUTE && !left_hidden {
+            // an affix that makes this move better shows before the animation (translate/engine9.rs)
+            boosts = self.boosts_of_the_move(user, block);
+            for &n in &boosts {
+                self.current = index + 1 + n;
+                self.line(&block[n], Some(&info));
+            }
+            self.current = index;
             let anim_to =
                 if doubles && (spread.len() > 1 || (line.get("target").is_empty() && !together.is_empty())) {
                     NO_TARGET
@@ -973,6 +996,9 @@ impl Translator {
         for (n, b) in block.iter().enumerate() {
             if (maxed || mist) && b.title == "fail" && b.get("what").is_empty() {
                 continue; // "won't go any higher!" was the failure's message
+            }
+            if boosts.contains(&n) {
+                continue; // (shown before the animation)
             }
             self.current = index + 1 + n;
             if together.contains(&n) {
@@ -1097,10 +1123,24 @@ impl Translator {
         user_pos
     }
 
+    /// A move the engine learned into a free slot, without asking: into the Pokémon's move list, as
+    /// `04 SubtractPP` names a slot (one over an old move is asked first: `Host::learn_choice`).
+    fn learned_into_free_slot(&mut self, line: &Line) {
+        let mv = self.lookup.move_id(line.get("move"));
+        let Ok(found) = self.find(line.get("mon")) else { return };
+        let moves = &mut self.players[found.0].mons[found.1].moves;
+        if mv != 0 && moves.len() < 4 && !moves.contains(&mv) {
+            moves.push(mv);
+        }
+    }
+
     // --- one line ---
     fn line(&mut self, line: &Line, mv: Option<&MoveInfo>) {
         if !["levelup", "sethp", "learnedmove", "didnotlearnmove"].contains(&line.title.as_str()) {
             self.levelled = None;
+        }
+        if line.title == "learnedmove" && line.get("forgot").is_empty() {
+            self.learned_into_free_slot(line);
         }
         if IGNORED.contains(&line.title.as_str()) {
             return;
@@ -1458,7 +1498,12 @@ impl Translator {
         self.put(SIMPLE_HP, &[id]);
         if cause == "moveleechseed" {
             // "X's health is sapped by Leech Seed!" was said with the seeded one's damage
-        } else if cause == "drain" || cause == "movedrain" || (mv.is_some() && !line.get("of").is_empty()) {
+        } else if cause == "drain"
+            || cause == "movedrain"
+            // (an affix's `of:` is its holder, who gives the HP, during a move too: Fed by Ho-Oh when
+            // the hit makes it faint, the Relay after U-turn)
+            || (mv.is_some() && !line.get("of").is_empty() && affixes::key_in_log(from).is_none())
+        {
             let drained = if line.get("of").is_empty() { id } else { self.ident(self.find(line.get("of"))?) };
             self.put(SET_MESSAGE, &[SET_DRAINED, drained]);
         } else {
@@ -2666,6 +2711,8 @@ impl Translator {
 }
 
 const SUBSTITUTE: u16 = 164;
+/// The animations that leave the target off the screen: Whirlwind, Roar.
+const SENDS_AWAY: [u16; 2] = [18, 46];
 const REST: u16 = 156;
 const RAGE_POWDER: u16 = 476;
 /// Perish Song's "move condition" number (captured: `0F` (ID, 20, …)).

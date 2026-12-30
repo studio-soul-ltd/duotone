@@ -13,7 +13,7 @@
 #                        the exe (stripped) with only the Qt plugins we use (WIN_PLUGINS) and the
 #                        DLLs they and it load, plus qt.conf (plugins from the app's folder only).
 #                        tools/release/windows_release.sh packages that folder.
-#   DUOTONE_VERSION=X.Y.Z  the version in the player exe's properties (default 0.1.0)
+#   DUOTONE_VERSION=X.Y.Z  the version in the player exe's properties and in reports (default 0.1.0)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
@@ -23,6 +23,8 @@ for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
 OUT=$SRC/build
 [ $RELEASE = 1 ] && OUT=$SRC/build-release
 VERSION=${DUOTONE_VERSION:-0.1.0}
+# DUOTONE_TESTER=ON = a tester's build (with --release; docs/RELEASE.md "Testers' builds")
+TESTER=${DUOTONE_TESTER:-OFF}
 PY=$ROOT/.venv/Scripts/python
 MSYS=${MSYS2_ROOT:-/c/msys64}
 UCRT=$MSYS/ucrt64
@@ -123,6 +125,7 @@ if [ $RELEASE = 1 ]; then
 fi
 cmake -S "$(cygpath -m "$SRC")" -B "$(cygpath -m "$OUT")" -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_QT6=ON \
   -DCMAKE_PREFIX_PATH="$(cygpath -m "$UCRT")" -DIRON_MAILBOX_DIR="$(cygpath -m "$ROOT/src/mailboxes")" \
+  -DDUOTONE_VERSION_NAME="$VERSION" -DDUOTONE_TESTER="$TESTER" \
   "${RUST_ARGS[@]}" ${FLAG_ARGS[@]+"${FLAG_ARGS[@]}"}
 cmake --build "$(cygpath -m "$OUT")" -j"$(nproc)"
 

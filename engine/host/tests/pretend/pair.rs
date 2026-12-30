@@ -12,6 +12,9 @@ use duo_engine_host::host::*;
 use duo_engine_host::scq::{self, id::*};
 use duo_reader::mon::PartyBytes;
 
+/// In a [`Game::plan`]: run away.
+pub const RUN: usize = usize::MAX;
+
 #[derive(Clone, Debug)]
 pub struct GameMon {
     pub id: u8,
@@ -25,6 +28,10 @@ pub struct GameMon {
     pub gender: u8,
     /// Engine 9: its rarity and affixes as kept in its own data.
     pub affixes: Affixes,
+    /// Its EVs (a player's make its affixes stronger).
+    pub evs: Stats,
+    /// An Egg (it keeps its HP, as in the game).
+    pub egg: bool,
 }
 
 pub fn hp(base: u32, level: u32) -> u16 {
@@ -44,6 +51,8 @@ pub fn mon(id: u8, species: u16, base_hp: u32, level: u8, ability: u16, moves: &
         moves: moves.iter().map(|&m| (m, 30)).collect(),
         gender: 0,
         affixes: Affixes::default(),
+        evs: Stats::default(),
+        egg: false,
     }
 }
 
@@ -74,6 +83,8 @@ impl GameMon {
             ball: 4,
             status: Status::None,
             affixes: self.affixes.clone(),
+            egg: self.egg,
+            evs: self.evs,
             ..Default::default()
         };
         let raw =
@@ -123,10 +134,13 @@ pub struct Game {
     pub mask: u32,
     pub wait_seq: u32,
     pub answers: Vec<Vec<u8>>,
-    /// Our player's plan: a move slot per turn (after it: the first move); Fight at position 1.
+    /// Our player's plan: a move slot per turn (after it: the first move), or [`RUN`]; Fight at
+    /// position 1.
     pub plan: Vec<usize>,
     pub turn: usize,
     pub commands: Vec<u32>,
+    /// Every server command the clients played, in order.
+    pub played: Vec<scq::Command>,
     /// Every command 5 / 6's positions.
     pub replace_asked: Vec<Vec<u8>>,
     pub end: Option<Request>,
@@ -187,6 +201,7 @@ impl Game {
             plan,
             turn: 0,
             commands: vec![],
+            played: vec![],
             replace_asked: vec![],
             end: None,
             detached: false,
@@ -305,7 +320,9 @@ impl Game {
                 self.busy = self.intro;
             }
             ACMD_SERVER_COMMANDS => {
-                for (c, args) in scq::decode(data).expect("the clients read every command") {
+                let told = scq::decode(data).expect("the clients read every command");
+                self.played.extend(told.iter().cloned());
+                for (c, args) in told {
                     match c {
                         SUBTRACT_HP => {
                             let m = self.by_id(args[0]);
@@ -342,6 +359,8 @@ impl Game {
                         0
                     } else if let Some((item, pos)) = ball {
                         2 | pos << 4 | u32::from(item) << 7
+                    } else if slot == RUN {
+                        ACTION_RUN
                     } else {
                         1 | 1 << 4 | u32::from(m.moves[slot.min(m.moves.len() - 1)].0) << 7
                     };

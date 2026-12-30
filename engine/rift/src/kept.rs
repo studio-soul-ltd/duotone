@@ -1,8 +1,9 @@
 //! A day's Rift as the save's record keeps it and the game reads it: `RiftDay` of the mailbox
 //! `IRONRIFT` (`src/mailboxes/IRONRIFT.json` is the one description of its bytes; the game's side:
-//! `src/code/rift`). The same bytes are what a co-op host sends.
+//! `src/code/rift`). The same bytes are what a co-op host sends. And the way back: what the game asks for a
+//! Rift with (`RiftPlayer`, `RiftRecord` there), answered by [`Rules::offer`].
 
-use crate::{BossId, Rift, way};
+use crate::{BossId, Caught, NoRift, Player, Rift, Rules, Ticket, way};
 
 // Rust note: `include!` puts another file's text here. This one is made by codebuild from the
 // mailbox's description; it lists every field, and we use only some.
@@ -11,12 +12,15 @@ mod mailbox {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/mailboxes/IRONRIFT.rs"));
 }
 use mailbox::{
-    rift_day as day, rift_find as find, rift_foe as foe, rift_rest as rest, rift_step as step,
-    rift_wild as wild,
+    rift_day as day, rift_find as find, rift_foe as foe, rift_player as asker, rift_record as record,
+    rift_rest as rest, rift_step as step, rift_wild as wild,
 };
 
 /// How many bytes a kept day has.
 pub const SIZE: usize = day::SIZE;
+/// ... and a save's record of the Rifts (`RiftRecord`), and the player the game asks for (`RiftPlayer`).
+pub const RECORD_SIZE: usize = record::SIZE;
+pub const PLAYER_SIZE: usize = asker::SIZE;
 
 // `Rules::from_json` refuses lists whose Rifts have more than this (rules.rs RECORD_...).
 const _: () = {
@@ -86,12 +90,69 @@ impl Rift {
     }
 }
 
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    // Rust note: `try_into` turns the four-byte slice into an array; it can't fail for a slice of four.
+    u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))
+}
+
+impl Ticket {
+    /// The ticket of a kept day; none when its boss is of no kind (an empty record, a damaged one). Whether
+    /// this version's lists still know its spot and boss is [`Rules::refresh`]'s to say.
+    fn from_kept(kept: &[u8]) -> Option<Ticket> {
+        let id = kept[day::OFF_BOSS_ID];
+        let boss = match kept[day::OFF_BOSS_KIND] {
+            mailbox::BOSS_LEADER => BossId::Leader(id),
+            mailbox::BOSS_LEGENDARY => BossId::Legendary(id),
+            mailbox::BOSS_STAR => BossId::Star(id),
+            _ => return None,
+        };
+        Some(Ticket {
+            day: u32_at(kept, day::OFF_DAY),
+            cap: kept[day::OFF_CAP],
+            rolls: kept[day::OFF_ROLLS],
+            spot: kept[day::OFF_SPOT],
+            boss,
+        })
+    }
+}
+
+impl Rules {
+    /// The app's answer when the game asks for `today`'s Rift: `player` and `kept` are the bytes the game keeps
+    /// (`RiftPlayer`, `RiftRecord`). The day's own Rift still open is brought up to the player ([`Rules::refresh`]);
+    /// any other day gets a new one, and so does one drawn from lists this version no longer has. Whether the
+    /// player may have it (one try a day) is the game's to decide (`src/code/rift/day.cpp`).
+    pub fn offer(
+        &self,
+        today: u32,
+        player: &[u8; PLAYER_SIZE],
+        kept: &[u8; RECORD_SIZE],
+    ) -> Result<Rift, NoRift> {
+        let bits = |at: usize| u64::from(u32_at(player, at)) | u64::from(u32_at(player, at + 4)) << 32;
+        let player = Player {
+            badges: player[asker::OFF_BADGES],
+            cap: player[asker::OFF_CAP],
+            rolls: player[asker::OFF_ROLLS],
+            flags: &[], // (RiftPlayer has none: tests/lists.rs sees that no spot asks for one)
+            caught: Caught { legendaries: bits(asker::OFF_LEGENDARIES), stars: bits(asker::OFF_STARS) },
+        };
+        let open = kept[record::OFF_STATE] == mailbox::RIFT_OPEN;
+        let ticket = Ticket::from_kept(&kept[record::OFF_TODAY..])
+            .filter(|ticket| open && ticket.day == today)
+            .and_then(|ticket| self.refresh(ticket, &player).ok());
+        // Rust note: a `match` and not `map_or_else`, so `?` can hand on why there is none.
+        let ticket = match ticket {
+            Some(ticket) => ticket,
+            None => self.open(today, &player)?,
+        };
+        self.describe(&ticket).map_err(|_| NoRift::Impossible)
+    }
+}
+
 const _: () = assert!(way::GRID <= 16, "a block is kept as x | y << 4");
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Caught, Player, Rules};
 
     fn u16_at(bytes: &[u8], at: usize) -> u16 {
         u16::from_le_bytes([bytes[at], bytes[at + 1]])
@@ -148,6 +209,85 @@ mod tests {
                 assert_eq!(u16_at(&kept, day::OFF_WILD + n * wild::SIZE), wild.species);
             }
         }
+    }
+
+    /// What the game writes when it asks.
+    fn asks(badges: u8, cap: u8, legendaries: u64) -> [u8; PLAYER_SIZE] {
+        let mut out = [0; PLAYER_SIZE];
+        out[..3].copy_from_slice(&[badges, cap, 1]);
+        out[asker::OFF_LEGENDARIES..][..8].copy_from_slice(&legendaries.to_le_bytes());
+        out
+    }
+
+    fn keeps(rift: &Rift, state: u8) -> [u8; RECORD_SIZE] {
+        let mut out = [0; RECORD_SIZE];
+        out[record::OFF_STATE] = state;
+        out[record::OFF_TODAY..][..SIZE].copy_from_slice(&rift.kept());
+        out
+    }
+
+    #[test]
+    fn a_kept_ticket_reads_back() {
+        let rules = Rules::built_in();
+        for day in 20_810..21_810 {
+            let player = Player { badges: 0xFF, cap: 75, rolls: 3, flags: &[], caught: Caught::default() };
+            let ticket = rules.open(day, &player).unwrap();
+            assert_eq!(Ticket::from_kept(&rules.describe(&ticket).unwrap().kept()), Some(ticket));
+        }
+        assert_eq!(Ticket::from_kept(&[0; SIZE]), None);
+    }
+
+    #[test]
+    fn an_open_day_keeps_its_place_and_boss_and_another_day_does_not() {
+        let rules = Rules::built_in();
+        let empty = [0; RECORD_SIZE];
+        let mut moved = 0;
+        for day in 20_810..20_910 {
+            let morning = rules.offer(day, &asks(0b11, 30, 0), &empty).unwrap();
+            // three badges later: up to the player, at the same place
+            let noon =
+                rules.offer(day, &asks(0b1_1111, 46, 0), &keeps(&morning, mailbox::RIFT_OPEN)).unwrap();
+            assert_eq!((noon.ticket.spot, noon.ticket.boss), (morning.ticket.spot, morning.ticket.boss));
+            assert_eq!((noon.ticket.day, noon.ticket.cap), (day, 46));
+            moved += u32::from(
+                rules.offer(day, &asks(0b1_1111, 46, 0), &empty).unwrap().ticket.spot != morning.ticket.spot,
+            );
+            // midnight, and the date set back
+            for other in [day + 1, day - 1] {
+                let next = rules.offer(other, &asks(0b11, 30, 0), &keeps(&morning, mailbox::RIFT_OPEN));
+                assert_eq!(next.unwrap(), rules.offer(other, &asks(0b11, 30, 0), &empty).unwrap());
+            }
+        }
+        assert!(moved > 10, "a badge would have moved the Rift on some of these days");
+    }
+
+    #[test]
+    fn what_the_lists_no_longer_have_is_drawn_anew() {
+        let rules = Rules::built_in();
+        let fresh = rules.offer(20_810, &asks(0xFF, 75, 0), &[0; RECORD_SIZE]).unwrap();
+        let mut kept = keeps(&fresh, mailbox::RIFT_OPEN);
+        kept[record::OFF_TODAY + day::OFF_SPOT] = 200;
+        assert_eq!(rules.offer(20_810, &asks(0xFF, 75, 0), &kept).unwrap(), fresh);
+        assert_eq!(rules.offer(20_810, &asks(0, 17, 0), &[0; RECORD_SIZE]), Err(NoRift::NoSpot));
+        assert_eq!(rules.offer(20_810, &asks(0xFF, 0, 0), &[0; RECORD_SIZE]), Err(NoRift::Impossible));
+    }
+
+    /// The bits the game sends are the bits the draw reads.
+    #[test]
+    fn a_caught_legendary_leaves_the_open_day() {
+        let rules = Rules::built_in();
+        let legendary = |rift: &Rift| match rift.ticket.boss {
+            BossId::Legendary(id) => Some(id),
+            _ => None,
+        };
+        let (rift, id) = (20_810..21_810)
+            .map(|day| rules.offer(day, &asks(0xFF, 75, 0), &[0; RECORD_SIZE]).unwrap())
+            .find_map(|rift| legendary(&rift).map(|id| (rift, id)))
+            .expect("a day with a legendary boss");
+        let caught = asks(0xFF, 75, 1 << (id - 1));
+        let after = rules.offer(rift.ticket.day, &caught, &keeps(&rift, mailbox::RIFT_OPEN)).unwrap();
+        assert_ne!(after.ticket.boss, rift.ticket.boss);
+        assert_eq!(after.ticket.spot, rift.ticket.spot);
     }
 
     #[test]

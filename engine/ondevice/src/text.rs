@@ -111,6 +111,12 @@ pub fn squash(s: &str) -> String {
     s.split(py_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+/// The same for each line of a text of several; between them stand the two characters `\n`, as a
+/// battle_data.tsv row is one line (engine/reader's tables turn them back).
+pub fn squash_lines(s: &str) -> String {
+    s.split('\n').map(squash).collect::<Vec<_>>().join("\\n")
+}
+
 /// Python's `s.strip() != ""`.
 pub fn has_text(s: &str) -> bool {
     s.chars().any(|c| !py_space(c))
@@ -124,6 +130,7 @@ mod tests {
     fn squash_matches_python() {
         assert_eq!(squash("  a\tb \n c\u{1C}d "), "a b c d");
         assert_eq!(squash(""), "");
+        assert_eq!(squash_lines(" A title \n What  it\tdoes."), "A title\\nWhat it does.");
         assert!(!has_text(" \u{1F}\n"));
     }
 

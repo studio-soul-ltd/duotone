@@ -5,6 +5,11 @@
 //! and pick four to battle with; the first picked lead. With four or fewer you bring them all
 //! (and when nobody has more than four there is no preview at all).
 //!
+//! **Only those that can battle are picked** ([`Read::can_battle`]: not a fainted one, not an
+//! Egg), so with fewer than four of them the player picks those. The game and the engine still get
+//! four of a bigger party ([`brought`] adds fainted ones, then Eggs): a fainted one that came along
+//! can be revived. An Egg is shown as an Egg, without its species ([`PreviewMon::of`]).
+//!
 //! The game knows nothing of this, so it happens before the game's battle shows anything:
 //!
 //! ```text
@@ -66,6 +71,36 @@ pub struct PreviewMon {
     /// HP now / max: ours only (0 / 0 for the foe's).
     pub hp: u16,
     pub max_hp: u16,
+    /// An Egg: every other field is 0 (its species is a secret, on both sides). An older host's
+    /// message doesn't say.
+    #[serde(default)]
+    pub egg: bool,
+}
+
+impl PreviewMon {
+    /// `r` as the preview shows it: `own` = to its own player, else to the other side.
+    pub(super) fn of(r: &Read, own: bool) -> Self {
+        if r.party.egg {
+            return PreviewMon { egg: true, ..Default::default() };
+        }
+        let shown = PreviewMon {
+            species: r.party.species,
+            form: r.party.form,
+            level: r.party.level,
+            gender: r.party.gender,
+            ..Default::default()
+        };
+        if own {
+            PreviewMon { item: r.party.item, hp: r.party.hp, max_hp: r.mon.max_hp as u16, ..shown }
+        } else {
+            shown
+        }
+    }
+
+    /// Its own player may pick it (the other side's HP isn't known here).
+    fn can_battle(&self) -> bool {
+        !self.egg && self.hp > 0
+    }
 }
 
 /// What the team preview screen shows and whether it is waiting for the player.
@@ -74,7 +109,7 @@ pub struct PreviewMon {
 pub struct TeamPreview {
     /// The host waits for [`Host::set_team_preview`] (the screen is up).
     pub waiting: bool,
-    /// How many the player picks (4, or all of them when they have fewer).
+    /// How many the player picks (4, or all that can battle when they have fewer).
     pub pick: usize,
     /// Our team, party order.
     pub ours: Vec<PreviewMon>,
@@ -82,6 +117,78 @@ pub struct TeamPreview {
     pub theirs: Vec<PreviewMon>,
     /// Our picks once made (party places, leads first).
     pub picked: Vec<usize>,
+}
+
+impl TeamPreview {
+    /// Whether these picks may go: as many as `pick`, each once, each able to battle.
+    fn check(&self, picks: &[usize]) -> Result<()> {
+        if picks.len() != self.pick {
+            bail!("pick {}, got {}", self.pick, picks.len());
+        }
+        for &k in picks {
+            match self.ours.get(k) {
+                None => bail!("party place out of range: {picks:?}"),
+                Some(m) if m.egg => bail!("an Egg can't battle: {picks:?}"),
+                Some(m) if !m.can_battle() => bail!("a fainted Pokémon can't battle: {picks:?}"),
+                Some(_) => {}
+            }
+        }
+        check_once(picks)
+    }
+
+    /// The guest's preview as its screen shows it: never more to pick than can battle (an older
+    /// host counts the fainted ones too).
+    pub(crate) fn for_the_guest(mut self) -> Self {
+        self.pick = self.pick.min(self.ours.iter().filter(|m| m.can_battle()).count());
+        self
+    }
+
+    /// The guest's picks for the host, if they may go: as many as the host asked for (`wanted`; an
+    /// older one's count is filled up with the others, which can't battle).
+    pub(crate) fn guest_picks(&self, picks: &[usize], wanted: usize) -> Result<Vec<usize>> {
+        self.check(picks)?;
+        let others = (0..self.ours.len()).filter(|k| !picks.contains(k));
+        Ok(picks.iter().copied().chain(others).take(wanted).collect())
+    }
+}
+
+impl Read {
+    /// It can be sent out: not fainted, and not an Egg (`read_mon` gives an Egg no HP).
+    fn can_battle(&self) -> bool {
+        self.party.hp > 0
+    }
+}
+
+/// How many of `party` its player picks: four, or all that can battle when they are fewer.
+pub(super) fn pick_count(party: &[Read]) -> usize {
+    party.iter().filter(|r| r.can_battle()).count().min(PICK_FOUR)
+}
+
+/// The places `party` brings into the battle: `picks` (those that fit), then as many others as make
+/// four: first any that can battle, then fainted ones, Eggs last.
+fn brought(picks: &[usize], party: &[Read]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for &k in picks {
+        if party.get(k).is_some_and(Read::can_battle) && !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    let mut rest: Vec<usize> = (0..party.len()).filter(|k| !out.contains(k)).collect();
+    // Rust note: `false` sorts before `true`, and `sort_by_key` keeps equal ones in their order
+    rest.sort_by_key(|&k| (!party[k].can_battle(), party[k].party.egg));
+    out.extend(rest);
+    out.truncate(PICK_FOUR);
+    out
+}
+
+fn check_once(picks: &[usize]) -> Result<()> {
+    let mut seen = picks.to_vec();
+    seen.sort_unstable();
+    seen.dedup();
+    if seen.len() != picks.len() || picks.is_empty() {
+        bail!("each Pokémon only once: {picks:?}");
+    }
+    Ok(())
 }
 
 impl Host<'_> {
@@ -109,24 +216,12 @@ impl Host<'_> {
     }
 
     /// The player's picks: party places, leads first, as many as [`TeamPreview::pick`]. Refused
-    /// (and nothing changes) when a place is out of range or picked twice, or the count is wrong.
+    /// (and nothing changes) when a place is out of range, picked twice or can't battle, or the count
+    /// is wrong.
     pub fn set_team_preview(&mut self, picks: &[usize]) -> Result<()> {
-        if let Some(p) = &self.pick
-            && let Some(ours) = p.parties.first()
-        {
-            let want = ours.len().min(PICK_FOUR);
-            if picks.len() != want {
-                bail!("pick {want}, got {}", picks.len());
-            }
-            if picks.iter().any(|&k| k >= ours.len()) {
-                bail!("party place out of range: {picks:?}");
-            }
-        }
-        let mut seen = picks.to_vec();
-        seen.sort_unstable();
-        seen.dedup();
-        if seen.len() != picks.len() || picks.is_empty() {
-            bail!("each Pokémon only once: {picks:?}");
+        match self.team_preview() {
+            Some(preview) => preview.check(picks)?,
+            None => check_once(picks)?, // (before the first wait: `brought` leaves out what doesn't fit)
         }
         self.player_picks = Some(picks.to_vec());
         Ok(())
@@ -136,21 +231,12 @@ impl Host<'_> {
     /// the set-up's answers); `None` otherwise.
     pub fn team_preview(&self) -> Option<TeamPreview> {
         let p = self.pick.as_ref().filter(|p| p.previewing)?;
-        let shown = |r: &Read, ours: bool| PreviewMon {
-            species: r.party.species,
-            form: r.party.form,
-            level: r.party.level,
-            gender: r.party.gender,
-            item: if ours { r.party.item } else { 0 },
-            hp: if ours { r.party.hp } else { 0 },
-            max_hp: if ours { r.mon.max_hp as u16 } else { 0 },
-        };
         let ours = &p.parties[0];
         Some(TeamPreview {
             waiting: self.wait_for_picks && self.player_picks.is_none(),
-            pick: ours.len().min(PICK_FOUR),
-            ours: ours.iter().map(|r| shown(r, true)).collect(),
-            theirs: p.parties[1].iter().map(|r| shown(r, false)).collect(),
+            pick: pick_count(ours),
+            ours: ours.iter().map(|r| PreviewMon::of(r, true)).collect(),
+            theirs: p.parties[1].iter().map(|r| PreviewMon::of(r, false)).collect(),
             picked: p.picks[0].clone(),
         })
     }
@@ -211,6 +297,9 @@ impl Host<'_> {
         if parties.iter().all(|p| p.len() <= PICK_FOUR) {
             return everything(self, "nobody has more than four");
         }
+        if parties.iter().any(|p| pick_count(p) == 0) {
+            return everything(self, "a side has nobody that can battle");
+        }
         let rewards = self.rewards_for(&parties[0], snap.level_cap, snap.ev_ceiling());
         let (battle, names) = self.start_engine(&parties, &rewards, Some(PICK_FOUR))?;
         self.battle = Some(battle);
@@ -249,26 +338,30 @@ impl Host<'_> {
             self.send(super::ACMD_SETUP, Vec::new(), Purpose::Setup);
             return Ok(());
         }
-        let count = p.parties[0].len().min(PICK_FOUR);
-        let ours = match self.player_picks.clone() {
-            Some(picks) if picks.len() == count && picks.iter().all(|&k| k < p.parties[0].len()) => picks,
-            Some(picks) => {
-                self.log
-                    .push(format!("Pick four: the screen's picks {picks:?} don't fit: the first {count}"));
-                (0..count).collect()
-            }
-            None => {
-                self.log.push(format!("Pick four: no team preview screen: the first {count}"));
-                (0..count).collect()
-            }
-        };
         let mut picks = p.picks.clone();
-        picks[0] = ours;
-        let sizes: Vec<usize> = p.parties.iter().map(Vec::len).collect();
+        let mut notes = Vec::new();
+        let mut take = |whose: &str, sent: Option<Vec<usize>>, party: &[Read]| {
+            let four = brought(sent.as_deref().unwrap_or_default(), party);
+            match sent {
+                None => notes.push(format!("Pick four: {whose}: the first {}", four.len())),
+                Some(sent) if !four.starts_with(&sent) => {
+                    notes.push(format!("Pick four: {whose} {sent:?} don't fit: {four:?}"));
+                }
+                Some(_) => {}
+            }
+            four
+        };
+        picks[0] = match self.player_picks.clone() {
+            None => take("no team preview screen", None, &p.parties[0]),
+            sent => take("the screen's picks", sent, &p.parties[0]),
+        };
         // a VS battle: the foe is the guest, who picked on its own screen
-        if let Some(theirs) = self.remote_guest_picks(sizes[1].min(PICK_FOUR), sizes[1]) {
-            picks[1] = theirs;
+        if let Some(sent) = self.remote_guest_picks() {
+            let whose = if sent.is_some() { "the guest's picks" } else { "no picks from the guest" };
+            picks[1] = take(whose, sent, &p.parties[1]);
         }
+        let sizes: Vec<usize> = p.parties.iter().map(Vec::len).collect();
+        self.log.extend(notes);
         // the engine: each seat's `team a b c d` (the foe's refused = the first ones)
         for (n, seat) in self.seats.clone().iter().enumerate() {
             let words: Vec<String> = picks[n].iter().map(std::string::ToString::to_string).collect();
@@ -333,4 +426,28 @@ fn parse_team(choice: &str, len: usize) -> Option<Vec<usize>> {
     let rest = choice.strip_prefix("team")?;
     let picks: Vec<usize> = rest.split_whitespace().map(|w| w.parse().ok()).collect::<Option<_>>()?;
     (picks.iter().all(|&k| k < len)).then_some(picks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An older host counts the fainted ones too: the guest's screen asks for fewer, and the
+    /// message is filled up to the host's count.
+    #[test]
+    fn an_older_hosts_count_is_filled_up() {
+        let mon = |hp| PreviewMon { species: 1, hp, max_hp: 20, ..Default::default() };
+        let sent = TeamPreview {
+            waiting: true,
+            pick: 4,
+            ours: vec![mon(0), mon(20), mon(0), mon(20), mon(0)],
+            theirs: Vec::new(),
+            picked: Vec::new(),
+        };
+        let wanted = sent.pick;
+        let shown = sent.for_the_guest();
+        assert_eq!(shown.pick, 2);
+        assert_eq!(shown.guest_picks(&[3, 1], wanted).unwrap(), [3, 1, 0, 2]);
+        assert!(shown.guest_picks(&[3, 0], wanted).is_err(), "a fainted one");
+    }
 }

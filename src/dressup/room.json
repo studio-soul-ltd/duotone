@@ -1,0 +1,63 @@
+{
+  "camera": {"eye": [0, 82, 340], "eye_back": [34, 88, 336], "target": [0, 50, 0], "fov": 31},
+  "feet": [0, 16.2, 6],
+  "glass": {"of": "mirror", "rect": [-25, 6, 25, 66], "z": 0.6,
+    "shows": {"inside": [-85, -1, -100, 85, 135, 80], "at": [-144, 38, -265], "turn": 25}},
+  "light": {
+    "ambient": [0.20, 0.17, 0.30],
+    "lamps": [
+      {"at": [-20, 230, 120], "colour": [1.75, 1.45, 1.50], "reach": 260, "aim": [0, 10, 0], "cone": [13, 24], "shadows": true},
+      {"at": [150, 95, 110], "colour": [1.35, 0.42, 0.85], "reach": 110, "shadows": true},
+      {"at": [-165, 120, 120], "colour": [0.34, 0.55, 1.15], "reach": 130, "shadows": true},
+      {"at": [-84, 80, -14], "colour": [0.95, 0.70, 0.62], "reach": 40},
+      {"at": [112, 62, -52], "colour": [3.6, 0.5, 1.7], "reach": 34},
+      {"at": [118, 30, 50], "colour": [1.15, 0.28, 1.15], "reach": 44},
+      {"at": [10, 8, -66], "colour": [2.6, 0.55, 1.5], "reach": 34}
+    ]
+  },
+  "pictures": {
+    "planks": {"zone": 78, "map": 889, "material": "in24_yukag3", "paint": {"bright": 0.8}},
+    "stage": {"zone": 78, "map": 889, "material": "in24_yukag3"},
+    "cloth": {"zone": 77, "map": 859, "material": "in24_maku", "crop": [27, 15, 13, 22], "paint": {"pale": 0.17}},
+    "gold": {"zone": 77, "map": 859, "material": "in24_maku", "crop": [42, 50, 12, 12], "paint": {"bright": 1.25}},
+    "wood": {"zone": 78, "map": 889, "material": "in24_ki_03", "crop": [0, 0, 32, 32]}
+  },
+  "parts": {
+    "counter": {"zone": 78, "map": 889, "materials": ["in24_tukue2", "in24_ki_03"], "inside": [-140.5, -1, -153, -105.5, 47, -134], "origin": [-123, 0, -150]},
+    "stool": {"zone": 78, "map": 889, "materials": ["in24_coror_g", "in24_ki_03"], "inside": [-131, -1, -134, -113, 12, -116], "origin": [-122, 0, -128], "paint": {"in24_coror_g": {"hue": 190, "from": 150, "near": 30, "bright": 1.15}}},
+    "bulb": {"zone": 78, "map": 889, "materials": ["in24_lump"], "inside": [-128, 36, -147.6, -119, 46, -138], "origin": [-124, 40, -145]},
+    "pot": {"zone": 78, "map": 889, "materials": ["in24_hat"], "inside": [-133, 13, -145, -123, 22, -137], "origin": [-128, 14, -141]},
+    "hats": {"zone": 78, "map": 889, "materials": ["in24_hat", "in24_ki_03"], "inside": [8, 0, -146, 46, 50, -124], "origin": [32, 0, -134], "paint": {"in24_hat": {"hue": -25, "from": 355, "near": 15}}},
+    "gift": {"zone": 78, "map": 889, "materials": ["in24_coror_g"], "inside": [8, -1, -124, 40, 36, -100], "origin": [24, 0, -112], "paint": {"in24_coror_g": {"hue": -28, "from": 355, "near": 15}}},
+    "drape_left": {"zone": 77, "map": 859, "materials": ["in24_maku"], "inside": [72, 95, -233, 104.5, 165, -230], "origin": [73, 96, -231], "paint": {"": {"pale": 0.08, "bright": 0.85}}},
+    "drape_right": {"zone": 77, "map": 859, "materials": ["in24_maku"], "inside": [103.5, 95, -233, 136, 165, -230], "origin": [135, 96, -231], "paint": {"": {"pale": 0.08, "bright": 0.85}}},
+    "swag": {"zone": 77, "map": 859, "materials": ["in24_maku"], "inside": [-34.4, 72, -119, 12, 95, -117], "origin": [-11, 94, -118], "paint": {"": {"hue": 52, "from": 165, "near": 25, "pale": 0.1}}},
+    "flowers": {"zone": 77, "map": 859, "materials": ["in24_bara"], "inside": [-55, 10, -90, -20, 40, -65], "origin": [-44, 14, -78]}
+  },
+  "place": [
+    {"mirrored": true, "what": {"floor": {"picture": "planks", "size": [680, 350], "repeat": [26, 52]}}, "at": [90, 0, 75]},
+    {"mirrored": true, "what": {"cloth": {"picture": "cloth", "size": [680, 210], "folds": 36, "deep": 4.5, "repeat": [19, 210]}}, "at": [90, 0, -92]},
+    {"what": {"part": "swag"}, "at": [-184, 152, -78], "scale": [2, 1.6, 1], "also": [[92, 0, 0], [184, 0, 0], [276, 0, 0], [368, 0, 0], [460, 0, 0], [552, 0, 0]]},
+    {"what": {"part": "drape_left"}, "at": [-176, 0, -40], "scale": [2.6, 2.5, 1]},
+    {"what": {"part": "drape_right"}, "at": [176, 0, -40], "scale": [2.6, 2.5, 1]},
+
+    {"mirrored": true, "what": {"drum": {"top": "stage", "side": "cloth", "sides": 12, "radius": 72, "high": 5, "repeat": [22, 44], "side_repeat": [14, 5]}}},
+    {"mirrored": true, "what": {"ring": {"picture": "gold", "sides": 12, "inner": 62, "outer": 73.5, "high": 5.4}}},
+    {"mirrored": true, "what": {"drum": {"top": "stage", "side": "cloth", "sides": 12, "radius": 63, "high": 16, "repeat": [18, 36], "side_repeat": [12, 16]}}},
+    {"mirrored": true, "what": {"ring": {"picture": "gold", "sides": 12, "inner": 58.5, "outer": 64.5, "high": 2}}, "at": [0, 14.6, 0]},
+    {"what": {"part": "bulb"}, "at": [0, 9.5, 0], "round": {"sides": 12, "each": 2, "radius": 64}, "scale": [0.8, 0.8, 0.8], "tint": [1.6, 1.5, 1.35], "shines": true},
+    {"what": {"halo": {"colour": [1.0, 0.8, 0.66], "radius": 5.5}}, "at": [0, 9.5, 2], "round": {"sides": 12, "each": 2, "radius": 66}, "alpha": 0.75},
+
+    {"what": {"beam": {"colour": [1.0, 0.86, 0.93], "top": [-34, 150, 10], "radius": 60}}, "at": [0, 16, -24]},
+
+    {"name": "table", "what": {"part": "counter"}, "at": [-89, 0, -64], "turn": 22, "scale": [2.35, 2.7, 2.4]},
+    {"what": {"part": "stool"}, "at": [-100, 0, -14], "turn": 24, "scale": [2.0, 2.9, 2.0]},
+    {"what": {"part": "pot"}, "on": "table", "at": [-13.5, 14, 11], "scale": [0.75, 0.6, 0.75]},
+    {"what": {"part": "flowers"}, "on": "table", "at": [15, 14.2, 9], "scale": [0.36, 0.55, 0.4]},
+    {"name": "mirror", "what": {"frame": {"picture": "wood", "size": [62, 72], "wide": 6, "deep": 4}}, "at": [-90, 41, -62], "turn": 22},
+    {"what": {"part": "bulb"}, "on": "mirror", "at": [-28, 69, 3], "also": [[0, -57, 0], [56, -57, 0], [0, -43, 0], [56, -43, 0], [0, -29, 0], [56, -29, 0], [0, -15, 0], [56, -15, 0], [56, 0, 0], [18.7, 0, 0], [37.3, 0, 0]], "scale": [0.95, 0.95, 0.95], "tint": [1.6, 1.5, 1.35], "shines": true},
+    {"what": {"halo": {"colour": [1.0, 0.84, 0.72], "radius": 7}}, "on": "mirror", "at": [-28, 69, 6], "also": [[0, -57, 0], [56, -57, 0], [0, -43, 0], [56, -43, 0], [0, -29, 0], [56, -29, 0], [0, -15, 0], [56, -15, 0], [56, 0, 0], [18.7, 0, 0], [37.3, 0, 0]], "alpha": 0.8},
+    {"what": {"part": "hats"}, "at": [87, 0, -60], "turn": -14, "scale": [1.9, 1.9, 1.9]},
+    {"what": {"part": "gift"}, "at": [95, 0, 2], "turn": 20, "scale": [1.35, 1.35, 1.35]}
+  ]
+}

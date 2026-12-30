@@ -21,5 +21,18 @@
         ]
       }
     }
-  }
+  },
+  "_mistakes": "Moves whose effect battler's data has wrong, put right as src/moves has them (tests: names.rs `no_effect_of_a_move_is_out_of_place`, `moves_change_the_stats_ours_do`; null = take the key away). Out of place, so skipped: Whirlwind never pushed anyone out (its animation still hid the target), Signal Beam always confused (10%), Shadow Punch always made its target flinch (it never does). Another stat, stage, chance or Pokemon: Leaf Storm (30% to lower the target's Sp. Atk; always the user's), Metal Claw (raised the target's Attack), Close Combat (lowered Sp. Atk, not Sp. Def), Mist Ball (Sp. Def, not Sp. Atk), Shift Gear (Attack +2), Charge (no Sp. Def), Hyperspace Fury (no Defense drop), Force Palm (33%), Howl (also raised the partner's Attack, as in the newest games).",
+  "whirlwind": {"hit_effect": {"force_switch": true}},
+  "signalbeam": {"secondary_effects": [{"chance": "10%", "target": {"volatile_status": "confusion"}}]},
+  "shadowpunch": {"secondary_effects": []},
+  "leafstorm": {"secondary_effects": [], "user_effect": {"boosts": {"spa": -2}}},
+  "metalclaw": {"secondary_effects": [{"chance": "10%", "user": {"boosts": {"atk": 1}}}]},
+  "closecombat": {"user_effect": {"boosts": {"spa": null, "spd": -1}}},
+  "mistball": {"secondary_effects": [{"chance": "50%", "target": {"boosts": {"spa": -1}}}]},
+  "shiftgear": {"hit_effect": {"boosts": {"atk": 1}}},
+  "charge": {"hit_effect": {"boosts": {"spd": 1}}},
+  "hyperspacefury": {"user_effect": {"boosts": {"def": -1}}},
+  "howl": {"target": "User"},
+  "forcepalm": {"secondary_effects": [{"chance": "30%", "target": {"status": "par"}}]}
 }

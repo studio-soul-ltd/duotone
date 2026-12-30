@@ -22,6 +22,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use duo_engine::affixes::{Affixes, Body, Holder};
+use duo_engine::party::Stats;
 use duo_ondevice::learnable::LearnData;
 use duo_reader::edit;
 use duo_reader::growth;
@@ -111,6 +113,11 @@ pub struct DuoMon {
     pub suffix_count: u8,
     pub prefixes: [u8; 4],
     pub suffixes: [u8; 4],
+    /// Each affix's grade, beside its id: 1–3 (a record without one: the affix's `was` grade).
+    pub prefix_grades: [u8; 4],
+    pub suffix_grades: [u8; 4],
+    /// The move Mew taught it (0: it hasn't got that affix).
+    pub taught: u16,
 }
 
 /// Copies up to `N - 1` units and keeps a 0 after them.
@@ -129,10 +136,50 @@ fn ids4(from: &[u8]) -> (u8, [u8; 4]) {
     (n as u8, out)
 }
 
+impl DuoMon {
+    /// Its affixes as the engine's rules take them (prefixes, then suffixes, each with its grade).
+    /// `prefix_grades` / `suffix_grades` hold the grade each affix **has** (1–3, never 0: the
+    /// reader has already read "none written" as the affix's `was`), while `Affixes.grades` is
+    /// the grade **as written**. Passing the one for the other is right here because a grade that
+    /// is written reads as itself; it would be wrong to write this set into a record (that would
+    /// write a grade out for a Pokémon that has none written), and nothing does.
+    fn affixes(&self) -> Affixes {
+        let side = |ids: &[u8; 4], grades: &[u8; 4], count: u8| {
+            let n = usize::from(count).min(ids.len());
+            ids[..n].iter().copied().zip(grades[..n].iter().copied()).collect::<Vec<_>>()
+        };
+        let mut graded = side(&self.prefixes, &self.prefix_grades, self.prefix_count);
+        graded.extend(side(&self.suffixes, &self.suffix_grades, self.suffix_count));
+        let (ids, grades) = graded.into_iter().unzip();
+        let taught = (self.taught != 0).then_some(self.taught);
+        Affixes {
+            rarity: self.rarity,
+            ids,
+            grades,
+            veteran_type: u8::try_from(self.veteran_type).ok(),
+            taught,
+        }
+    }
+
+    /// The Pokémon as the affix rules see it (no types: only a roll asks for those).
+    fn holder(&self) -> Holder<'static> {
+        let &DuoMon { species, form, gender, pid, nature, moves, .. } = self;
+        Holder { species, form, gender, pid, nature, moves, ..Default::default() }
+    }
+
+    /// Its EVs for the affix rules (`None`: they don't count, [`Affixes::to_battler`]).
+    fn affix_evs(&self, evs_count: c_int) -> Option<Stats> {
+        let [hp, atk, def, spe, spa, spd] = self.evs.map(u16::from);
+        (evs_count != 0).then_some(Stats { hp, atk, def, spe, spa, spd })
+    }
+}
+
 impl From<&Mon> for DuoMon {
     fn from(m: &Mon) -> DuoMon {
         let (prefix_count, prefixes) = ids4(&m.prefixes);
         let (suffix_count, suffixes) = ids4(&m.suffixes);
+        let (_, prefix_grades) = ids4(&m.prefix_grades);
+        let (_, suffix_grades) = ids4(&m.suffix_grades);
         DuoMon {
             pid: m.pid,
             experience: m.experience,
@@ -160,6 +207,7 @@ impl From<&Mon> for DuoMon {
             pokerus: m.pokerus,
             rarity: m.rarity,
             veteran_type: m.veteran_type.map_or(-1, |t| t as i8),
+            taught: m.taught.unwrap_or(0),
             hidden_ability: u8::from(m.hidden_ability),
             egg: u8::from(m.egg),
             nicknamed: u8::from(m.nicknamed),
@@ -179,6 +227,8 @@ impl From<&Mon> for DuoMon {
             suffix_count,
             prefixes,
             suffixes,
+            prefix_grades,
+            suffix_grades,
         }
     }
 }
@@ -256,34 +306,79 @@ pub unsafe extern "C" fn duo_record_set_level(bytes: *mut u8, len: usize, level:
 }
 
 /// A Pokémon's stats with its affixes' lasting changes in (`duo_engine::affixes::lasting_stats`:
-/// the Swift's Speed): `out` = the stats as the battle uses them, `by` = the affix that changes
-/// each (0 none). Order: max HP, Attack, Defense, Speed, Sp. Atk, Sp. Def. Returns how many it
-/// changes, -1 for a null pointer.
+/// the Swift's Speed), at its affixes' grades. `out` = the stats as the battle uses them, `by` = the
+/// affix that changes each (0 none). Order: max HP, Attack, Defense, Speed, Sp. Atk, Sp. Def.
+/// The Prodigy's are worked out anew from its base stats, so `level`, `nature`, `ivs` and `evs` count too.
+/// Returns how many it changes, -1 for a null pointer. `evs_count` not 0: it is the player's own
+/// Pokémon, whose EVs make its affixes stronger (`mon`'s `evs`; a screen may change them in its copy
+/// to show what more EVs would do). The stats that go in are `mon`'s own.
 ///
 /// # Safety
-/// `ids` points at `count` bytes (may be null when 0), `stats` and `out` at 6 u16, `by` at 6 bytes.
+/// `mon` points at a DuoMon, `out` at 6 writable u16, `by` at 6 writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn duo_affix_stats(
-    ids: *const u8,
-    count: usize,
-    stats: *const u16,
+pub unsafe extern "C" fn duo_mon_affix_stats(
+    mon: *const DuoMon,
+    evs_count: c_int,
     out: *mut u16,
     by: *mut u8,
 ) -> c_int {
-    if (ids.is_null() && count > 0) || stats.is_null() || out.is_null() || by.is_null() {
+    // SAFETY: null or a DuoMon, as the caller promises.
+    let Some(mon) = (unsafe { mon.as_ref() }) else { return -1 };
+    if out.is_null() || by.is_null() {
         return -1;
     }
-    // SAFETY: the caller promises `count` bytes at `ids` (checked: not null unless empty).
-    let ids = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
-    // SAFETY: the caller promises 6 u16 at `stats`; a [u16; 6] has a u16's alignment.
-    let stats = unsafe { *stats.cast::<[u16; 6]>() };
-    let with = duo_engine::affixes::lasting_stats(ids, stats);
+    let &DuoMon { level, nature, ivs, evs, stats, .. } = mon;
+    let body = Body { holder: mon.holder(), level, nature, ivs, evs, stats };
+    let with = duo_engine::affixes::lasting_stats(&mon.affixes(), &body, evs_count != 0);
     // SAFETY: the caller promises 6 writable u16 at `out` and 6 writable bytes at `by`.
     unsafe {
         *out.cast::<[u16; 6]>() = with.stats;
         *by.cast::<[u8; 6]>() = with.by;
     }
     with.by.iter().filter(|&&b| b != 0).count() as c_int
+}
+
+/// How much of each of a Pokémon's stats its EVs give, from the tables' base stats: what the stat is
+/// with them less what it would be without. Order: max HP, Attack, Defense, Speed, Sp. Atk, Sp. Def.
+/// 1 = done, 0 = a null pointer, or a species the tables don't know (`out` stays as it was).
+///
+/// # Safety
+/// `mon` points at a DuoMon, `out` at 6 writable u16.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_mon_ev_stats(mon: *const DuoMon, out: *mut u16) -> c_int {
+    // SAFETY: null or a DuoMon, as the caller promises.
+    let Some(mon) = (unsafe { mon.as_ref() }) else { return 0 };
+    let Some(t) = tables() else { return 0 };
+    let (Some(sp), false) = (t.species.get(&mon.species), out.is_null()) else { return 0 };
+    let with = |evs| growth::stats_for(mon.species, sp.base, mon.ivs, evs, mon.nature, mon.level);
+    let (trained, untrained) = (with(mon.evs), with([0; 6]));
+    // SAFETY: checked non-null above; the caller promises 6 writable u16.
+    unsafe { *out.cast::<[u16; 6]>() = std::array::from_fn(|i| trained[i] - untrained[i]) };
+    1
+}
+
+/// What each of a Pokémon's affixes does in numbers, for a screen that shows them
+/// (`duo_engine::affixes::Strength`; docs/BATTLE_ENGINE.md "Affix grades" → "For the screens"): a
+/// JSON array, prefixes first, one object per affix:
+/// `{"id": 27, "name": "the Swift II", "detail": "Its Speed is 17.5% higher.", "split": "15% + 2.5%
+/// from Speed EVs", "now": "17.5%", "most": "20%", "grade": 2, "grades": 3, "ev_stats": ["spe"],
+/// "evs": 126, "numbers": [{"name": "factor", "grade": {"num": 23, "den": 20}, "now": {"num": 47,
+/// "den": 40}, "most": {"num": 6, "den": 5}}]}`. `name`, `detail` and `split` are what a screen shows while Shift is held (`split`
+/// is empty when no EVs count; the Veteran's keep `%type%` for the screen to fill); its own `now` and
+/// `most` are the numbers EVs move in the same words (empty when EVs move none), for the EVs page. An
+/// affix that does nothing on this Pokémon now (a Prodigy at its last form) has `text` too: the
+/// words in place of the A line's. In
+/// `numbers`, `grade` is what the grade alone makes a number, `now` what it is with the EVs counted, `most` with full EVs. `evs_count` as for [`duo_mon_affix_stats`]. Null for a null
+/// `mon`. Free with duo_string_free.
+///
+/// # Safety
+/// `mon` is null or points at a DuoMon.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_mon_affix_strengths(mon: *const DuoMon, evs_count: c_int) -> *mut c_char {
+    // SAFETY: null or a DuoMon, as the caller promises.
+    let Some(mon) = (unsafe { mon.as_ref() }) else { return std::ptr::null_mut() };
+    let strengths = mon.affixes().strengths(&mon.holder(), mon.affix_evs(evs_count).as_ref());
+    serde_json::to_string(&strengths).map_or(std::ptr::null_mut(), to_c)
 }
 
 /// The summary's move swap in a record of either form held by the caller (220 or 136 bytes):
@@ -448,13 +543,14 @@ pub const PARTY_RECORDS_BYTES: usize = 6 * duo_reader::mon::PARTY_SIZE;
 
 /// The party of the game whose field's player state is at `player_state`, as co-op sends it
 /// ([`duo_reader::shared_party`]): its Pokémon's 220-byte records into `out`, which version of the
-/// party that is into `*print` (never 0), how many they are, or -1 when it can't be read whole
+/// party that is into `*print` (never 0), how many can fight into `*able` (unless it is null), how
+/// many they are, or -1 when it can't be read whole
 /// right now (no party there, or it isn't the one the game's own `stamp` is of, the co-op mailbox's
 /// `partyStamp`: a Pokémon of it is half open. Ask again next frame).
 ///
 /// # Safety
 /// `mem` as for [`duo_reader_record`]; `out` points at [`PARTY_RECORDS_BYTES`] writable bytes,
-/// `print` at a writable u32.
+/// `print` at a writable u32, `able` at a writable int or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn duo_party_read(
     mem: *const DuoGameMemory,
@@ -462,17 +558,21 @@ pub unsafe extern "C" fn duo_party_read(
     stamp: u32,
     out: *mut u8,
     print: *mut u32,
+    able: *mut c_int,
 ) -> c_int {
     // SAFETY: as in duo_reader_record.
     let Some(mem) = (unsafe { mem.as_ref() }) else { return -1 };
     if out.is_null() || print.is_null() {
         return -1;
     }
-    let Some((records, version)) = shared_party::read(mem, player_state, stamp) else { return -1 };
+    let Some((records, facts)) = shared_party::read(mem, player_state, stamp) else { return -1 };
     // SAFETY: a party has at most 6 records (shared_party::read), the size the caller promises.
     unsafe {
         std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
-        print.write(version);
+        print.write(facts.print);
+        if let Some(able) = able.as_mut() {
+            *able = facts.able as c_int;
+        }
     }
     (records.len() / duo_reader::mon::PARTY_SIZE) as c_int
 }
@@ -491,6 +591,22 @@ pub unsafe extern "C" fn duo_party_print(records: *const u8, count: c_int) -> u3
     // SAFETY: the caller promises the bytes.
     let records = unsafe { std::slice::from_raw_parts(records, count * duo_reader::mon::PARTY_SIZE) };
     shared_party::print(records).unwrap_or(0)
+}
+
+/// How many of a party's `count` 220-byte `records` can fight (HP left, no Egg), -1 when they aren't
+/// a party's.
+///
+/// # Safety
+/// `records` points at `count` * 220 readable bytes (or `count` is 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_party_able(records: *const u8, count: c_int) -> c_int {
+    let Ok(count) = usize::try_from(count) else { return -1 };
+    if records.is_null() || count > 6 {
+        return -1;
+    }
+    // SAFETY: the caller promises the bytes.
+    let records = unsafe { std::slice::from_raw_parts(records, count * duo_reader::mon::PARTY_SIZE) };
+    shared_party::able(records).map_or(-1, |n| n as c_int)
 }
 
 /// The save's data in RAM, from the party's address in it (0 when that can't be: [`SaveInRam`]).
@@ -721,6 +837,8 @@ pub const TEXT_CREDIT_CONFIDENCE: c_int = 25;
 pub const TEXT_CREDIT_REVIEWERS: c_int = 26;
 pub const TEXT_CREDIT_EARLIER: c_int = 27;
 pub const TEXT_CREDIT_FORM_NAME: c_int = 28;
+/// The line under an affix's name; most have none.
+pub const TEXT_AFFIX_SUBTITLE: c_int = 29;
 
 fn text_of(t: &Tables, kind: c_int, id: i32) -> Option<String> {
     let idx = usize::try_from(id).ok();
@@ -742,6 +860,7 @@ fn text_of(t: &Tables, kind: c_int, id: i32) -> Option<String> {
         TEXT_TRAINER_NAME => t.trainers.get(&u32::try_from(id).ok()?)?.name.clone(),
         TEXT_AFFIX_NAME => t.affixes.get(&u8::try_from(id).ok()?)?.name.clone(),
         TEXT_AFFIX_TEXT => t.affixes.get(&u8::try_from(id).ok()?)?.text.clone(),
+        TEXT_AFFIX_SUBTITLE => t.affixes.get(&u8::try_from(id).ok()?)?.subtitle.clone(),
         TEXT_AFFIX_KIND => t.affixes.get(&u8::try_from(id).ok()?)?.kind.clone(),
         TEXT_AFFIX_WEIGHT => t.affixes.get(&u8::try_from(id).ok()?)?.weight.clone(),
         TEXT_TEST_FORM => t.test_forms.get(idx?)?.label.clone(),

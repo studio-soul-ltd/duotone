@@ -19,7 +19,8 @@
 //!
 //! Reading order: [`nds`] (ROM + NARC files), [`text`], [`battle_data`], [`png`], [`icons`],
 //! [`kyurem`], [`check`], then this file. Apart: [`learnable`], the Moves screen's "Can learn" list
-//! from the ROM's learnsets (called through the C API while playing, not at first start).
+//! from the ROM's learnsets, and [`screen_art`], the game's screen parts and fonts for the app's own
+//! menus (both called through the C API while playing, not at first start; neither makes a file).
 
 pub mod battle_data;
 pub mod check;
@@ -27,7 +28,9 @@ pub mod icons;
 pub mod kyurem;
 pub mod learnable;
 pub mod nds;
+mod nitro;
 pub mod png;
+pub mod screen_art;
 pub mod text;
 
 use std::path::{Path, PathBuf};

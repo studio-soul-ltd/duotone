@@ -5,8 +5,8 @@
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use miniz_oxide::inflate::decompress_to_vec_zlib;
 
-/// CRC-32 (the PNG / zip one), for the chunks' check values.
-fn crc32(parts: &[&[u8]]) -> u32 {
+/// CRC-32 (the PNG / zip one): the chunks' check values, and the screen parts' (screen_art).
+pub(crate) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = 0xFFFF_FFFFu32;
     for part in parts {
         for &b in *part {
@@ -58,6 +58,9 @@ pub fn decode(file: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         let data = file.get(pos + 8..pos + 8 + len)?;
         match kind {
             b"IHDR" => {
+                if data.len() < 13 {
+                    return None;
+                }
                 w = u32::from_be_bytes(data[0..4].try_into().ok()?);
                 h = u32::from_be_bytes(data[4..8].try_into().ok()?);
                 if data[8] != 8 || data[9] != 6 || data[12] != 0 {
@@ -71,6 +74,9 @@ pub fn decode(file: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     }
     let raw = decompress_to_vec_zlib(&idat).ok()?;
     let row = w as usize * 4;
+    if (row + 1).checked_mul(h as usize).is_none_or(|need| raw.len() < need) {
+        return None; // (before making room for a size the file only claims)
+    }
     let mut out = vec![0u8; row * h as usize];
     for y in 0..h as usize {
         let line = raw.get(y * (row + 1)..(y + 1) * (row + 1))?;
@@ -110,6 +116,18 @@ mod tests {
         let px: Vec<u8> = (0..4 * 3 * 2).map(|i| i as u8 * 7).collect();
         let file = super::encode(3, 2, &px);
         assert_eq!(super::decode(&file), Some((3, 2, px)));
+    }
+
+    #[test]
+    fn a_false_head_is_refused() {
+        let file = super::encode(3, 2, &[7; 24]);
+        // the head says it is 3 bytes long, and that is all it is
+        let short = [&file[..8], &[0, 0, 0, 3], b"IHDR", &[0; 7]].concat();
+        assert_eq!(super::decode(&short), None);
+        // 65,535 x 65,535 pixels, in a file with 6
+        let mut vast = file.clone();
+        vast[16..24].copy_from_slice(&[0, 0, 255, 255, 0, 0, 255, 255]);
+        assert_eq!(super::decode(&vast), None);
     }
 
     #[test]

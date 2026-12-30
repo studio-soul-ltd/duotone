@@ -32,7 +32,10 @@
 
 pub mod dungeon;
 pub mod ffi;
+pub mod follower;
 pub mod lan;
+pub mod news;
+pub mod outfits;
 mod playout;
 pub mod run;
 pub mod together;
@@ -41,9 +44,9 @@ pub use playout::Playout;
 pub use together::{together_route, TogetherRoute};
 
 use coop_protocol::{
-    from_hex, read_message, to_hex, write_message, BattleKind, Learning, Lesson, Message, PlayerState,
-    RoomRequest, RoomSettings, RunSync, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION,
-    RESUME_GRACE, SILENCE_TIMEOUT,
+    from_hex, outfits_from_text, outfits_to_text, read_message, to_hex, why_refused, write_message,
+    BattleKind, Follower, Learning, Lesson, Message, PlayerState, RoomRequest, RoomSettings, RunSync,
+    HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE, SILENCE_TIMEOUT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader};
@@ -173,8 +176,12 @@ struct Shared {
     gate: dungeon::Gate,
     /// One dungeon run for two players (`run.rs`): our run and the partner's.
     run: run::SharedRun,
+    /// The follower Pokemon of the players (`follower.rs`): ours and the others'.
+    follower: follower::SharedFollower,
+    /// What the players' Pokemon wear (`outfits.rs`): ours and the others'.
+    outfits: outfits::SharedOutfits,
     /// What our last `engine` message said (on, level cap, level cap off), once one was sent: it is
-    /// said again when our game turns out to have dungeon runs.
+    /// said again when our game turns out to have dungeon runs, followers or outfits.
     engine_sent: Option<(bool, u8, bool)>,
     /// Protocol 20: our own Pokemon's move offer in a battle together, carried by every `busy` we
     /// send (`None` = not choosing).
@@ -416,10 +423,10 @@ impl Client {
     /// and our level cap now (protocol 22: `level_cap` 1-100, 0 = not known; `level_cap_off` the
     /// new-game setting). Send it again when any of them changes.
     pub fn send_engine_on(&self, on: bool, level_cap: u8, level_cap_off: bool) -> io::Result<()> {
-        let runs = {
+        let (runs, followers, outfits) = {
             let mut s = self.shared.lock().unwrap();
             s.engine_sent = Some((on, level_cap, level_cap_off));
-            s.run.active()
+            (s.run.active(), s.follower.active(), s.outfits.active())
         };
         // (protocol 16: our game always takes panel numbers in a shared battle; 17: and affixes)
         let message = Message::Engine {
@@ -430,6 +437,8 @@ impl Client {
             level_cap,
             level_cap_off,
             runs,
+            followers,
+            outfits,
         };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
@@ -584,6 +593,70 @@ impl Client {
             let _ = write_message(&mut *writer, &Message::RunSync { player_id: self.player_id, run });
         }
         orders
+    }
+
+    /// The players' follower Pokemon (`follower.rs`), once a frame, also in battles and menus: `mine` =
+    /// what our game says of its own. Tells the others when that changed or they need it.
+    pub fn follower_frame(&self, mine: &follower::Said) {
+        self.share(
+            |s| &mut s.follower,
+            mine,
+            |player_id, follower| Message::Follower { player_id, follower },
+        );
+    }
+
+    /// One frame of what `kind` picks (`news.rs`): keeps `mine`, and sends it as `message` makes it when
+    /// the others need it.
+    ///
+    /// Rust note: `impl Fn(...)` takes any closure of that shape. `kind` borrows its part out of the whole
+    /// it is given, so the reference it returns lives as long as that one.
+    fn share<T: news::News>(
+        &self,
+        kind: impl Fn(&mut Shared) -> &mut news::Shared<T>,
+        mine: &Option<T>,
+        message: impl Fn(u8, T) -> Message,
+    ) {
+        let now = self.started.elapsed().as_millis() as u64;
+        let (send, again) = {
+            let mut s = self.shared.lock().unwrap();
+            let kind = kind(&mut s);
+            let had = kind.active();
+            let send = kind.frame(mine, now);
+            let new = had != kind.active();
+            (send, s.engine_sent.filter(|_| new))
+        };
+        // (the others send us theirs only once we said that we read it)
+        if let Some((on, level_cap, level_cap_off)) = again {
+            let _ = self.send_engine_on(on, level_cap, level_cap_off);
+        }
+        if let Some(ours) = send {
+            let mut writer = self.writer.lock().unwrap();
+            // a failed write is the connection going: once back, everyone hears it afresh
+            let _ = write_message(&mut *writer, &message(self.player_id, ours));
+        }
+    }
+
+    /// Player `id`'s follower Pokemon as they last said it; `None` = in its ball, or their game or ours
+    /// has none.
+    pub fn follower_of(&self, id: u8) -> Option<Follower> {
+        self.shared.lock().unwrap().follower.of(id).cloned().flatten()
+    }
+
+    /// What the Pokemon in the players' parties wear (`outfits.rs`), as often as the game's own is looked
+    /// at: `mine` = ours, `None` = our game has no outfits. Tells the others when that changed or they
+    /// need it.
+    pub fn outfits_frame(&self, mine: &Option<outfits::Outfits>) {
+        self.share(
+            |s| &mut s.outfits,
+            mine,
+            |player_id, ours| Message::Outfits { player_id, outfits: outfits_to_text(&ours) },
+        );
+    }
+
+    /// What player `id`'s Pokemon wear, as they last said it; none = nothing, or their game or ours has no
+    /// outfits.
+    pub fn outfits_of(&self, id: u8) -> outfits::Outfits {
+        self.shared.lock().unwrap().outfits.of(id).cloned().unwrap_or_default()
     }
 
     /// Whether player `id` is in the dungeon we are in, on another run than ours: two Rolls, so no
@@ -760,7 +833,7 @@ fn open(address: &str, hello: Message) -> io::Result<Opened> {
     let (player_id, room, host, token) = match read_message(&mut reader)? {
         Some(Message::Welcome { player_id, room, host, token }) => (player_id, room, host, token),
         Some(Message::Rejected { reason }) => {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason))
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, why_refused(reason)))
         }
         other => {
             return Err(io::Error::new(io::ErrorKind::InvalidData, format!("unexpected answer: {other:?}")))
@@ -808,6 +881,8 @@ fn reader_thread(
             s.playouts.clear();
             s.away.clear();
             s.run.alone();
+            s.follower.alone();
+            s.outfits.alone();
         }
         match rejoin(&comeback, &shared) {
             Some(new_reader) => {
@@ -901,6 +976,8 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 s.playouts.remove(&player_id);
                 s.gate.joined(player_id); // they hear our dungeon claim afresh
                 s.run.left(player_id); // (until their `engine` says they read our run)
+                s.follower.left(player_id); // (the same)
+                s.outfits.left(player_id);
             }
             Message::PeerLeft { player_id, away } => {
                 // Rust note: `position` finds the index of the first item that passes the test.
@@ -916,6 +993,8 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 s.playouts.remove(&player_id);
                 s.gate.left(player_id); // gone or away: their dungeon is open again
                 s.run.left(player_id);
+                s.follower.left(player_id);
+                s.outfits.left(player_id);
             }
             Message::State { player_id, state, time } => {
                 let now = started.elapsed().as_millis() as u64;
@@ -968,7 +1047,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     peer.learning = learning;
                     peer.lesson = lesson;
                 }
-                // v18: their dungeon claim (an older game's busy has none: no news)
+                // v18: their dungeon claim (a busy without one: no news)
                 if let Some(claim) = dungeon {
                     if s.peers.iter().any(|p| p.id == player_id) {
                         s.gate.heard(player_id, claim);
@@ -987,7 +1066,17 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                         Some(BattleStart { from, battle, kind, foes, trainer, level50, guest_party });
                 }
             }
-            Message::Engine { player_id, on, panel, affixes, level_cap, level_cap_off, runs } => {
+            Message::Engine {
+                player_id,
+                on,
+                panel,
+                affixes,
+                level_cap,
+                level_cap_off,
+                runs,
+                followers,
+                outfits,
+            } => {
                 if let Some(peer) = s.peers.iter_mut().find(|p| p.id == player_id) {
                     peer.engine = on;
                     peer.engine_said = true;
@@ -996,11 +1085,24 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                     peer.level_cap = level_cap;
                     peer.level_cap_off = level_cap_off;
                     s.run.reads(player_id, runs);
+                    s.follower.reads(player_id, followers);
+                    s.outfits.reads(player_id, outfits);
                 }
             }
             Message::RunSync { player_id, run } => {
                 if s.peers.iter().any(|p| p.id == player_id) {
                     s.run.heard(player_id, run);
+                }
+            }
+            Message::Follower { player_id, follower } => {
+                if s.peers.iter().any(|p| p.id == player_id) {
+                    s.follower.heard(player_id, follower);
+                }
+            }
+            Message::Outfits { player_id, outfits } => {
+                if s.peers.iter().any(|p| p.id == player_id) {
+                    // (what is no wardrobe: nobody is dressed)
+                    s.outfits.heard(player_id, outfits_from_text(&outfits).unwrap_or_default());
                 }
             }
             Message::EngineBattle { player_id, battle, body } => {

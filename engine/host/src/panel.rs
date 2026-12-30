@@ -1,7 +1,7 @@
 //! **The battle panel's numbers from the engine** (Engine 7, docs/BATTLE_ENGINE.md "Engine 7: the
 //! panel reads the engine").
 //!
-//! When the player is asked to choose, the panel (melonDS `BattlePanel.cpp`) wants to show:
+//! When the player is asked to choose, the panel (melonDS `BattlePanelNumbers.cpp`) wants to show:
 //! - each Pokémon on the field as the player sees it: its types *now* (a Mega's, Soak's, Forest's
 //!   Curse's), its ability once it has shown itself, HP %, status, stat stages;
 //! - for each of our moves and each target: how well it hits (abilities counted: Levitate, Water

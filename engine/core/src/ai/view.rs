@@ -21,12 +21,15 @@
 
 use anyhow::{Context as _, Result};
 use battler::Identifiable;
-use battler::battle::{CoreBattle, MonHandle, MoveSlot, RecalculateStatsHpPolicy, mon_states};
+use battler::battle::{
+    CoreBattle, MonHandle, MoveSlot, RecalculateStatsHpPolicy, core_battle_actions, mon_states,
+};
 use battler::{BoostTable, Id, MoveCategory, MoveTarget, Nature, StatTable, Type};
 use battler_prng::RealPseudoRandomNumberGenerator;
 
 use super::seen::Seen;
 use crate::Battle;
+use crate::affixes::BattlerId;
 
 /// One move as the AI sees it (from battler's move data).
 #[derive(Debug, Clone)]
@@ -133,6 +136,24 @@ impl State {
 /// the battle panel's matchups in `duo-engine-host` `panel.rs`). Use it on copies only.
 pub fn internal<'a, 'd>(battle: &'a mut Battle<'d>) -> &'a mut CoreBattle<'d> {
     &mut battle.inner.internal
+}
+
+/// battler's names for the affixes of each of a player's Pokémon, in team order: the grade and the
+/// EVs each one fights with ([`crate::affixes::BattlerId`]). **Not part of the AI's view and not
+/// for the game: a look inside for tests and a debugging dump** (the screens ask
+/// [`crate::affixes::Affixes::strengths`]); it is here because [`internal`], the one door into
+/// battler's own battle, is. Use it on copies only.
+pub fn affix_ids(battle: &mut Battle, player: &str) -> Result<Vec<Vec<String>>> {
+    let core = internal(battle);
+    let index = core.player_index_by_id(player)?;
+    let handles: Vec<MonHandle> = core.player(index)?.mon_handles().cloned().collect();
+    let mut ctx = core.context();
+    let mut out = Vec::new();
+    for handle in handles {
+        let mc = ctx.mon_context(handle)?;
+        out.push(mc.mon().affixes.iter().map(ToString::to_string).collect());
+    }
+    Ok(out)
 }
 
 /// Replaces the battle's random numbers with the AI's own (a new generator from `seed`).
@@ -274,15 +295,23 @@ fn mask(copy: &mut Battle, other: &str, seen: &Seen) -> Result<()> {
             }
         }
         // --- affixes (Engine 9): only the ones that showed themselves (its rarity is public:
-        // the tier word shows when it comes out, but not which affixes it has) ---
-        let hidden: Vec<Id> = mc
-            .mon()
-            .affixes
-            .iter()
-            .filter(|id| !id.as_ref().strip_prefix("affix").is_some_and(|k| known.affixes.contains(k)))
-            .cloned()
-            .collect();
-        mc.mon_mut().affixes.retain(|id| !hidden.contains(id));
+        // the tier word shows when it comes out, but not which affixes it has). One that showed
+        // itself is known with its grade, as the player sees it, but not with what the Pokémon's
+        // EVs add to it: those are a guess like its stats' (none) ---
+        let had = std::mem::take(&mut mc.mon_mut().affixes);
+        for id in had {
+            let Some(shown) = fair_affix(id.as_ref(), &known.affixes) else { continue };
+            let shown = Id::from(shown.to_string());
+            if shown != id
+                && let Some(state) = mc.mon_mut().affix_states.remove(&id)
+            {
+                mc.mon_mut().affix_states.insert(shown.clone(), state);
+            }
+            mc.mon_mut().affixes.push(shown);
+        }
+        // (base stats an affix gives, the Prodigy's, are as hidden as the affix: they come with the
+        // Pokémon's own ID, which nobody on the other side sees)
+        mc.mon_mut().base_stats = None;
         // --- stats: max IVs (public), no EVs, a neutral nature (guesses) ---
         let fainted = mc.mon().hp == 0;
         mc.mon_mut().evs = StatTable::default();
@@ -443,6 +472,19 @@ pub fn read_state(copy: &mut Battle, me: &str, other: &str, seen: &Seen) -> Resu
     })
 }
 
+/// Whether this Pokémon could Mega Evolve once it is out: its own stone in hand (for Rayquaza its
+/// move known), Mega Evolution on in this battle and not used yet. battler answers only for a
+/// Pokémon on the field, so it stands there for the question: for the AI's copies only, like
+/// everything here.
+pub fn could_mega_evolve(copy: &mut Battle, mon: MonHandle) -> Result<bool> {
+    let mut ctx = internal(copy).context();
+    let mut mc = ctx.mon_context(mon)?;
+    let out = std::mem::replace(&mut mc.mon_mut().active, true);
+    let mega = core_battle_actions::can_mega_evolve(&mut mc);
+    mc.mon_mut().active = out;
+    Ok(mega?.is_some())
+}
+
 /// The type chart: how well `attack` hits a Pokémon of `defence` types (0, 0.25 … 4).
 pub fn effectiveness(battle: &mut Battle, attack: Type, defence: &[Type]) -> f32 {
     let core = internal(battle);
@@ -457,4 +499,19 @@ pub fn effectiveness(battle: &mut Battle, attack: Type, defence: &[Type]) -> f32
 /// Each player's request for this moment (what they may choose), typed.
 pub fn request(battle: &Battle, player: &str) -> Result<Option<battler::Request>> {
     battle.inner.request_for_player(player).context("request")
+}
+
+/// An affix of the other side as the fair copy keeps it: `None` when it hasn't shown itself (its
+/// key isn't in `shown`), else battler's name for it at its grade without EVs
+/// ([`crate::affixes::BattlerId`]).
+fn fair_affix<'a>(id: &'a str, shown: &std::collections::HashSet<String>) -> Option<BattlerId<'a>> {
+    let name = BattlerId::parse(id)?;
+    if !shown.contains(name.key) {
+        return None;
+    }
+    Some(match (crate::affixes::table().by_key(name.key), name.grade) {
+        // (`of` gives the grade it always had its old name)
+        (Some(def), Some(grade)) => BattlerId::of(def, grade, 0),
+        _ => BattlerId { evs: 0, ..name },
+    })
 }

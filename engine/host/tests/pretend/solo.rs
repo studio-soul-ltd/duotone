@@ -36,6 +36,8 @@ pub struct GameMon {
     pub evs: [u16; 6],
     /// Its rarity and affixes as kept in its own data (a wild one with some isn't rolled again).
     pub affixes: Affixes,
+    /// An Egg (it keeps its HP, as in the game).
+    pub egg: bool,
 }
 
 /// HP from base HP with IVs 31 and no EVs (Gen 5).
@@ -60,6 +62,7 @@ pub fn mon(id: u8, species: u16, base_hp: u32, level: u8, ability: u16, moves: &
         banked: 0,
         evs: [0; 6],
         affixes: Affixes::default(),
+        egg: false,
     }
 }
 
@@ -101,6 +104,7 @@ impl GameMon {
                 spd: self.evs[5],
             },
             affixes: self.affixes.clone(),
+            egg: self.egg,
             ..Default::default()
         };
         let raw = PartyBytes::from_party_mon(0x0102_0304 + u32::from(self.id), &party, self.max_hp).encode();
@@ -111,6 +115,8 @@ impl GameMon {
 /// What the player does at a command 3, per place.
 #[derive(Clone, Copy, Debug)]
 pub enum Act {
+    /// A move by its number, whether the Pokémon has it or not, and the target: (move, target).
+    FightWith(u16, u32),
     /// The move in slot n, at a battle position (6 = none chosen).
     Fight(usize, u32),
     /// The party screen's plate n (the game's party order).
@@ -162,7 +168,7 @@ pub struct Game {
     /// The end request's rewards.
     pub rewards: Vec<EndReward>,
     /// The player's pick in the game's own "forget a move?" screen, made while the client plays
-    /// `45 Experience` for that Pokémon: (ID, slot, new move).
+    /// `45 Experience` for that Pokémon, or the free slot it goes into: (ID, slot, new move).
     pub learn: Option<(u32, usize, u16)>,
     /// A glue that hands the clients' Pokémon in only at the set-up (the first version).
     pub mons_once: bool,
@@ -371,7 +377,9 @@ impl Game {
                         EXPERIENCE => {
                             self.exp_shown.push((args[0], args[1]));
                             if let Some((id, slot, mv)) = self.learn.filter(|l| l.0 == args[0]) {
-                                self.by_id(id).unwrap().moves[slot] = (mv, 5);
+                                let moves = &mut self.by_id(id).unwrap().moves;
+                                moves.resize(moves.len().max(slot + 1), (0, 0)); // (a free slot)
+                                moves[slot] = (mv, 5);
                                 self.learn = None;
                             }
                         }
@@ -406,6 +414,7 @@ impl Game {
                     } else {
                         match step[p.min(step.len() - 1)] {
                             Act::Fight(slot, target) => 1 | target << 4 | u32::from(mon.moves[slot].0) << 7,
+                            Act::FightWith(mv, target) => 1 | target << 4 | u32::from(mv) << 7,
                             Act::Switch(plate) => 3 | (p as u32) << 4 | plate << 7,
                             Act::Run => 4,
                             Act::Shift => 5,

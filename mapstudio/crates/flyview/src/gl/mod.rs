@@ -21,7 +21,7 @@ mod upload;
 
 pub use cards::KEEP_FRAMES;
 pub use renderer::{
-    DrawOptions, GlCamera, GlScene, Layer, ModelInstance, ObjectParams, ShaderSet, Target, LAYERS,
+    Beyond, DrawOptions, GlCamera, GlScene, Layer, ModelInstance, ObjectParams, ShaderSet, Target, LAYERS,
 };
 
 use crate::vec3::{cross, dot, norm, sub, V3};

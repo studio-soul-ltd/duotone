@@ -219,6 +219,25 @@ pub fn render(
     height: u32,
     opts: Options,
 ) -> Image {
+    draw(model, textures, view, (width, height), opts, false)
+}
+
+/// `model` alone, to be laid over something else: see-through where it isn't, and in its own colours
+/// (texture × vertex colour, as the DS draws a model without lights), without [`render`]'s shading.
+pub fn cutout(model: &Model, textures: &[Texture], view: View, width: u32, height: u32) -> Image {
+    let opts = Options { background: [0; 4], ..Options::default() };
+    draw(model, textures, view, (width, height), opts, true)
+}
+
+/// Both of them; `plain` = [`cutout`]: no shading, and the picture's alpha is written.
+fn draw(
+    model: &Model,
+    textures: &[Texture],
+    view: View,
+    (width, height): (u32, u32),
+    opts: Options,
+    plain: bool,
+) -> Image {
     let mut img = Image::new(width, height, opts.background);
     let cam = Camera::new(model, view, width, height);
     let mut zbuf = vec![f32::INFINITY; (width * height) as usize];
@@ -253,7 +272,8 @@ pub fn render(
                 if opts.cull && ((mat.cull == Cull::Back && !front) || (mat.cull == Cull::Front && front)) {
                     continue;
                 }
-                let shade: [f32; 3] = ids.map(|i| 0.72 + 0.28 * dot(mesh.normals[i], light).abs());
+                let shade: [f32; 3] =
+                    ids.map(|i| if plain { 1.0 } else { 0.72 + 0.28 * dot(mesh.normals[i], light).abs() });
                 let xmin = a.x.min(b.x).min(c.x).floor().max(0.0) as i32;
                 let xmax = a.x.max(b.x).max(c.x).ceil().min(width as f32 - 1.0) as i32;
                 let ymin = a.y.min(b.y).min(c.y).floor().max(0.0) as i32;
@@ -301,11 +321,21 @@ pub fn render(
                                 continue;
                             }
                             zbuf[zi] = depth;
+                            if plain {
+                                img.rgba[o + 3] = 255;
+                            }
                             for (dst, c) in img.rgba[o..o + 3].iter_mut().zip(rgba) {
                                 *dst = (c.clamp(0.0, 1.0) * 255.0) as u8;
                             }
                         } else {
-                            let al = rgba[3].clamp(0.0, 1.0);
+                            let mut al = rgba[3].clamp(0.0, 1.0);
+                            if plain {
+                                // (over nothing yet it brings its own colour whole, only thinner)
+                                let under = img.rgba[o + 3] as f32 / 255.0;
+                                let both = al + under * (1.0 - al);
+                                img.rgba[o + 3] = (both * 255.0) as u8;
+                                al = if both > 0.0 { al / both } else { 0.0 };
+                            }
                             for (dst, c) in img.rgba[o..o + 3].iter_mut().zip(rgba) {
                                 let old = *dst as f32 / 255.0;
                                 *dst = ((c.clamp(0.0, 1.0) * al + old * (1.0 - al)) * 255.0) as u8;
@@ -395,5 +425,35 @@ mod tests {
         // The middle pixel is red: the square faces the camera, so it wasn't culled.
         let o = ((8 * 16 + 8) * 4) as usize;
         assert!(img.rgba[o] > 150 && img.rgba[o + 1] < 30, "{:?}", &img.rgba[o..o + 4]);
+    }
+
+    /// A square on the ground, of one vertex colour and alpha.
+    fn square(alpha: f32) -> Model {
+        let mesh = Mesh {
+            positions: vec![[-16.0, 0.0, -16.0], [-16.0, 0.0, 16.0], [16.0, 0.0, 16.0], [16.0, 0.0, -16.0]],
+            // (facing away from the shading's light, so a shaded pixel is darker)
+            normals: vec![[1.0, 0.0, 0.0]; 4],
+            uvs: vec![[0.0; 2]; 4],
+            colors: vec![[1.0, 0.5, 0.0, alpha]; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            material: 0,
+            shape: 0,
+        };
+        let mat = Material { alpha, cull: Cull::Back, ..Default::default() };
+        Model { meshes: vec![mesh], materials: vec![mat], ..Default::default() }
+    }
+
+    #[test]
+    fn a_cutout_has_its_own_colours_and_nothing_round_it() {
+        let view = View::Angled { yaw: 0.0, pitch: 80.0 };
+        let middle = ((32 * 64 + 32) * 4) as usize;
+        let cut = cutout(&square(1.0), &[], view, 64, 64);
+        assert_eq!(cut.rgba[middle..middle + 4], [255, 127, 0, 255], "not shaded");
+        assert_eq!(cut.rgba[..4], [0; 4], "clear beside it");
+        let shaded = render(&square(1.0), &[], view, 64, 64, Options::default());
+        assert!(shaded.rgba[middle] < 255, "render shades as ever");
+        assert_eq!(shaded.rgba[..4], Options::default().background);
+        let thin = cutout(&square(0.5), &[], view, 64, 64);
+        assert_eq!(thin.rgba[middle..middle + 4], [255, 127, 0, 127], "see-through, its colour whole");
     }
 }

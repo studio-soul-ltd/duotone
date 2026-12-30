@@ -5,24 +5,25 @@
 // as the next save will keep it (RunRecord below; tools/debug/save_block.py run_record decodes it).
 // The rest is what happened since power-on, for tests and the debug report, and **the roll's ask**
 // (docs/DUNGEON_REVAMP.md "Built: run-roll"; the run loot's inbox, store payout and clear report:
-// "Built: run-loot"): when a run reaches its dungeon's roll point the game asks (rollAsk = the run
-// number, rollDungeon, rollOwner), the app draws (duo_run_draw with the seed rollOwner << 32 |
-// rollAsk: a reload without saving draws the same roll again, so a roll can't be redrawn by
-// reloading) and answers (rollCodes, then rollAnswer = rollAsk, last); the game keeps the answer in
-// record 4 (roll, rollState) and clears rollAsk. Without our app nothing answers and no roll comes.
-// **One run for two players** (docs/DUNGEON_REVAMP.md "Built: run-coop"): a shared run is named by
-// its first player's owner and run number, kept beside the second player's own in record 4
+// "Built: run-loot"): when a run reaches one of its dungeon's Roll points the game asks (rollAsk =
+// the run number, rollIndex = which of its Rolls, rollDungeon, rollOwner), the app draws
+// (duo_run_draw with the seed rollOwner << 32 | rollAsk and that index: a reload without saving
+// draws the same Roll again, so a Roll can't be redrawn by reloading) and answers (rollCodes, then
+// rollAnswer = rollAsk, last); the game keeps the answer in record 4 (that Roll's codes and state)
+// and clears rollAsk. One Roll is asked for at a time. Without our app nothing answers and no roll
+// comes. **One run for two players** (docs/DUNGEON_REVAMP.md "Built: run-coop"): a shared run is
+// named by its first player's owner and run number, kept beside the second player's own in record 4
 // (sharedOwner, sharedRun); the co-op client (coop/client/src/run.rs) decides what the two players'
-// runs mean for each other, and the app writes that here every frame (joinDungeon ... sharedRoll:
-// all 0 alone). Written by the game, but the fields marked "by": "app".
+// runs mean for each other, and the app writes that here every frame (joinDungeon ... sharedRolls,
+// joinRolls: all 0 alone). Written by the game, but the fields marked "by": "app".
 // A crate takes it in with `include!` (no inner `//!` docs here, so that works).
 
 /// The 8 letters at +0.
 pub const MAGIC: &[u8; 8] = b"IRONRUNS";
 /// The layout's version now.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 7;
 /// The whole mailbox, in bytes.
-pub const SIZE: usize = 0x148;
+pub const SIZE: usize = 0x170;
 /// +0x0 u32: "IRONRUNS"
 pub const OFF_MAGIC: usize = 0x0;
 pub const MAGIC_COUNT: usize = 2;
@@ -52,18 +53,19 @@ pub const OFF_REQUESTS: usize = 0x30;
 /// +0x34 u32, game writes: run loot lines paid into the Bag by the last clear (or a later payout of
 /// what was owed)
 pub const OFF_PAID: usize = 0x34;
-/// +0x38 u32, game writes: run loot lines won but waiting for room in the Bag
+/// +0x38 u32, game writes: run loot lines won but waiting for room, in the Bag or the store (never
+/// an outfit prop's)
 pub const OFF_OWED: usize = 0x38;
-/// +0x3C u32, game writes: the run number whose roll the game asks for (its roll point reached,
-/// record 4's rollState RollAsked), 0 = no ask
+/// +0x3C u32, game writes: the run number whose Roll `rollIndex` the game asks for (its Roll point
+/// reached, its state in record 4 RollAsked), 0 = no ask
 pub const OFF_ROLL_ASK: usize = 0x3C;
 /// +0x40 u32, game writes: the dungeon asking (its id in src/dungeons.json): duo_run_draw's dungeon
 pub const OFF_ROLL_DUNGEON: usize = 0x40;
 /// +0x44 u32, game writes: record 4's owner (the trainer + secret ID): the draw's seed is rollOwner
-/// << 32 | rollAsk
+/// << 32 | rollAsk (with rollIndex beside it)
 pub const OFF_ROLL_OWNER: usize = 0x44;
-/// +0x48 u32, app writes: = rollAsk once rollCodes holds its roll (written last); the game zeroes
-/// it when it takes the roll
+/// +0x48 u32, app writes: = rollAsk once rollCodes holds its Roll (written last); the game zeroes
+/// it when it takes the Roll, before it asks for another
 pub const OFF_ROLL_ANSWER: usize = 0x48;
 /// +0x4C u16, app writes: the roll drawn (duo_run_draw's out: record 4's roll numbers, 0 = an empty
 /// slot)
@@ -127,9 +129,9 @@ pub const OFF_PAY_COUNT: usize = 0xC0;
 /// for room), as the report is published: read with payRun (the lines may move at a later field
 /// step). Lines owed from earlier runs aren't its
 pub const OFF_PAY_WAITING: usize = 0xC4;
-/// +0xC8, 0x4 bytes each: what that clear paid into the Bag, a line each (kind LootItem; owed items
-/// of earlier runs paid with it too); the store's part is the app's to add (it made the store's
-/// change)
+/// +0xC8, 0x4 bytes each: what that clear paid, a line each: into the Bag (kind LootItem; owed
+/// items of earlier runs paid with it too) and into the outfit props' collection (LootProp); the
+/// store's part is the app's to add (it made the store's change)
 pub const OFF_PAY_BAG: usize = 0xC8;
 pub const PAY_BAG_COUNT: usize = 24;
 /// +0x128 u32, app writes: the partner is inside this dungeon (its id in src/dungeons.json) with a
@@ -140,17 +142,42 @@ pub const OFF_JOIN_DUNGEON: usize = 0x128;
 pub const OFF_JOIN_OWNER: usize = 0x12C;
 /// +0x130 u32, app writes: ... and that player's run number
 pub const OFF_JOIN_RUN: usize = 0x130;
-/// +0x134 u32, app writes: the run `sharedRoll` is for (its first player's owner and number): the
+/// +0x134 u32, app writes: the run `sharedRolls` is for (its first player's owner and number): the
 /// game takes it only while that run is on
 pub const OFF_SHARED_OWNER: usize = 0x134;
 /// +0x138 u32, app writes: ... its number, 0 = none (nothing below counts)
 pub const OFF_SHARED_RUN: usize = 0x138;
-/// +0x13C u32, app writes: 1 = sharedRoll holds the shared run's roll (the partner's game reached
-/// the roll point), to be taken instead of drawing one
+/// +0x13C u32, app writes: bit i = sharedRolls holds the shared run's Roll i (the partner's game
+/// reached its Roll point), to be taken instead of drawing one
 pub const OFF_SHARED_ROLLED: usize = 0x13C;
-/// +0x140 u16, app writes: that roll (record 4's roll numbers)
-pub const OFF_SHARED_ROLL: usize = 0x140;
-pub const SHARED_ROLL_COUNT: usize = 4;
+/// +0x140 u16, app writes: those Rolls, four slots each (record 4's roll numbers)
+pub const OFF_SHARED_ROLLS: usize = 0x140;
+pub const SHARED_ROLLS_COUNT: usize = 12;
+/// +0x158 u32, game writes: which of the run's Rolls rollAsk asks for (0 to 2: its Roll point's
+/// place in its dungeon's list)
+pub const OFF_ROLL_INDEX: usize = 0x158;
+/// +0x15C u32, app writes: how many Rolls the run to join has (its first player's rollCount), 0 =
+/// their app doesn't say
+pub const OFF_JOIN_ROLLS: usize = 0x15C;
+/// +0x160 u32, game writes: how many Rolls the run on has in all (its dungeon's Roll points in use:
+/// run.cpp rule 11), drawn or still ahead: the card says when more come; 0 = no run
+pub const OFF_RUN_ROLLS: usize = 0x160;
+/// +0x164 u32, app writes: = the run number once bossProp and lootProp are the ones drawn for that
+/// run (written last); the game keeps them in record 4 while it has none (rule 18)
+pub const OFF_PROPS_FOR: usize = 0x164;
+/// +0x168 u8, app writes: as RunRecord.bossProp
+pub const OFF_BOSS_PROP: usize = 0x168;
+/// +0x169 u8, app writes: as RunRecord.lootProp
+pub const OFF_LOOT_PROP: usize = 0x169;
+/// +0x16A u8, app writes: the chance in percent that lootProp turns up after a battle won in the
+/// run (src/prop_finds.json battle_percent); 0 = the app hasn't said (none turns up)
+pub const OFF_PROP_PERCENT: usize = 0x16A;
+/// +0x16B u8: 0
+pub const OFF_PROP_SPARE: usize = 0x16B;
+/// +0x16C u32, both writes: bit id - 1 = a new badge has opened that dungeon again and something
+/// came back in it (rule 19); the app takes the bits (writes 0) and tells the player once the field
+/// is free
+pub const OFF_REOPENED: usize = 0x16C;
 
 /// One line of run loot in record 4: `count` of `id` (an item; a Material from work/run-loot),
 /// `kind` = LootKind | LootOwed.
@@ -166,25 +193,29 @@ pub mod loot_line {
     pub const OFF_KIND: usize = 0x3;
 }
 
-/// Record 4 of our save block, version 1: the run (docs/SAVE_BLOCK.md "Record 4";
+/// Record 4 of our save block, version 2: the run (docs/SAVE_BLOCK.md "Record 4";
 /// src/code/dungeon/run.cpp keeps its rules). The game, analyze.py and save_block.py all read it
-/// through this layout. Version 1 stays open to change until the switch dungeon_runs is on for
-/// players (developer saves only): the next dungeon branches shape it; after that it is append-only
-/// like records 1-3 (a later version only adds bytes after these). Which trainers wait to be
-/// rescued isn't kept here: it is worked out from the flags (a dungeon trainer's beaten flag set
-/// and the dungeon's boss flag set: Playwright, 2026-12-16, review finding 2; run.cpp
-/// IronRun::rescuedTrainers).
+/// through this layout. Version 2 (work/roll-milestones) = version 1 (0xA8 bytes: one Roll) with
+/// rollCount and the second and third Rolls after it; the game makes a version 1 record longer at
+/// load, its bytes as they were (save_block.cpp growRecord). It stays open to change until the
+/// switch dungeon_runs is on for players (developer saves only); after that it is append-only like
+/// records 1-3, a later version only adding bytes after these (docs/SAVE_BLOCK.md says the same).
+/// Which trainers wait to be rescued isn't kept here: it is worked out from the flags (a dungeon
+/// trainer's beaten flag set and the dungeon's boss flag set: Playwright, 2026-12-16, review
+/// finding 2; run.cpp IronRun::rescuedTrainers).
 pub mod run_record {
     /// Bytes.
-    pub const SIZE: usize = 0xA8;
+    pub const SIZE: usize = 0xBC;
     /// +0x0 u32: the trainer + secret ID of the game it belongs to; 0 = not claimed yet
     pub const OFF_OWNER: usize = 0x0;
     /// +0x4 u16: the dungeon being run (its id in src/dungeons.json); 0 = no run
     pub const OFF_DUNGEON: usize = 0x4;
     /// +0x6 u8: RunState
     pub const OFF_STATE: usize = 0x6;
-    /// +0x7 u8: reserved: no bit used yet (0)
-    pub const OFF_FLAGS: usize = 0x7;
+    /// +0x7 u8: the outfit prop the boss leaves (run.cpp rule 18; builds with the switch outfits):
+    /// a RunProp, else the prop's id (src/dressup/props.json) + 1. Drawn by the app at the run's
+    /// start; 0 in every record from before
+    pub const OFF_BOSS_PROP: usize = 0x7;
     /// +0x8 u32: +1 at every start (co-op and logs)
     pub const OFF_RUN_NUMBER: usize = 0x8;
     /// +0xC u32: the snapshot's layout fingerprint: FNV-1a 32 over the dungeon's first
@@ -200,9 +231,9 @@ pub mod run_record {
     pub const OFF_SNAP_FLAG_COUNT: usize = 0x10;
     /// +0x11 u8: the same for its locked run variables
     pub const OFF_SNAP_VAR_COUNT: usize = 0x11;
-    /// +0x12 u8: RollState: the run's roll not reached yet, asked (the roll point reached, the
-    /// app's answer awaited), or drawn (`roll` holds it: a reload never draws again). A reset or
-    /// any end clears it
+    /// +0x12 u8: RollState of the run's first Roll: its Roll point not reached yet, asked (reached,
+    /// the app's answer awaited), or drawn (`roll` holds it: a reload never draws again). A reset
+    /// or any end clears it
     pub const OFF_ROLL_STATE: usize = 0x12;
     /// +0x13 u8: lines used in loot
     pub const OFF_LOOT_COUNT: usize = 0x13;
@@ -214,8 +245,9 @@ pub mod run_record {
     /// (IRON_RUN_MAX_VARS)
     pub const OFF_SNAP_VARS: usize = 0x24;
     pub const SNAP_VARS_COUNT: usize = 8;
-    /// +0x34 u16: the run's roll once drawn (rollState RollDrawn): each slot list << 12 | effect id
-    /// (lists 1 buff, 2 debuff, 3 neutral: src/dungeon_effects.json, append-only), 0 = empty
+    /// +0x34 u16: the run's first Roll once drawn (rollState RollDrawn): each slot list << 12 |
+    /// effect id (lists 1 buff, 2 debuff, 3 neutral: src/dungeon_effects.json, append-only), 0 =
+    /// empty
     pub const OFF_ROLL: usize = 0x34;
     pub const ROLL_COUNT: usize = 4;
     /// +0x3C u32: trainer money held for this run (Q6, work/run-loot: a battle won in a run adds
@@ -231,6 +263,19 @@ pub mod run_record {
     pub const OFF_SHARED_OWNER: usize = 0xA0;
     /// +0xA4 u32: ... and that player's run number when the run began (0 = not joined)
     pub const OFF_SHARED_RUN: usize = 0xA4;
+    /// +0xA8 u8: how many Rolls the player's milestones gave when the run started (1 to 3:
+    /// src/roll_milestones.json; a joined run: its first player's), so a badge won mid-run changes
+    /// nothing; 0 = a run started before version 2. The run uses this many of its dungeon's Roll
+    /// points, never fewer than the dungeon's own design (run.cpp rule 11)
+    pub const OFF_ROLL_COUNT: usize = 0xA8;
+    /// +0xA9 u8: the outfit prop among the run's loot that hasn't turned up yet, as bossProp
+    pub const OFF_LOOT_PROP: usize = 0xA9;
+    /// +0xAA u8: RollState of the second and the third Roll
+    pub const OFF_LATER_ROLL_STATES: usize = 0xAA;
+    pub const LATER_ROLL_STATES_COUNT: usize = 2;
+    /// +0xAC u16: the second Roll's four slots, then the third's, as `roll`
+    pub const OFF_LATER_ROLLS: usize = 0xAC;
+    pub const LATER_ROLLS_COUNT: usize = 8;
 }
 
 // RunEnd: How a run ended (lastEnd).
@@ -240,8 +285,7 @@ pub const END_NONE: u32 = 0;
 pub const END_BLACKOUT: u32 = 1;
 /// the player left the dungeon's rooms (the Way in, a jump; reset)
 pub const END_WALKED_OUT: u32 = 2;
-/// the boss beaten or caught: run loot paid (its beaten trainers now count as rescued: their flags
-/// and the boss's)
+/// the boss beaten: run loot paid (it and its beaten trainers count as rescued)
 pub const END_CLEARED: u32 = 3;
 /// a developer's reset (request RequestTestReset; reset)
 pub const END_TEST_RESET: u32 = 4;
@@ -267,12 +311,12 @@ pub const STATE_NONE: u8 = 0;
 /// a run is on (dungeon names it)
 pub const STATE_RUNNING: u8 = 1;
 
-// RollState: RunRecord.rollState: where the run's roll stands (docs/DUNGEON_REVAMP.md "Built: run-roll").
-/// no roll yet: the roll point not reached (or the dungeon has none)
+// RollState: Where one of the run's Rolls stands (RunRecord.rollState, laterRollStates; docs/DUNGEON_REVAMP.md "Built: run-roll").
+/// no Roll yet: its Roll point not reached (or not in use)
 pub const ROLL_NONE: u8 = 0;
-/// the roll point reached: the game asks (rollAsk) until the app answers
+/// its Roll point reached: the game asks (rollAsk) until the app answers
 pub const ROLL_ASKED: u8 = 1;
-/// the roll is in `roll` (also when the draw gave nothing: never asked again this run)
+/// the Roll is in its slots (also when the draw gave nothing: never asked again this run)
 pub const ROLL_DRAWN: u8 = 2;
 
 // LootKind: LootLine.kind: what a line holds (low 7 bits: LootWhat) and whether it is owed.
@@ -281,6 +325,9 @@ pub const LOOT_ITEM: u8 = 1;
 /// a Material (the Pocket's store, work/run-loot): won, it is offered to the store through the app
 /// (storeAsk), never to the Bag
 pub const LOOT_MATERIAL: u8 = 2;
+/// an outfit prop (`id` = IRONSAVE PropItem + its id): won, it goes into the collection. A build
+/// without the switch outfits leaves the line owed
+pub const LOOT_PROP: u8 = 3;
 /// the bits that say what
 pub const LOOT_WHAT: u8 = 0x7F;
 /// won (the run ended well), waiting for room (Q7)
@@ -303,6 +350,12 @@ pub const FIND_DROPPED: u8 = 4;
 /// not a find (id or count 0, an unknown kind)
 pub const FIND_REFUSED: u8 = 5;
 
+// RunProp: RunRecord.bossProp and lootProp when they are no prop.
+/// not drawn yet
+pub const RUN_PROP_UNDRAWN: u8 = 0;
+/// there is none, or it has been given
+pub const RUN_PROP_NONE: u8 = 0xFF;
+
 // RunRequest: What a dungeon script asks the run (story variable RequestVar; the game answers within a field frame and sets it back to 0). Append-only: built ROMs' scripts keep them.
 /// nothing asked
 pub const REQUEST_NONE: u32 = 0;
@@ -310,9 +363,9 @@ pub const REQUEST_NONE: u32 = 0;
 /// Answer in ArgVar0: 1 held (all of it), 0 not (no run, or no room in the run loot for all of it:
 /// nothing held): the script gives it as before
 pub const REQUEST_FIND: u32 = 1;
-/// the boss is beaten or caught (its flag is set): the run ends well. Answered once the clear's
-/// store ask is settled (answered or withdrawn: Q7): ArgVar0 = lines paid (into the Bag or the
-/// store), ArgVar1 = lines still waiting for room
+/// the boss is beaten (its flag is set): the run ends well. Answered once the clear's store ask is
+/// settled (answered or withdrawn: Q7): ArgVar0 = lines paid (into the Bag or the store), ArgVar1 =
+/// lines still waiting for room
 pub const REQUEST_CLEARED: u32 = 2;
 /// developer builds only: reset the run now (a release answers and does nothing)
 pub const REQUEST_TEST_RESET: u32 = 3;
@@ -320,7 +373,7 @@ pub const REQUEST_TEST_RESET: u32 = 3;
 /// the save block's record id of the run (docs/SAVE_BLOCK.md "Record 4")
 pub const RECORD_ID: u32 = 4;
 /// the version record 4 is written with
-pub const RECORD_VERSION: u32 = 1;
+pub const RECORD_VERSION: u32 = 2;
 /// the story flag (in the game's own save, src/events_vars.json) set when record 4 is claimed for
 /// this save: a fresh record 4 meeting it set was lost (EndLost), not a save from before the runs
 /// (review finding 3)

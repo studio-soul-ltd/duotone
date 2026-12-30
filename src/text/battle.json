@@ -808,6 +808,118 @@
     "The foe's {code 0102 0}\ndropped {code 0109 1} x{code 0200 2}!"
    ],
    "_why": "a drop of more than one of an item (argument 1; how many: argument 2): the EXP candies (docs/ITEMS.md 'The EXP candies'); engine/host/src/loot.rs SEVERAL. When the Bag has room for some only it says those, then drop_no_room. DRAFT for Playwright"
+  },
+  "affix_regigigas": {
+   "line": 1459,
+   "text": [
+    "{code 0102 0} is\nBound by Regigigas!",
+    "The wild {code 0102 0} is\nBound by Regigigas!",
+    "The foe's {code 0102 0} is\nBound by Regigigas!"
+   ]
+  },
+  "affix_latias": {
+   "line": 1462,
+   "text": [
+    "{code 0102 0} is\nVeiled by Latias!",
+    "The wild {code 0102 0} is\nVeiled by Latias!",
+    "The foe's {code 0102 0} is\nVeiled by Latias!"
+   ]
+  },
+  "affix_manaphy": {
+   "line": 1465,
+   "text": [
+    "{code 0102 0} is\nRinsed by Manaphy!",
+    "The wild {code 0102 0} is\nRinsed by Manaphy!",
+    "The foe's {code 0102 0} is\nRinsed by Manaphy!"
+   ]
+  },
+  "affix_entei": {
+   "line": 1468,
+   "text": [
+    "{code 0102 0} is\nKindled by Entei!",
+    "The wild {code 0102 0} is\nKindled by Entei!",
+    "The foe's {code 0102 0} is\nKindled by Entei!"
+   ]
+  },
+  "affix_raikou": {
+   "line": 1471,
+   "text": [
+    "{code 0102 0} is\nChased by Raikou!",
+    "The wild {code 0102 0} is\nChased by Raikou!",
+    "The foe's {code 0102 0} is\nChased by Raikou!"
+   ]
+  },
+  "affix_suicune": {
+   "line": 1474,
+   "text": [
+    "{code 0102 0} is\nCleansed by Suicune!",
+    "The wild {code 0102 0} is\nCleansed by Suicune!",
+    "The foe's {code 0102 0} is\nCleansed by Suicune!"
+   ]
+  },
+  "affix_shieldbearer": {
+   "line": 1477,
+   "text": [
+    "{code 0102 0} is\nthe Shieldbearer!",
+    "The wild {code 0102 0} is\nthe Shieldbearer!",
+    "The foe's {code 0102 0} is\nthe Shieldbearer!"
+   ]
+  },
+  "affix_herald": {
+   "line": 1480,
+   "text": [
+    "{code 0102 0} is\nthe Herald!",
+    "The wild {code 0102 0} is\nthe Herald!",
+    "The foe's {code 0102 0} is\nthe Herald!"
+   ]
+  },
+  "affix_relay": {
+   "line": 1483,
+   "text": [
+    "{code 0102 0} is\nthe Relay!",
+    "The wild {code 0102 0} is\nthe Relay!",
+    "The foe's {code 0102 0} is\nthe Relay!"
+   ]
+  },
+  "affix_stubborn": {
+   "line": 1486,
+   "text": [
+    "{code 0102 0} is\nthe Stubborn!",
+    "The wild {code 0102 0} is\nthe Stubborn!",
+    "The foe's {code 0102 0} is\nthe Stubborn!"
+   ]
+  },
+  "affix_leveller": {
+   "line": 1489,
+   "text": [
+    "{code 0102 0} is\nthe Leveller!",
+    "The wild {code 0102 0} is\nthe Leveller!",
+    "The foe's {code 0102 0} is\nthe Leveller!"
+   ]
+  },
+  "affix_unburdened": {
+   "line": 1492,
+   "text": [
+    "{code 0102 0} is\nthe Unburdened!",
+    "The wild {code 0102 0} is\nthe Unburdened!",
+    "The foe's {code 0102 0} is\nthe Unburdened!"
+   ]
+  },
+  "affix_prodigy": {
+   "line": 1495,
+   "text": [
+    "{code 0102 0} is\nthe Prodigy!",
+    "The wild {code 0102 0} is\nthe Prodigy!",
+    "The foe's {code 0102 0} is\nthe Prodigy!"
+   ]
+  },
+  "affix_mew": {
+   "line": 1498,
+   "text": [
+    "{code 0102 0} is\ntaught by Mew!",
+    "The wild {code 0102 0} is\ntaught by Mew!",
+    "The foe's {code 0102 0} is\ntaught by Mew!"
+   ]
   }
  },
  "std": {

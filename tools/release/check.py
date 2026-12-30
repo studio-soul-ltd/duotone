@@ -1,8 +1,8 @@
 """Checks of the player build (make release; docs/RELEASE.md). Each mode exits 1 with what's wrong.
 
-    python tools/release/check.py bundle DIR [--dev-art]   the app's own files (tools/release/bundle.sh)
+    python tools/release/check.py bundle DIR [--dev-art] [--developer]   the app's own files (tools/release/bundle.sh)
     python tools/release/check.py apk APK [--release]      an APK's files: the bundle rules, nothing ROM-made
-                                                           (--release: the bundle must be there; with a bundle,
+                                                           (--release: the bundle must be there, no developer tools in our library; with a bundle,
                                                            its notices name every lib/*.so and linked crate)
     python tools/release/check.py app APP [--run]          a packaged player app (Mac .app / a folder):
                                                            its bundle, no developer tools in the program,
@@ -30,6 +30,8 @@
                                                            lines in it (official_text.py; every bundle check
                                                            above runs this on its Duotone.bps too)
 
+app, win and apk --release need DUOTONE_VERSION: the program must carry that version (version_problems).
+
 Why: a player's package must carry nothing of Nintendo's (docs/legal/never-ship.md: the game and
 its files are made on the player's device from their own Black 2) and none of our test tools
 (Kanban ca1ft9fd: the control port, test battles, dev rooms, Jump here, frame capture, video).
@@ -46,10 +48,13 @@ import subprocess
 import sys
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: imports are `tools.…`
+
+from tools.release import account_service
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -60,15 +65,18 @@ BUNDLE_ALLOWED = [
     r"shaders/[\w./-]+\.glsl",
     r"shaders/world_look\.json",  # (the world effects' numbers)
     r"shaders/surfaces\.json",  # (which of the game's textures are water: names only)
+    r"shaders/room_lights\.json",  # (where the game's rooms have windows)
     r"opening/[\w-]+\.json",
     r"assets/[\w-]+\.(ttf|otf)",
     r"assets/OFL-[\w-]+\.txt",
     r"assets/logos/duotone\.png",
+    r"assets/pads/pad-(xbox|ps|switch)-[a-z0-9]+\.png",  # (controller buttons, CC0: docs/legal/permission.md)
     r"engine-data/[\w./-]+",
     r"THIRD_PARTY_NOTICES\.txt",
     r"credits\.json",
     r"LICENSES/[\w./+-]+",
     r"report_url\.txt",  # the crash report service's address (DUOTONE_REPORT_URL; docs/CRASH_REPORTS.md)
+    r"account_service\.txt",  # the account service's addresses (DUOTONE_ACCOUNT_SERVICE; docs/RELEASE.md)
 ]
 DEV_ART = [r"assets/portraits/[\w.-]+\.png", r"assets/pokemon/[\w.-]+\.png"]
 # never, anywhere in a package: made from a ROM (or a ROM), or a player's save and its store files
@@ -107,6 +115,16 @@ DEV_STRINGS = [
     b"IRON_ENGINE_TEST_SEED",
     # (Kanban cjvu204r, 2026-12-18) a dungeon run's forced roll (RunLink.cpp)
     b"IRON_RUN_TEST_ROLL",
+    # (docs/RIFTS_PLAN.md branch 5) the Rifts' day of a developer's choice (RiftLink.cpp)
+    b"IRON_RIFT_DAY",
+    # (Kanban 2awoitaf) a new game with the Pocket Dimension, no longer on the page (NewGameSetup.cpp)
+    b"IRON_NEW_GAME_POCKET",
+    # (docs/GATE_BOARDS.md "Live lines") another service for the gates' lines (BoardsFeed.cpp)
+    b"IRON_BOARDS_URL",
+    # (docs/ACCOUNT_CLIENT.md "The addresses") another account service (AccountAddress.cpp)
+    b"IRON_ACCOUNT_SERVICE",
+    # (docs/UI_LOOK_BUILD.md "It scrolls") the tests' own page (ScrollTestPage.cpp)
+    b"scroll_test",
     b"Battles on the engine",
 ]
 
@@ -231,12 +249,26 @@ def patch_problems(patch: bytes, name: str = "Duotone.bps") -> list[str]:
     return official_text.problems(rep)
 
 
-def check_bundle(d: Path, dev_art: bool) -> int:
-    files = sorted(str(p.relative_to(d)).replace(os.sep, "/") for p in d.rglob("*") if p.is_file())
-    problems = bundle_problems(files, dev_art)
-    if (d / "Duotone.bps").exists():
-        problems += patch_problems((d / "Duotone.bps").read_bytes())
-    return fail(problems, f"bundle {d}")
+def content_problems(files: list[str], read: Callable[[str], bytes], developer: bool = False) -> list[str]:
+    """What is wrong inside a bundle's files (bundle_problems goes by their names); read gives one's bytes."""
+    out = []
+    if "Duotone.bps" in files:
+        out += patch_problems(read("Duotone.bps"))
+    if account_service.NAME in files:
+        text = read(account_service.NAME).decode("utf-8", errors="replace")
+        out += account_service.problems(text, developer)
+    return out
+
+
+def bundle_folder_problems(d: Path, dev_art: bool = False, developer: bool = False) -> list[str]:
+    files = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
+    return bundle_problems(files, dev_art) + content_problems(
+        files, lambda f: (d / f).read_bytes(), developer
+    )
+
+
+def check_bundle(d: Path, dev_art: bool, developer: bool = False) -> int:
+    return fail(bundle_folder_problems(d, dev_art, developer), f"bundle {d}")
 
 
 def check_apk(apk: Path, dev_art: bool, release: bool = True) -> int:
@@ -245,8 +277,9 @@ def check_apk(apk: Path, dev_art: bool, release: bool = True) -> int:
     inside = [n[len("assets/duotone/") :] for n in names if n.startswith("assets/duotone/")]
     if inside:
         problems += bundle_problems(inside, dev_art)
-        if "Duotone.bps" in inside:
-            problems += patch_problems(zipfile.ZipFile(apk).read("assets/duotone/Duotone.bps"))
+        problems += content_problems(
+            inside, lambda f: zipfile.ZipFile(apk).read(f"assets/duotone/{f}"), developer=not release
+        )
     elif release:
         problems.append("no assets/duotone/ (the bundle) in the APK")
     else:
@@ -270,13 +303,49 @@ def check_apk(apk: Path, dev_art: bool, release: bool = True) -> int:
     z = zipfile.ZipFile(apk)
     for n in names if release else []:
         if re.match(r"lib/[\w-]+/libmelonDS[^/]*\.so$", n):
-            users = re.findall(rb"/Users/[\w.-]+/", z.read(n))
+            data = z.read(n)
+            problems += program_problems(data)
+            users = re.findall(rb"/Users/[\w.-]+/", data)
             if users:
                 problems.append(
                     f"{len(users)} build machine path(s) in {n} "
                     f"({', '.join(sorted({u.decode(errors='replace') for u in users}))}…): remap-path-prefix?"
                 )
     return fail(problems, f"apk {apk.name}")
+
+
+def version_problems(program: bytes) -> list[str]:
+    """The program must carry the release's version as a C string: what reports write as `app:`
+    (up to 0.2.7 the Mac and Windows apps said 0.1.0). The exe's properties are UTF-16: not it."""
+    version = os.environ.get("DUOTONE_VERSION", "")
+    if not version:
+        return ["DUOTONE_VERSION isn't set: the version this program should carry isn't known"]
+    if re.search(rb"(?<![\d.])" + re.escape(version.encode()) + rb"\0", program):
+        return []
+    return [f"the program doesn't say it is {version} (its reports would name another version)"]
+
+
+def tester_problems(program: bytes) -> list[str]:
+    """A tester's build has its own data folder (the fork's TesterData.h); a player's never has that
+    one. The two are told apart by the folder's name, which only a tester's build carries. Said as
+    well: the setting itself may have been left on."""
+    wanted = os.environ.get("DUOTONE_TESTER", "OFF") == "ON"
+    testers = b"Duotone Beta" in program
+    print("whose build: " + ("A TESTER'S (never for players)" if testers else "a player's"))
+    if testers == wanted:
+        return []
+    if wanted:
+        return ["DUOTONE_TESTER is ON, but the program uses the player's own saves"]
+    return ["the program is a tester's build (DUOTONE_TESTER isn't ON here)"]
+
+
+def program_problems(program: bytes) -> list[str]:
+    """The program itself: its version, whose build it is, and none of the developer's tools."""
+    return (
+        version_problems(program)
+        + tester_problems(program)
+        + [f"developer tool in the program: {s.decode()!r}" for s in DEV_STRINGS if s in program]
+    )
 
 
 def program(app: Path) -> tuple[Path, Path]:
@@ -298,16 +367,8 @@ def check_app(app: Path, run: bool) -> int:
     if not bundle.is_dir():
         problems.append(f"no bundle at {bundle}")
     else:
-        files = sorted(
-            str(p.relative_to(bundle)).replace(os.sep, "/") for p in bundle.rglob("*") if p.is_file()
-        )
-        problems += bundle_problems(files, False)
-        if (bundle / "Duotone.bps").exists():
-            problems += patch_problems((bundle / "Duotone.bps").read_bytes())
-    data = exe.read_bytes()
-    for s in DEV_STRINGS:
-        if s in data:
-            problems.append(f"developer tool in the program: {s.decode()!r}")
+        problems += bundle_folder_problems(bundle)
+    problems += program_problems(exe.read_bytes())
     for root in app.rglob("*"):
         if (
             root.is_file()
@@ -718,15 +779,9 @@ def _check_win(app: Path, run: bool, what: str) -> int:
     if not bundle.is_dir():
         problems.append(f"no bundle at {bundle.name}/")
     else:
-        files = sorted(
-            str(p.relative_to(bundle)).replace(os.sep, "/") for p in bundle.rglob("*") if p.is_file()
-        )
-        problems += bundle_problems(files, False)
-        if (bundle / "Duotone.bps").exists():
-            problems += patch_problems((bundle / "Duotone.bps").read_bytes())
+        problems += bundle_folder_problems(bundle)
     if exe.exists():
-        data = exe.read_bytes()
-        problems += [f"developer tool in the program: {s.decode()!r}" for s in DEV_STRINGS if s in data]
+        problems += program_problems(exe.read_bytes())
     for f in app.rglob("*"):
         rel = f.relative_to(app).as_posix()
         if f.is_file() and ROM_MADE.search(rel) and not rel.startswith("duotone/engine-data/"):
@@ -811,6 +866,8 @@ def win_module_problems(pid: int, app: Path) -> list[str]:
 CAMERA_SIGN = b"IRONCAMR"
 # The dungeon trainers' team sheets' (src/code/sheets/sheets.cpp kIronSheetsSign), for the same reason
 SHEETS_SIGN = b"IRONTEAM"
+# The wardrobe's (src/code/save/save_block.cpp kIronWardrobeSign), for the same reason
+WARDROBE_SIGN = b"IRONWARD"
 
 
 @dataclass(frozen=True)
@@ -828,6 +885,9 @@ def switch_signs() -> dict[str, SwitchSign]:
     """What each build switch puts in a ROM (src/build_switches.json, docs/BUILD.md "Build
     switches"): the check that a release ROM is built with the switches the release expects. Every
     switch needs an entry here (switch_problems refuses one it doesn't know)."""
+    from tools.mailboxes import ironbord  # the live boards' (src/code/boards, inside IronField.dll)
+    from tools.mailboxes import ironfolw  # the follower Pokemon's (src/code/follower, inside IronCoop.dll)
+    from tools.mailboxes import ironmega  # Mega Evolution's scene (src/code/mega, inside IronAI.dll)
     from tools.mailboxes import ironpock  # the store's mailbox (src/code/pocket, inside IronSave.dll)
     from tools.mailboxes import ironrift
     from tools.mailboxes import ironruns  # the runs' mailbox (src/code/dungeon, inside IronSave.dll)
@@ -847,6 +907,14 @@ def switch_signs() -> dict[str, SwitchSign]:
         "rifts": SwitchSign("patches/IronSave.dll", ironrift.MAGIC),
         # the dungeon trainers' team sheets: no text layer
         "dungeon_levels": SwitchSign("patches/IronField.dll", SHEETS_SIGN),
+        # the follower Pokemon's mailbox (src/code/follower, inside IronCoop.dll)
+        "followers": SwitchSign("patches/IronCoop.dll", ironfolw.MAGIC),
+        # the outfits' wardrobe (record 7): no text layer
+        "outfits": SwitchSign("patches/IronSave.dll", WARDROBE_SIGN),
+        # the live boards' mailbox: no text layer
+        "live_boards": SwitchSign("patches/IronField.dll", ironbord.MAGIC),
+        # Mega Evolution's scene, its mailbox: no text layer
+        "mega_scene": SwitchSign("patches/IronAI.dll", ironmega.MAGIC),
     }
 
 
@@ -976,7 +1044,7 @@ def main(argv: list[str]) -> int:
         return 2
     mode, path, flags = argv[0], Path(argv[1]), set(argv[2:])
     if mode == "bundle":
-        return check_bundle(path, "--dev-art" in flags)
+        return check_bundle(path, "--dev-art" in flags, "--developer" in flags)
     if mode == "apk":
         return check_apk(path, "--dev-art" in flags, "--release" in flags)
     if mode == "app":

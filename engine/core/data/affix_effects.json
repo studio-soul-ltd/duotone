@@ -1,33 +1,63 @@
 {
  "_doc": [
-  "Each affix's rule (Engine 9: docs/BATTLE_ENGINE.md \"Engine 9: affixes\"), in battler's fxlang, by the key in",
-  "src/affixes.json (names, weights, numbers: the tunable part). engine/core/src/affixes.rs turns each into a",
-  "battler condition `affix<key>` (name \"Affix <key>\"): %number% is that affix's number from src/affixes.json",
-  "(%x_num% / %x_den% its numerator / denominator, for func_call(chance: a b)); a statement that is just",
-  "\"%reveal%\" becomes: the first time, log `activate|mon:<holder>|condition:Affix <key>` (the translator shows",
-  "the affix's reveal message once per Pokemon). Lines that name the affix with from:condition:Affix <key> (a",
-  "burn, a heal) reveal it as well. The holder is $effect_state.target (set when the battle starts); the",
-  "Veteran's type is $effect_state.param. An affix is on its Pokemon for the whole battle, whether it is out or",
-  "not, and nothing can suppress, copy or swap it. Event names and variables: third_party/battler/fxlang.md."
+  "Each affix's rule (Engine 9: docs/BATTLE_ENGINE.md \"Engine 9: affixes\" and \"Affix grades\"), in battler's fxlang,",
+  "by the key in src/affixes.json (names, weights, numbers per grade: the tunable part). One rule per affix, for all",
+  "its grades: engine/core/src/affixes/rules.rs writes the numbers of one grade (and of a player's EVs) into it and",
+  "hands battler a condition per strength (`affix<key>`, `affix<key>g1`, `affix<key>g3e126`; all named \"Affix <key>\").",
+  "%name% is that affix's number at the grade (%x_num% / %x_den% its numerator / denominator, for",
+  "func_call(chance: a b); %x_inv% one over it: a share \"1/16\" gives 16); %id% this condition's own id; a statement",
+  "that is just \"%reveal%\" becomes: the first time, log `activate|mon:<holder>|condition:Affix <key>` (the translator",
+  "shows the affix's reveal message once per Pokemon). Lines that name the affix with from:condition:Affix <key> (a",
+  "burn, a heal) reveal it as well. \"%acts%\" (a legendary's) becomes: once a turn, log `acts|...`, which only starts the",
+  "battle screen's effects: put it wherever the affix does something the player can see, before the line that says so",
+  "(a line with from:condition:Affix <key> counts as one itself). A callback written {\"grades\": [1], \"program\": [...]} exists at those grades only.",
+  "The holder is $effect_state.target (set when the battle starts); the Veteran's type is $effect_state.param. An",
+  "affix is on its Pokemon for the whole battle, whether it is out or not, and nothing can suppress, copy or swap it.",
+  "A number that says how often or how many (\"entries\", \"attacks\", \"foes\") is 0 for \"every one\". Counters live in $effect_state and",
+  "start undefined. Event names and variables: third_party/battler/fxlang.md.",
+  "THE `was` GRADE OF AN AFFIX FROM 0.2.x MUST DO EXACTLY WHAT THE AFFIX DID THEN (tests/affixes_before.rs),",
+  "but for the two made stronger for everybody on 2026-12-26: Giratina and Virizion (STRONGER there)."
  ],
  "dialga": {"callbacks": {
-  "on_switch_in": ["$first = true", "foreach $foe in func_call(adjacent_foes: $mon):",
-    ["if $first:", ["log_activate: $mon with_target", "$first = false"], "boost: $foe 'spe:-%stages%'"]]
+  "on_switch_in": ["$used = 0", "if $effect_state.entries.is_defined:", ["$used = $effect_state.entries"],
+    "require %entries% == 0 or $used < %entries% else return",
+    "$slowed = 0", "foreach $foe in func_call(adjacent_foes: $mon):",
+    ["if %foes% == 0 or $slowed < %foes%:",
+     ["if $slowed == 0:", ["%acts%", "log_activate: $mon with_target"], "$slowed = $slowed + 1", "boost: $foe 'spe:-%stages%'"]],
+    "if $slowed > 0:", ["$effect_state.entries = $used + 1"]]
  }},
  "palkia": {"callbacks": {
-  "on_modify_damage": ["if $move.spread_hit:", ["%reveal%", "return $damage * 4/3"]]
+  "on_modify_damage": ["if $move.spread_hit:", ["%acts%", "%reveal%", "return $damage * %factor%"]]
  }},
  "giratina": {"callbacks": {
   "on_any_modify_boosts": [
    "require $effect.is_defined and $effect.is_move else return",
    "require $effect.source == $effect_state.target and $target != $effect_state.target else return",
-   "require $boosts.def > 0 or $boosts.spd > 0 else return",
-   "%reveal%",
-   "if $boosts.def > 0:", ["$boosts.def = 0"],
-   "if $boosts.spd > 0:", ["$boosts.spd = 0"],
+   "$cut_def = $boosts.def > 0", "$cut_spd = %parts% >= 2 and $boosts.spd > 0",
+   "require $cut_def or $cut_spd else return",
+   "%acts%", "%reveal%",
+   "if $cut_def:", ["$boosts.def = 0"],
+   "if $cut_spd:", ["$boosts.spd = 0"],
    "return $boosts"],
-  "on_use_move": ["if $move.category != status:", ["$move.ignore_evasion = true"]],
-  "on_source_modify_accuracy": ["if func_call(get_boost: $target.boosts eva) > 0:", ["%reveal%"]]
+  "on_use_move": ["if %parts% >= 3 and $move.category != status:", ["$move.ignore_evasion = true"]],
+  "on_source_modify_accuracy": ["if %parts% >= 3 and func_call(get_boost: $target.boosts eva) > 0:", ["%acts%", "%reveal%"]],
+  "on_source_try_hit": {"priority": 4, "program": [
+   "if $move.effect_state.through.is_defined:", ["add_move_flag: $move protect"],
+   "require $move.category != status and func_call(move_has_flag: $move protect) else return",
+   "require func_call(has_volatile: $target protect) and !func_call(is_ally: $source $target) else return",
+   "require !func_call(has_side_condition: $target.side matblock) else return",
+   "require !$move.damage and !$move.ohko and !func_call(effect_has_event_callback: $move MoveDamage) else return",
+   "require !$move.recoil_percent and !$move.user_effect.is_defined else return",
+   "require !([rollout, iceball, skydrop, present] has $move.id) else return",
+   "if $move.type == electric and func_call(has_ability: $target [voltabsorb, lightningrod, motordrive]):", ["return"],
+   "if $move.type == water and func_call(has_ability: $target [waterabsorb, stormdrain, dryskin]):", ["return"],
+   "if $move.type == fire and func_call(has_ability: $target flashfire):", ["return"],
+   "if $move.type == grass and func_call(has_ability: $target sapsipper):", ["return"],
+   "$move.effect_state.through = true", "remove_move_flag: $move protect", "remove_move_flag: $move contact"]},
+  "on_modify_damage": ["require !func_call(is_ally: $user $target) else return", "%acts%", "%reveal%",
+   "$dealt = expr(($damage * %ignored_den%) / (%ignored_den% - %ignored_num%))",
+   "if $move.effect_state.through.is_defined and func_call(has_volatile: $target protect):", ["return $dealt * %through%"],
+   "return $dealt"]
  }},
  "reshiram": {"callbacks": {
   "on_use_move": ["require $move.category != status else return",
@@ -49,61 +79,87 @@
  }},
  "cresselia": {"callbacks": {
   "on_residual": ["require $target.hp > 0 and $target.hp < $target.max_hp else return",
-   "%reveal%", "heal: $target expr($target.base_max_hp / %heal%)"]
+   "%acts%", "%reveal%", "heal: $target expr($target.base_max_hp / %heal_inv%)"]
  }},
  "cobalion": {"callbacks": {
   "on_source_modify_damage": ["require !$effect_state.used else return",
    "require $target == $effect_state.target else return",
    "require func_call(type_modifier_against_target: $move $target) > 0 else return",
-   "$effect_state.used = true", "log_activate: $target with_target", "return $damage * %factor%"]
+   "$effect_state.used = true", "%acts%", "log_activate: $target with_target", "return $damage * %factor%"]
  }},
  "terrakion": {"callbacks": {
   "on_ally_faint": ["require $effect_state.target.hp > 0 else return",
-   "log_activate: $effect_state.target with_target", "boost: $effect_state.target 'atk:%stages%'"]
+   "%acts%", "log_activate: $effect_state.target with_target", "boost: $effect_state.target 'atk:%stages%'"]
  }},
  "virizion": {"callbacks": {
   "on_residual": ["if $target.hp > 0 and $target.status.is_defined and func_call(chance: %chance_num% %chance_den%):",
-   ["log_activate: $target with_target", "cure_status: $target"]]
+   ["%acts%", "log_activate: $target with_target", "cure_status: $target"]],
+  "on_after_move": ["require $success and !func_call(move_has_flag: $move callsmove) and $user.active and $user.hp > 0 and $user.hp < $user.max_hp else return",
+   "if $move.category == status:", ["heal: $user expr($user.base_max_hp / %heal_inv%)"],
+   "else:", ["heal: $user expr($user.base_max_hp / %attack_inv%)"]]
  }},
  "tornadus": {"callbacks": {
-  "on_damaging_hit": ["require !$effect_state.used and $target == $effect_state.target and $target.hp > 0 else return",
-   "$effect_state.used = true", "log_activate: $target with_target", "boost: $target 'spe:%stages%'"]
+  "on_damaging_hit": ["$hits = 0", "if $effect_state.hits.is_defined:", ["$hits = $effect_state.hits"],
+   "require $hits < %hits% and $target == $effect_state.target and $target.hp > 0 else return",
+   "$effect_state.hits = $hits + 1", "%acts%", "log_activate: $target with_target", "boost: $target 'spe:%stages%'"]
  }},
  "thundurus": {"callbacks": {
-  "on_modify_priority": ["if $move.category != status and !$effect_state.used:", ["return $priority + %priority%"]],
-  "on_use_move": ["if $move.category != status and !$effect_state.used:",
-   ["$effect_state.used = true", "log_activate: $user with_target"]]
+  "on_modify_priority": ["$used = 0", "if $effect_state.uses.is_defined:", ["$used = $effect_state.uses"],
+   "require !func_call(has_volatile: $user twoturnmove) and !func_call(has_volatile: $user bide) else return",
+   "if $move.category != status and $used < %uses%:", ["return $priority + %priority%"]],
+  "on_use_move": ["require $move.category != status else return",
+   "# An attack that hits on a later turn is used a second time then: one use, whose mark the hit keeps.",
+   "if func_call(has_volatile: $user twoturnmove):",
+   ["if $effect_state.charged:", ["$move.effect_state.struck = true"], "return"],
+   "if $move.id == futuremove:",
+   ["if $effect_state.lands.is_defined and $effect_state.lands == $battle.turn:", ["$move.effect_state.struck = true"], "return"],
+   "require $move.id != bide or $move.target != scripted else return",
+   "$used = 0", "if $effect_state.uses.is_defined:", ["$used = $effect_state.uses"],
+   "$effect_state.charged = expr($used < %uses%)",
+   "if $used < %uses%:",
+   ["$effect_state.uses = $used + 1", "$move.effect_state.struck = true",
+    "if func_call(move_has_flag: $move future):", ["$effect_state.lands = expr($battle.turn + 2)"],
+    "%acts%", "log_activate: $user with_target"]],
+  "on_modify_damage": {"grades": [2], "program": ["if $move.effect_state.struck.is_defined:", ["return $damage * %harder%"]]}
  }},
  "landorus": {"callbacks": {
-  "on_drag_out": {"order": 1, "program": ["log_activate: $effect_state.target with_target", "return stopfail"]},
-  "on_add_volatile": ["if $volatile.id == flinch:", ["%reveal%", "return false"]],
+  "on_drag_out": {"order": 1, "program": ["%acts%", "log_activate: $effect_state.target with_target", "return stopfail"]},
+  "on_add_volatile": ["if $volatile.id == flinch:", ["%acts%", "%reveal%", "return false"]],
   "on_source_modify_damage": ["require $target == $effect_state.target else return",
-   "if $move.type == ground:", ["%reveal%", "return $damage * %taken%"]]
+   "if $move.type == ground:", ["%acts%", "%reveal%", "return $damage * %taken%"]]
  }},
  "jirachi": {"callbacks": {
   "on_damage": {"priority": -40, "program": [
    "if !$effect_state.used and $target.hp == $target.max_hp and $damage >= $target.hp and $effect.is_move:",
-   ["$effect_state.used = true", "log_activate: $target with_target", "return $target.hp - 1"]]}
+   ["$effect_state.used = true", "%acts%", "log_activate: $target with_target", "return $target.hp - 1"]]}
  }},
  "hooh": {"callbacks": {
   "on_faint": ["$first = true", "foreach $ally in func_call(adjacent_allies: $effect_state.target):",
    ["if $ally.hp > 0 and $ally.hp < $ally.max_hp:",
-    ["if $first:", ["log_activate: $effect_state.target with_target", "$first = false"],
-     "heal: $ally expr($ally.base_max_hp / %heal%)"]]]
+    ["if $first:", ["%acts%", "log_activate: $effect_state.target with_target", "$first = false"],
+     "heal: $ally expr($ally.base_max_hp / %heal_inv%)"]]]
  }},
  "meloetta": {"callbacks": {
-  "on_source_base_power": ["if $move.category != status and func_call(move_has_flag: $move sound):", ["%reveal%", "return $base_power * %factor%"]]
+  "on_source_base_power": ["if $move.category != status and func_call(move_has_flag: $move sound):", ["%acts%", "%reveal%", "return $base_power * %factor%"]]
  }},
  "victini": {"callbacks": {
-  "on_modify_crit_ratio": ["%reveal%", "return $crit_ratio + %stages%"]
+  "on_modify_crit_ratio": ["$attack = 0", "if $effect_state.attacks.is_defined:", ["$attack = $effect_state.attacks"],
+   "if %attacks% == 0 or $attack <= %attacks%:", ["%reveal%", "return $crit_ratio + %stages%"]],
+  "on_use_move": {"grades": [1], "program": [
+   "require $move.category != status else return",
+   "$attack = 0", "if $effect_state.attacks.is_defined:", ["$attack = $effect_state.attacks"],
+   "$effect_state.attacks = $attack + 1"]},
+  "on_source_damaging_hit": {"sub_order": 1, "program": ["require func_call(move_crit_target: $move $target) else return",
+   "$attack = 0", "if $effect_state.attacks.is_defined:", ["$attack = $effect_state.attacks"],
+   "if %attacks% == 0 or $attack <= %attacks%:", ["%acts%"]]}
  }},
  "darkrai": {"callbacks": {
   "on_use_move": ["require $move.category != status else return",
    "$added_secondary = func_call(secondary_hit_effect)", "$added_secondary.chance = %chance%",
    "$added_secondary.target = func_call(hit_effect)", "$added_secondary.target.volatile_status = yawn",
    "$added_secondary.source_effect = $this.id", "add_secondary_effect_to_move: $move $added_secondary"],
-  "on_source_after_add_volatile": ["if $volatile.id == yawn and $effect.is_defined and $effect.id == affixdarkrai:",
-   ["log_activate: $effect_state.target with_target"]]
+  "on_source_after_add_volatile": ["if $volatile.id == yawn and $effect.is_defined and $effect.id == %id%:",
+   ["%acts%", "log_activate: $effect_state.target with_target"]]
  }},
 
  "veteran": {"callbacks": {
@@ -126,14 +182,15 @@
  }},
  "medic": {"callbacks": {
   "on_residual": ["foreach $ally in func_call(adjacent_allies: $target):",
-   ["if $ally.hp > 0 and $ally.hp < $ally.max_hp:", ["%reveal%", "heal: $ally expr($ally.base_max_hp / %heal%)"]]]
+   ["if $ally.hp > 0 and $ally.hp < $ally.max_hp:", ["%reveal%", "heal: $ally expr($ally.base_max_hp / %heal_inv%)"]]]
  }},
  "brawler": {"callbacks": {
   "on_source_base_power": ["if func_call(move_makes_contact: $move):", ["%reveal%", "return $base_power * %factor%"]]
  }},
  "marksman": {"callbacks": {
   "on_source_modify_accuracy": ["if !func_call(move_makes_contact: $move):", ["%reveal%", "return $acc * %factor%"]],
-  "on_modify_crit_ratio": ["if !func_call(move_makes_contact: $move):", ["%reveal%", "return $crit_ratio + %stages%"]]
+  "on_modify_crit_ratio": {"grades": [2, 3], "program": [
+   "if !func_call(move_makes_contact: $move):", ["%reveal%", "return $crit_ratio + %stages%"]]}
  }},
  "unshaken": {"callbacks": {
   "on_add_volatile": ["if $volatile.id == flinch:", ["%reveal%", "return false"]],
@@ -158,9 +215,10 @@
   "on_after_move": ["if $effect_state.avenge:", ["$effect_state.avenge = false"]]
  }},
  "scrapper": {"callbacks": {
-  "on_after_each_boost": ["require !$effect_state.used else return",
+  "on_after_each_boost": ["$times = 0", "if $effect_state.times.is_defined:", ["$times = $effect_state.times"],
+   "require $times < %times% else return",
    "require $source.is_defined and !func_call(is_ally: $target $source) else return",
-   "if $value < 0:", ["$effect_state.used = true", "log_activate: $target with_target", "boost: $target 'atk:%stages%'"]]
+   "if $value < 0:", ["$effect_state.times = $times + 1", "log_activate: $target with_target", "boost: $target 'atk:%stages%'"]]
  }},
  "hoarder": {"callbacks": {
   "on_eat_item": ["require !$effect_state.used else return",
@@ -191,5 +249,74 @@
   "on_immunity": ["if [sandstormweather, hailweather] has $effect.id:", ["return false"]],
   "on_modify_damage": ["$weather = func_call(effective_weather: $user)",
    "if $weather.is_defined:", ["%reveal%", "return $damage * %factor%"]]
- }}
+ }},
+
+ "regigigas": {"callbacks": {
+  "on_modify_damage": ["if !$target.newly_switched and !func_call(will_move_this_turn: $target):", ["%acts%", "%reveal%", "return $damage * %factor%"]]
+ }},
+ "latias": {"callbacks": {
+  "on_source_modify_damage": ["require $target == $effect_state.target else return",
+   "if $move.category == special:", ["%acts%", "%reveal%", "return $damage * %factor%"]]
+ }},
+ "manaphy": {"callbacks": {
+  "on_residual": ["require $target.hp > 0 else return",
+   "$lowered = false", "foreach $stat in func_call(boostable_stats):",
+   ["if func_call(get_boost: $target.boosts $stat) < 0:", ["$lowered = true"]],
+   "if $lowered and func_call(chance: %chance_num% %chance_den%):",
+   ["%acts%", "log_activate: $target with_target", "clear_negative_boosts: $target"]]
+ }},
+ "entei": {"callbacks": {
+  "on_modify_damage": {"order": 1, "priority": 1, "program": [
+   "if $user.status == brn:", ["skip_effect_callback: brn"],
+   "if $user.hp <= expr($user.max_hp / %below%) or $user.status.is_defined or ($target.status.is_defined and !func_call(is_ally: $user $target)):",
+   ["%acts%", "%reveal%", "return $damage * %factor%"]]}
+ }},
+ "raikou": {"callbacks": {
+  "on_foe_faint": ["$times = 0", "if $effect_state.times.is_defined:", ["$times = $effect_state.times"],
+   "require $times < %times% and $effect_state.target.hp > 0 else return",
+   "require $source.is_defined and $source == $effect_state.target and $effect.is_move else return",
+   "$left = false", "foreach $foe in func_call(all_mons_on_side: $target.side):", ["if $foe.hp > 0:", ["$left = true"]],
+   "require $left else return",
+   "$effect_state.times = $times + 1", "%acts%", "log_activate: $source with_target", "boost: $source 'spe:%stages%'"]
+ }},
+ "suicune": {"callbacks": {
+  "on_switch_in": ["$shown = false", "foreach $ally in func_call(adjacent_allies: $mon):",
+   ["if $ally.hp > 0 and $ally.hp < $ally.max_hp and !func_call(has_volatile: $ally healblock):",
+    ["if !$shown:", ["%acts%", "log_activate: $mon with_target", "$shown = true"], "heal: $ally expr($ally.base_max_hp / %heal_inv%)"],
+    "if $ally.hp > 0 and $ally.status.is_defined and func_call(chance: %chance_num% %chance_den%):",
+    ["if !$shown:", ["%acts%", "log_activate: $mon with_target", "$shown = true"], "cure_status: $ally"]]]
+ }},
+ "shieldbearer": {"callbacks": {
+  "on_any_modify_damage": ["require $target != $effect_state.target and func_call(is_ally: $target $effect_state.target) else return",
+   "require $effect_state.target.active and $effect_state.target.hp > 0 else return",
+   "%reveal%", "return $damage * %factor%"]
+ }},
+ "herald": {"callbacks": {
+  "on_switch_in": ["$effect_state.helped = []", "foreach $ally in func_call(adjacent_allies: $mon):",
+   ["if $ally.hp > 0:", ["$effect_state.helped = func_call(append: $effect_state.helped $ally)"]],
+   "if !$effect_state.helped.is_empty:", ["log_activate: $mon with_target"]],
+  "on_any_modify_damage": ["require $effect_state.helped.is_defined and $effect_state.target.active else return",
+   "if $effect_state.helped has $user:", ["return $damage * %factor%"]],
+  "on_any_after_move": ["require $effect_state.helped.is_defined and $move.category != status else return",
+   "require !func_call(has_volatile: $user twoturnmove) else return",
+   "$effect_state.helped = func_call(remove: $effect_state.helped $user)"]
+ }},
+ "relay": {"callbacks": {
+  "on_switch_out": ["add_slot_condition: $mon.side $mon.position %id%"],
+  "on_slot_start": ["$effect_state.waits = true"],
+  "on_switch_in": ["require $effect_state.waits else return",
+   "if $mon.hp > 0 and $mon.hp < $mon.max_hp:", ["heal: $mon expr($mon.base_max_hp / %heal_inv%) use_effect_state_source_as_source"],
+   "remove_slot_condition: $mon.side $mon.position %id%"]
+ }},
+ "stubborn": {"callbacks": {
+  "on_modify_damage": ["if func_call(type_modifier_against_target: $move $target) < 0:", ["%reveal%", "return $damage * %factor%"]]
+ }},
+ "leveller": {"callbacks": {
+  "on_modify_damage": ["if $target.positive_boosts > 0:", ["%reveal%", "return $damage * %factor%"]]
+ }},
+ "unburdened": {"callbacks": {
+  "on_modify_damage": ["if !$user.item:", ["%reveal%", "return $damage * %factor%"]]
+ }},
+ "prodigy": {"callbacks": {}},
+ "mew": {"callbacks": {}}
 }

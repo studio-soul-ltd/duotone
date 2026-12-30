@@ -35,6 +35,12 @@ duo-pocket = { path = "../pocket" }
 duo-pocket-data = { path = "../pocket-data" }
 # the store's file on disk beside each save (duo_pocket_*, src/pocket.rs)
 duo-pocket-keep = { path = "../pocket-keep" }
+# the gates' live lines (duo_boards_*, src/boards.rs)
+duo-boards = { path = "../boards" }
+# gifts from the account service (duo_gifts_*, src/gifts.rs)
+duo-gifts = { path = "../gifts" }
+# the daily Rifts' draw (duo_rift_*, src/rift.rs)
+duo-rift = { path = "../rift" }
 # the opening's JSON as typed structs (src/opening.rs: State, Info)
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -43,6 +49,7 @@ serde_json = "1"
 [dev-dependencies]
 tempfile = "3"
 duo-pocket-keep = { path = "../pocket-keep", features = ["test-saves"] }
+duo-ondevice = { path = "../ondevice", features = ["toy-rom"] }
 
 [features]
 release = ["duo-engine-host/release"]

@@ -341,6 +341,19 @@ impl Keeper {
         &self.opened
     }
 
+    /// The store in memory is all this save's stored Pokémon: who isn't in it isn't stored. False
+    /// after an open that refused the files, or found the save's own store missing, damaged or
+    /// another one's: then a Pokémon may be in a file that wasn't loaded.
+    pub fn holds_everyone(&self) -> bool {
+        self.opened.refused.is_none()
+            && match self.opened.agreement {
+                Agreement::Matched => true,
+                Agreement::Mismatch => false,
+                // (the save names no store: only a file that didn't read leaves a doubt)
+                Agreement::NoRecord | Agreement::NoGame => self.opened.problems.is_empty(),
+            }
+    }
+
     /// How the last [`Keeper::commit`]'s write-out of the save memory went: Ok = the disk's
     /// `.sav` held the save memory when the commit decided; None = no commit yet,
     /// or the last one was refused before it got that far.

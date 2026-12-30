@@ -449,6 +449,21 @@ pub unsafe extern "C" fn duo_pocket_rename_save(from: *const c_char, to: *const 
     }
 }
 
+/// The names of the store files that go with the save at `sav` (its store, then the store's
+/// backup), one a line, whether they exist or not. NULL for a null `sav`. Free with
+/// `duo_string_free`. Any thread.
+///
+/// # Safety
+/// `sav` is null or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_pocket_store_names(sav: *const c_char) -> *mut c_char {
+    // SAFETY: passed on from our caller's promise.
+    let Some(sav) = (unsafe { arg(sav, "sav") }) else { return ptr::null_mut() };
+    let files = duo_pocket_keep::SaveFiles::of(Path::new(sav));
+    let names = [&files.pocket, &files.backup].map(|f| f.file_name().unwrap_or_default().to_string_lossy());
+    to_c(names.join("\n"))
+}
+
 /// The rules' Dex from the app's engine (null: species data unknown, so no type picks a place).
 ///
 /// # Safety

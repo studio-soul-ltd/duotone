@@ -25,21 +25,23 @@
 //! battle), `link/late.rs` (a shared battle its Guest hasn't ended yet), `link/state.rs` (what screens
 //! may ask), `link/game.rs` (where things are in memory).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use duo_engine::Engine;
 use duo_reader::mailbox::{Area, copies};
 use duo_reader::memory::{GameMemory, GameMemoryWrite};
 
-use crate::host::{CLIENTS_ALLY, Host, HostData, HostSetup, MonBytes, RemoteKind, RemoteSetup};
+use crate::host::{ACMD_CHOOSE, CLIENTS_ALLY, Host, HostData, HostSetup, MonBytes, RemoteKind, RemoteSetup};
 use crate::mailbox::*;
 use crate::runs::RunOn;
+use crate::scq::AffixAct;
 use crate::wire::Body;
 use crate::{Guest, scq};
 
 mod battle;
 pub mod game;
 mod late;
+mod notes;
 pub mod popups;
 mod state;
 
@@ -208,6 +210,26 @@ enum Refuse {
     Loading(Option<Shared>),
 }
 
+/// How far a battle's first turn is on this game, by the requests its relay was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstTurn {
+    ToCome,
+    /// The players were asked what to do.
+    Choosing,
+    /// Something came after that: the turn, or a run-away's "Got away safely!".
+    Played,
+}
+
+impl FirstTurn {
+    fn after(self, cmd: u32) -> FirstTurn {
+        match self {
+            FirstTurn::ToCome if cmd == ACMD_CHOOSE => FirstTurn::Choosing,
+            FirstTurn::Choosing if cmd != ACMD_CHOOSE => FirstTurn::Played,
+            now => now,
+        }
+    }
+}
+
 /// One game's Battle link (see the module notes).
 pub struct Link<'e> {
     settings: LinkSettings<'e>,
@@ -231,6 +253,8 @@ pub struct Link<'e> {
     pending_picks: Option<Vec<u8>>,
     /// Ability pop-ups not taken by the battle panel yet (Pokémon IDs, in order).
     popups: Vec<u8>,
+    /// The affixes acting in the server commands the game plays.
+    affix_notes: notes::Notes,
     // --- a shared battle: `shared_*` = the pending one, `running*` = the one being played ---
     shared_battle: u32,
     shared_host: bool,
@@ -254,6 +278,10 @@ pub struct Link<'e> {
     running_kind: u32,
     /// 1 we won, 0 lost, -1 a draw, -2 not known (kept after the battle).
     winner: i32,
+    /// See [`LinkState::called_off`].
+    called_off: bool,
+    /// How far this battle's first turn is.
+    first_turn: FirstTurn,
     /// Frames our relay has waited for a request (the other game's pace).
     wait_frames: u32,
     /// The last shared battle we hosted to its end, for a Guest that may not have ended it yet.
@@ -273,6 +301,9 @@ pub struct Link<'e> {
     /// Loot drops a run's battle held for the run ((item, count) a line), not taken by the app
     /// yet ([`Link::take_run_finds`]): kept here, so the battle's end doesn't lose them.
     run_finds: Vec<(u16, u32)>,
+    /// The last battle's wild Pokémon that gave up a move for the one Mew taught them: PID → that
+    /// move ([`Link::made_room`]). Kept after the battle, as the caught screen asks then.
+    made_room: HashMap<u32, u16>,
 }
 
 /// A live mailbox: the magic, and its own address in `self` (the module file's stale image
@@ -319,6 +350,7 @@ impl<'e> Link<'e> {
             preview: Preview::default(),
             pending_picks: None,
             popups: Vec::new(),
+            affix_notes: notes::Notes::default(),
             shared_battle: 0,
             shared_host: false,
             shared_kind: 0,
@@ -335,6 +367,8 @@ impl<'e> Link<'e> {
             running_role: Role::None,
             running_kind: 0,
             winner: -2,
+            called_off: false,
+            first_turn: FirstTurn::ToCome,
             wait_frames: 0,
             late: None,
             refuse: Refuse::No,
@@ -346,6 +380,7 @@ impl<'e> Link<'e> {
             notes: Vec::new(),
             run: None,
             run_finds: Vec::new(),
+            made_room: HashMap::new(),
         }
     }
 
@@ -373,6 +408,7 @@ impl<'e> Link<'e> {
             // a new battle: look for its mailbox for a while
             self.scan_budget = SCAN_FRAMES;
             self.asked = false;
+            self.made_room.clear();
         }
         self.in_battle = in_battle;
         if !in_battle {
@@ -422,6 +458,9 @@ impl<'e> Link<'e> {
             && battle != self.answered_battle
         {
             self.drop_battle(); // (a battle left from an earlier one)
+            self.winner = -2;
+            self.called_off = false;
+            self.first_turn = FirstTurn::ToCome;
             self.answered_battle = battle;
             self.asked = true;
             // relay v5: levelCap bit LEVEL_CAP_NO_KEY_STONE = no Key Stone in the bag (the Host
@@ -537,6 +576,7 @@ impl<'e> Link<'e> {
         if shared.is_none() && [trainer, ally].iter().any(|t| game::PARTNER_TRAINERS.contains(t)) {
             // called off after our game had built it: the other player isn't there to play it
             self.notes.push("[engine] not hostable: a shared battle that was called off".to_owned());
+            self.called_off = true;
             return false;
         }
         let mut host_setup = HostSetup::new(u32_at(mem, setup + game::SETUP_TYPE), style, client_mask);
@@ -647,9 +687,17 @@ impl<'e> Link<'e> {
     /// too when it was a shared one (`shared`), which waited for its first request for ever.
     fn refuse_for_good(&mut self, shared: Option<Shared>) {
         self.refuse = Refuse::Ran;
+        self.called_off |= shared.is_some();
         if let Some(s) = shared.filter(|s| s.host) {
             self.refuse_shared(s.battle);
         }
+    }
+
+    /// The shared battle that waits for our engine ([`Refuse::Loading`]) won't be played: it ends as
+    /// ran away.
+    fn call_off_waiting(&mut self) {
+        self.refuse = Refuse::Ran;
+        self.called_off = true;
     }
 
     /// One frame of a refused battle (at the relay's first wait).
@@ -703,6 +751,7 @@ impl<'e> Link<'e> {
     /// Lets the battle go (it is over, or another begins): the last pieces out, the winner kept.
     fn drop_battle(&mut self) {
         self.drain(); // (the Guest's end and the winner may be the last pieces)
+        let shared = self.battle.is_some() && self.running_role != Role::None;
         match self.battle.take() {
             Some(Side::Host(h)) if self.running_role == Role::Host => {
                 if let Some(w) = h.winner() {
@@ -717,7 +766,10 @@ impl<'e> Link<'e> {
             }
             Some(Side::Host(_)) | None => {}
         }
+        // (whichever game ended it, and why: nobody won it and nobody had a turn)
+        self.called_off |= shared && self.winner == -2 && self.first_turn != FirstTurn::Played;
         self.mons = Default::default();
+        self.affix_notes = notes::Notes::default();
         self.preview.status = 0; // (no screen without a battle on the engine)
         self.pending_picks = None;
         self.resume_wait = None;
@@ -858,7 +910,7 @@ impl<'e> Link<'e> {
             self.shared_battle = 0;
         }
         if matches!(&self.refuse, Refuse::Loading(Some(s)) if s.battle == battle) {
-            self.refuse = Refuse::Ran; // (it has asked, and waited for our engine)
+            self.call_off_waiting();
         }
         self.tell_over(battle, 1);
     }
@@ -900,12 +952,12 @@ impl<'e> Link<'e> {
                 self.resume_wait = (event == PartnerEvent::GuestBack).then_some(0);
             }
             (PartnerEvent::GuestGone, Some(Side::Host(h))) => h.set_guest_gone(),
-            (PartnerEvent::Abandon, battle) => {
+            (PartnerEvent::Abandon, _) => {
                 self.shared_battle = 0;
                 if matches!(self.refuse, Refuse::Loading(Some(_))) {
-                    self.refuse = Refuse::Ran; // (waiting for the engine: no shared battle to host now)
+                    self.call_off_waiting();
                 }
-                match battle {
+                match &mut self.battle {
                     Some(Side::Host(h)) if self.running_role == Role::Host => h.abandon(),
                     Some(Side::Guest(g)) => g.host_gone(), // (we left: the same, ran away)
                     _ => {}
@@ -959,6 +1011,12 @@ impl<'e> Link<'e> {
         }
     }
 
+    /// The move a wild Pokémon of this battle, or of the last one, gave up for the one Mew taught it
+    /// (by its PID; `None`: a free slot took that one, or Mew taught it none).
+    pub fn made_room(&self, pid: u32) -> Option<u16> {
+        self.made_room.get(&pid).copied()
+    }
+
     /// The battle's Pokémon rarity and affixes as the player may see them (JSON), or None.
     pub fn affix_json(&mut self) -> Option<String> {
         match &self.battle {
@@ -991,6 +1049,12 @@ impl<'e> Link<'e> {
     /// call, in order.
     pub fn take_popups(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.popups)
+    }
+
+    /// The affixes that acted on the screen since the last call, in order (link/notes.rs): for the
+    /// battle screen's effects.
+    pub fn take_affix_acts(&mut self) -> Vec<AffixAct> {
+        self.affix_notes.take()
     }
 }
 

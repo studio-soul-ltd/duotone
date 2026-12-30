@@ -28,13 +28,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+use super::pick::pick_count;
 use super::stream::{GuestRest, GuestStream};
+use super::team_mega::TeamMega;
 use super::{
     ACMD_CHANGE, ACMD_CHOOSE, ACMD_REPLACE, ACMD_SERVER_COMMANDS, ACMD_SETUP, ACTION_SWITCH, ARRANGE_CMD,
     BattleKind, CLIENTS_ALLY, CLIENTS_TWO, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP,
     END_MON_ITEM, END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup,
-    MONS_CMD, MONS_CMD_SINCE, PICK_FOUR, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON,
-    REWARD_BANK, REWARD_EVS, RULE_DOUBLE, Read, Request, SWITCH_NOBODY, Snapshot, actions, seats,
+    MONS_CMD, MONS_CMD_SINCE, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK,
+    REWARD_EVS, RULE_DOUBLE, Read, Request, SWITCH_NOBODY, Snapshot, actions, seats, unknown_picks,
 };
 use crate::level_sync::{LevelSync, PlayerCap, Rule};
 use crate::rewards::Rewards;
@@ -87,9 +89,31 @@ pub const VS_LEVEL: u8 = 50;
 
 /// Whose Pokémon one of `me`'s team is (a battle together).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Owner {
+pub(super) enum Owner {
     Host,
     Guest,
+}
+
+/// The first battle ID of the partner's Pokémon on the guest's own game: the guest's six come before.
+const GUEST_PARTNER_ID: u32 = 6;
+
+/// An `affixes` piece as text, and whose numbers were left out of it to keep it within one message
+/// (`None`: nobody's). First the partner's go: the guest's own are the ones it looks up. The names
+/// and the tiers always stay.
+fn affix_text(mut body: Body) -> (String, Option<&'static str>) {
+    let mut text = body.to_text();
+    let mut left_out = None;
+    for (whose, from) in [("the partner's", GUEST_PARTNER_ID), ("anyone's", 0)] {
+        if text.len() <= crate::wire::MAX_BODY {
+            break;
+        }
+        // Rust note: only an `Affixes` body has a view; `let … else` leaves with any other kind.
+        let Body::Affixes { view, .. } = &mut body else { break };
+        view.iter_mut().filter(|mon| mon.id >= from).for_each(|mon| mon.numbers.clear());
+        text = body.to_text();
+        left_out = Some(whose);
+    }
+    (text, left_out)
 }
 
 /// The host's side of a shared battle.
@@ -156,8 +180,10 @@ pub(super) struct Remote {
     panel_wanted: bool,
     /// The guest's panel Mega buttons as they are now (bit n = its own place n).
     guest_mega_live: u8,
-    /// The guest's panel last sent (so each is sent once).
-    panel_sent: Option<super::PanelKey>,
+    /// Together: whose the battle's one Mega Evolution is (`None` in a VS battle: each side has its own).
+    mega: Option<TeamMega>,
+    /// The guest's panel last sent, and whether it said our player has the Mega (each is sent once).
+    panel_sent: Option<(super::PanelKey, bool)>,
     /// The guest's game takes the affix view and the wild rolls (coop protocol 17's `engine`
     /// `affixes`: Engine 9).
     affixes_wanted: bool,
@@ -199,11 +225,27 @@ impl Remote {
             winner: None,
             panel_wanted: false,
             guest_mega_live: 0,
+            mega: (setup.kind == RemoteKind::Together).then_some(TeamMega::Free),
             panel_sent: None,
             affixes_wanted: false,
             affixes_sent: None,
             host_ident: HashMap::new(),
         }
+    }
+
+    /// The guest's answer for this turn is in and Mega Evolves.
+    fn guest_asks_mega(&self) -> bool {
+        self.answer(self.choose_seq).is_some_and(|a| a.mega != 0)
+    }
+
+    /// Whether `who`'s Mega button counts: always in a VS battle (each side has its own).
+    fn mega_allowed(&self, who: Owner) -> bool {
+        self.mega.is_none_or(|mega| mega.is(who))
+    }
+
+    /// The battle's one Mega Evolution is this player's: the partner's button is off.
+    fn mega_is(&self, who: Owner) -> bool {
+        self.mega.is_some_and(|mega| mega.is(who))
     }
 
     /// The guest isn't there to answer (away or gone).
@@ -290,14 +332,24 @@ impl<'e> Host<'e> {
         let body = Body::from_text(text)?;
         let Some(r) = self.remote.as_mut() else { bail!("not a shared battle") };
         match body {
-            Body::Answer(a) => r.stream.receive_answer(a),
+            Body::Answer(a) => {
+                let this_turn = Some(a.seq) == r.choose_seq;
+                r.stream.receive_answer(a);
+                if this_turn
+                    && r.guest_asks_mega()
+                    && let Some(mega) = r.mega.as_mut()
+                {
+                    mega.pick(Owner::Guest);
+                }
+            }
             Body::Picks { picks } => r.guest_picks = Some(picks),
             Body::Mega { mask } => r.guest_mega_live = mask, // (its panel is worked out again)
             Body::Resume { next, answered } => {
                 r.away = false;
                 r.gone = false;
                 r.stream.resume(next, answered);
-                r.affixes_sent = None; // (its affix view again too)
+                r.affixes_sent = None; // (its affix view again too, and its panel)
+                r.panel_sent = None;
                 self.log.push(format!("the guest is back: requests from {next} again"));
             }
             other => bail!("a host doesn't take {other:?}"),
@@ -342,17 +394,22 @@ impl<'e> Host<'e> {
         if self.remote.as_ref()?.absent() {
             return None;
         }
-        let text = self.guest_affix_text()?;
+        let (text, left_out) = self.guest_affix_text()?;
         let r = self.remote.as_mut()?;
         if r.affixes_sent.as_deref() == Some(text.as_str()) {
             return None;
         }
         r.affixes_sent = Some(text.clone());
+        if let Some(whose) = left_out {
+            self.log.push(format!("the guest's affix view is too big: sent without {whose} numbers"));
+        }
         Some(text)
     }
 
-    /// That piece as it is now, sent before or not (also for a guest that is away).
-    fn guest_affix_text(&mut self) -> Option<String> {
+    /// That piece as it is now, sent before or not (also for a guest that is away), and whose
+    /// numbers were left out of it so that it fits in one message (`None`: nobody's). The names and
+    /// the tiers always go: without its numbers an affix shows as it does to a game without them.
+    fn guest_affix_text(&mut self) -> Option<(String, Option<&'static str>)> {
         let r = self.remote.as_ref()?;
         if !r.affixes_wanted {
             return None;
@@ -368,18 +425,26 @@ impl<'e> Host<'e> {
             .rolled
             .iter()
             .filter(|(pid, a)| **pid != 0 && !a.is_plain())
-            .map(|(&pid, a)| crate::wire::AffixWrite { pid, affixes: a.clone() })
+            .map(|(&pid, a)| {
+                let taught = self.wild_sets.taught(pid);
+                crate::wire::AffixWrite {
+                    pid,
+                    affixes: a.clone(),
+                    moves: taught.moves,
+                    made_room: taught.made_room,
+                }
+            })
             .collect();
         writes.sort_by_key(|w| w.pid); // (a HashMap's order changes: the same piece must read the same)
         if view.is_empty() && writes.is_empty() && synced.is_empty() {
             return None;
         }
-        let text = Body::Affixes { view, writes, synced }.to_text();
+        let (text, left_out) = affix_text(Body::Affixes { view, writes, synced });
         if text.len() > crate::wire::MAX_BODY {
             self.log.push(format!("the guest's affix view is too big to send ({} bytes)", text.len()));
             return None;
         }
-        Some(text)
+        Some((text, left_out))
     }
 
     /// What the guest's panel is for now: its own side, its Mega buttons; `None` = no panel
@@ -420,18 +485,42 @@ impl<'e> Host<'e> {
         let key: super::PanelKey = (self.changes, ask.mega);
         let (at, json) = self.panels[1].cache.clone()?;
         let r = self.remote.as_mut()?;
-        if at != key || r.panel_sent == Some(key) {
+        let mega_taken = r.mega_is(Owner::Host);
+        if at != key || r.panel_sent == Some((key, mega_taken)) {
             return None;
         }
-        r.panel_sent = Some(key);
+        r.panel_sent = Some((key, mega_taken));
         let seq = r.choose_seq?;
-        let panel: serde_json::Value = serde_json::from_str(&json).ok()?;
+        let mut panel: serde_json::Value = serde_json::from_str(&json).ok()?;
+        if mega_taken {
+            panel[crate::wire::MEGA_TAKEN] = true.into(); // (an older game doesn't read it)
+        }
         let text = Body::Panel { seq, panel }.to_text();
         if text.len() > crate::wire::MAX_BODY {
             self.log.push(format!("the guest's panel is too big to send ({} bytes)", text.len()));
             return None;
         }
         Some(text)
+    }
+
+    /// Our player's Mega button at any place went out with a move (`on`) or was taken back.
+    pub(super) fn remote_set_mega(&mut self, on: bool) {
+        let Some(r) = self.remote.as_mut() else { return };
+        let guest_asks = r.guest_asks_mega();
+        let Some(mega) = r.mega.as_mut() else { return };
+        if on {
+            mega.pick(Owner::Host);
+        } else {
+            mega.unpick(Owner::Host);
+            if guest_asks {
+                mega.pick(Owner::Guest); // (its pick had come second)
+            }
+        }
+    }
+
+    /// The battle's one Mega Evolution is the partner's (a battle together): our button is off.
+    pub fn mega_taken(&self) -> bool {
+        self.remote.as_ref().is_some_and(|r| r.mega_is(Owner::Guest))
     }
 
     /// The guest's connection dropped (`away`: it may come back, and then asks to resume). While
@@ -478,7 +567,7 @@ impl<'e> Host<'e> {
     /// What a guest that hasn't ended this battle still needs of it, once our own game's end has gone
     /// out. `None` = it didn't come to an end (given up), or the guest is gone for good.
     pub fn into_guest_rest(mut self) -> Option<GuestRest> {
-        let affixes = self.guest_affix_text();
+        let affixes = self.guest_affix_text().map(|(text, _)| text);
         let r = self.remote.take()?;
         if r.gone || !r.stream.ended() {
             return None;
@@ -597,6 +686,9 @@ impl<'e> Host<'e> {
             }
             ACMD_CHOOSE => {
                 r.guest_mega_live = 0; // (a new choice: its Mega buttons start off)
+                if let Some(mega) = r.mega.as_mut() {
+                    mega.settle(false); // (a pick no choice was made with)
+                }
                 r.choose_seq = if r.absent() {
                     None // the guest's Pokémon idle this turn
                 } else {
@@ -1046,6 +1138,9 @@ impl<'e> Host<'e> {
         for client in 0..2u8 {
             for (place, m) in snap.mons[usize::from(client)].iter().enumerate() {
                 let read = self.read_mon(m)?;
+                if read.party.egg {
+                    continue;
+                }
                 plan.add(&self.data.lookup, &read.mon, client, place as u8, VS_LEVEL);
             }
         }
@@ -1090,18 +1185,14 @@ impl<'e> Host<'e> {
             return;
         }
         let Some(p) = self.pick.as_ref().filter(|p| p.previewing) else { return };
-        let shown = |r: &Read, own: bool| super::PreviewMon {
-            species: r.party.species,
-            form: r.party.form,
-            level: if self.remote.as_ref().is_some_and(|x| x.level50) { VS_LEVEL } else { r.party.level },
-            gender: r.party.gender,
-            item: if own { r.party.item } else { 0 },
-            hp: if own { r.party.hp } else { 0 },
-            max_hp: if own { r.mon.max_hp as u16 } else { 0 },
+        let level50 = self.remote.as_ref().is_some_and(|r| r.level50);
+        let shown = |r: &Read, own: bool| {
+            let mon = super::PreviewMon::of(r, own);
+            if level50 && !mon.egg { super::PreviewMon { level: VS_LEVEL, ..mon } } else { mon }
         };
         let preview = super::TeamPreview {
             waiting: true,
-            pick: p.parties[1].len().min(PICK_FOUR),
+            pick: pick_count(&p.parties[1]),
             ours: p.parties[1].iter().map(|r| shown(r, true)).collect(),
             theirs: p.parties[0].iter().map(|r| shown(r, false)).collect(),
             picked: Vec::new(),
@@ -1119,20 +1210,11 @@ impl<'e> Host<'e> {
             && self.pick.as_ref().is_some_and(|p| p.previewing)
     }
 
-    /// VS: the guest's picks when they fit (else the first ones), for seat 1.
-    pub(super) fn remote_guest_picks(&mut self, count: usize, len: usize) -> Option<Vec<usize>> {
+    /// VS: the guest's picks as its screen sent them (`None` = none came), for seat 1. The outer
+    /// `None`: not a VS battle.
+    pub(super) fn remote_guest_picks(&self) -> Option<Option<Vec<usize>>> {
         let r = self.remote.as_ref().filter(|r| r.kind == RemoteKind::Versus)?;
-        match r.guest_picks.clone() {
-            Some(p) if p.len() == count && p.iter().all(|&k| k < len) => Some(p),
-            Some(p) => {
-                self.log.push(format!("VS: the guest's picks {p:?} don't fit: the first {count}"));
-                Some((0..count).collect())
-            }
-            None => {
-                self.log.push(format!("VS: no picks from the guest: the first {count}"));
-                Some((0..count).collect())
-            }
-        }
+        Some(r.guest_picks.clone())
     }
 
     /// VS: the guest's arrange (the same picks, its own client numbers: it is client 0).
@@ -1180,12 +1262,24 @@ impl<'e> Host<'e> {
         // (the guest's Pokémon are on the player's side: the run's refusal is theirs too; a VS
         // battle never has a run)
         self.refuse_run_items(&mut guest_acts)?;
-        let guest_mega: Vec<bool> =
-            (0..3).map(|n| guest.as_ref().is_some_and(|a| a.mega & (1 << n) != 0)).collect();
-        let host_mega = self.mega.to_vec();
+        let tr = self.tr.as_ref().context("no translator")?;
+        let gtr = self.remote.as_ref().and_then(|r| r.tr.as_ref()).context("no guest view")?;
+        let guest_name = if self.together() { "ally" } else { "foe" };
+        let notes = [
+            self.refuse_egg_items(tr, "me", &mut ours)?,
+            self.refuse_egg_items(gtr, guest_name, &mut guest_acts)?,
+        ];
+        self.log.extend(notes.into_iter().flatten());
+        let r = self.remote.as_ref().context("not shared")?;
+        let guest_buttons =
+            guest.as_ref().filter(|_| r.mega_allowed(Owner::Guest)).map_or_default(|a| a.mega);
+        let guest_mega: Vec<bool> = (0..3).map(|n| guest_buttons & (1 << n) != 0).collect();
+        let host_mega = if r.mega_allowed(Owner::Host) { self.mega } else { [false; 3] };
         self.mega = [false; 3];
         let tr = self.tr.as_ref().context("no translator")?;
         let gtr = self.remote.as_ref().and_then(|r| r.tr.as_ref()).context("no guest view")?;
+        self.log.extend(unknown_picks(tr, "me", &ours));
+        self.log.extend(unknown_picks(gtr, if self.together() { "ally" } else { "foe" }, &guest_acts));
         if self.together() {
             let request = self.request("me");
             let host_active = tr.player("me").map_or(0, |p| p.active.len());
@@ -1226,7 +1320,10 @@ impl<'e> Host<'e> {
                 self.log.push("the guest is away: its Pokémon pass".to_owned());
             }
             if waiting.iter().any(|w| w == "me") && !choice.is_empty() {
-                self.choose("me", &choice, true)?;
+                let taken = self.choose("me", &choice, true)?;
+                if let Some(mega) = self.remote.as_mut().and_then(|r| r.mega.as_mut()) {
+                    mega.settle(taken.contains(",mega"));
+                }
             }
             if waiting.iter().any(|w| w == "foe") {
                 self.choose_foe("foe", foe_ai)?;
@@ -1515,13 +1612,19 @@ impl<'e> Host<'e> {
             let (pos, flags) = super::caught_end(result, &host_catches);
             (host_pos, host_flags) = (pos, host_flags | flags);
         }
+        // (one Mew taught a move: its game takes the moves from the party data too, with the engine's PP)
+        let mut taught: Vec<Option<EndMon>> = Vec::new();
+        for &(_, host_view) in &guest_catches {
+            let end = host_view.filter(|hc| self.wild_sets.is_taught(hc.ident));
+            taught.push(end.map(|hc| self.caught_mon(hc)).transpose()?);
+        }
         let r = self.remote.as_ref().context("not shared")?;
         let mut guest_end_mons = guest_mons;
         let mut guest_flags = END_COPY_CLIENTS | guest_flags;
         let mut guest_pos = 6;
         let mut guest_result = if caught && guest_catches.is_empty() { RESULT_WON } else { result };
         if let Some(gtr) = r.tr.as_ref().filter(|_| !guest_catches.is_empty()) {
-            for &(c, host_view) in &guest_catches {
+            for (&(c, host_view), taught) in guest_catches.iter().zip(taught) {
                 // its HP as the host's view tracked it (the engine's), its ID the guest's
                 let hp = host_view
                     .and_then(|hc| {
@@ -1533,12 +1636,8 @@ impl<'e> Host<'e> {
                     .map_or(1, |m| m.hp);
                 let ident =
                     gtr.players.get(c.player).and_then(|p| p.mons.get(c.mon)).map_or(c.ident, |m| m.ident);
-                guest_end_mons.push(EndMon {
-                    id: ident as u8,
-                    flags: END_MON_HP,
-                    hp: hp as u16,
-                    ..Default::default()
-                });
+                let end = taught.unwrap_or(EndMon { flags: END_MON_HP, ..Default::default() });
+                guest_end_mons.push(EndMon { id: ident as u8, hp: hp as u16, ..end });
             }
             let ours: Vec<Caught> = guest_catches.iter().map(|&(c, _)| c).collect();
             let (pos, flags) = super::caught_end(result, &ours);
@@ -1598,6 +1697,9 @@ impl Host<'_> {
         for a in after {
             let Some(k) = slots.iter().position(|&s| s == a.slot) else { continue };
             let (Some(mon), Some(start)) = (player.mons.get(k), starts.get(k)) else { continue };
+            if start.egg {
+                continue; // (as in `Host::end`)
+            }
             let pp = a.end_pp(&start.moves);
             let used = host_ids.and_then(|ids| ids.get(k)).copied().unwrap_or(mon.ident);
             let item = match a.item {
@@ -1660,7 +1762,8 @@ fn first_able(player: &Player, places: usize, map: &[usize]) -> String {
 /// Lines without the EXP of the other game's Pokémon (`player` = the translator name of the
 /// partner's): the partner's own game shows its level-ups; on ours its client is an ally AI,
 /// which the game's own server never gives EXP. The level-ups that follow go too, and a `split`
-/// pair (private + public line) goes whole.
+/// pair (private + public line) goes whole. The moves learned stay: they show nothing, and both
+/// views keep the partner's moves (`04 SubtractPP` names a slot).
 fn drop_partner_exp(lines: &[String], player: &str) -> Vec<String> {
     // `Name,player` or `Name,player,2`: the player is the last part, or the one before a number
     let mine = |l: &Line| {
@@ -1685,11 +1788,8 @@ fn drop_partner_exp(lines: &[String], player: &str) -> Vec<String> {
                 dropping = Some(this_mon.clone());
                 true
             }
-            "levelup" | "sethp" | "learnedmove" | "didnotlearnmove"
-                if dropping.as_deref() == Some(this_mon.as_str()) =>
-            {
-                true
-            }
+            "levelup" | "sethp" | "didnotlearnmove" if dropping.as_deref() == Some(this_mon.as_str()) => true,
+            "learnedmove" if dropping.as_deref() == Some(this_mon.as_str()) => false,
             _ => {
                 dropping = None;
                 false
@@ -1713,4 +1813,64 @@ fn flip_sides(line: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("|")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{AffixNumbers, AffixShown};
+
+    /// Pokémon 0-5 and 6-11, eight affixes each, with `detail` letters in every number's sentence.
+    fn view(detail: usize) -> Vec<AffixShown> {
+        let numbers =
+            AffixNumbers { name: "the Swift III".into(), detail: "a".repeat(detail), ..Default::default() };
+        (0..12)
+            .map(|id| AffixShown {
+                id,
+                rarity: 4,
+                affixes: vec!["the Swift".into(); 8],
+                numbers: vec![numbers.clone(); 8],
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    /// The Pokémon that came with numbers, after checking that every name and tier did.
+    fn numbered(text: &str) -> Vec<u32> {
+        assert!(text.len() <= crate::wire::MAX_BODY, "{} bytes", text.len());
+        let Body::Affixes { view, .. } = Body::from_text(text).unwrap() else { panic!("{text}") };
+        assert_eq!(view.len(), 12);
+        assert!(view.iter().all(|mon| mon.rarity == 4 && mon.affixes.len() == 8));
+        view.iter().filter(|mon| !mon.numbers.is_empty()).map(|mon| mon.id).collect()
+    }
+
+    /// The partner's EXP and level-ups go from our view; the move it learned stays, and what comes
+    /// after it still goes.
+    #[test]
+    fn the_partners_learned_moves_stay_without_its_exp() {
+        let lines: Vec<String> = [
+            "exp|mon:Pidgey,ally,1|exp:50",
+            "levelup|mon:Pidgey,ally,1|level:9",
+            "learnedmove|mon:Pidgey,ally,1|move:Gust",
+            "levelup|mon:Pidgey,ally,1|level:10",
+            "exp|mon:Tepig,me,1|exp:50",
+        ]
+        .map(String::from)
+        .into();
+        assert_eq!(drop_partner_exp(&lines, "ally"), [lines[2].clone(), lines[4].clone()]);
+    }
+
+    /// Affix numbers too many for one message: the partner's are left out first, then all; the
+    /// names and the tiers always arrive.
+    #[test]
+    fn numbers_that_dont_fit_are_left_out_the_partners_first() {
+        let sent =
+            |detail| affix_text(Body::Affixes { view: view(detail), writes: Vec::new(), synced: Vec::new() });
+        let (text, left_out) = sent(10);
+        assert_eq!((numbered(&text), left_out), ((0..12).collect(), None), "all of it fits");
+        let (text, left_out) = sent(120);
+        assert_eq!((numbered(&text), left_out), ((0..6).collect(), Some("the partner's")));
+        let (text, left_out) = sent(400);
+        assert_eq!((numbered(&text), left_out), (Vec::new(), Some("anyone's")));
+    }
 }

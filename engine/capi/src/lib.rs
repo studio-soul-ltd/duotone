@@ -41,14 +41,19 @@ pub use ondevice::*;
 // docs/GAME_DATA_READER.md).
 pub mod reader;
 pub use reader::*;
-// What the scene handles (duo_opening_*, duo_island_*) share: loading on a thread, the ROM's
+// What the scene handles (duo_opening_*, duo_island_*, duo_room_*) share: loading on a thread, the ROM's
 // bytes, the app's GL functions.
+mod wardrobe;
 mod worker;
 pub use worker::DuoGlLoader;
 // The opening scene (duo_opening_*: a timeline drawn over the town read from the ROM's bytes;
 // docs/OPENING_SCENE_PLAN.md, docs/MAP_STUDIO.md "The flyview crate").
 pub mod opening;
 pub use opening::*;
+// The view out of a gate's open end (duo_outlook_*: the place its door leads to, one picture;
+// docs/WORLD_EFFECTS.md "Light in rooms").
+pub mod outlook;
+pub use outlook::*;
 // The EV ceiling for the app's stat training (duo_ev_*: the host's badge-paced number and the
 // shared 252 / 510 rule; docs/POCKET_DIMENSION.md "Built: the EV ceiling").
 pub mod evs;
@@ -69,6 +74,14 @@ pub use exp_candies::*;
 // the Pokémon's battle pictures read from the ROM's bytes; docs/POCKET_DIMENSION.md).
 pub mod island;
 pub use island::*;
+// The dressing room (duo_room_*: the room a Pokémon is dressed in, drawn from the game's own models
+// read from the ROM's bytes; docs/DRESS_UP.md "The room").
+pub mod room;
+pub use room::*;
+// A place of the game behind a page (duo_place_*: a zone with its people, seen by a camera the app
+// moves; docs/EMULATOR_BATTLE_UI.md "The place behind the team preview").
+pub mod place;
+pub use place::*;
 // The cart's ROM bytes lent to loaders on other threads (duo_rom_lease_*: ended before the cart
 // goes, waiting for any reader; docs/POCKET_DIMENSION.md "Built: the island screen").
 pub mod rom_lease;
@@ -119,6 +132,27 @@ pub use link::*;
 // A dungeon run's effects (duo_run_*: the draw, the card's words; docs/DUNGEON_REVAMP.md).
 pub mod runs;
 pub use runs::*;
+// The gates' live lines (duo_boards_*: what the feed says is on now, as the game's mailbox keeps it; docs/GATE_BOARDS.md).
+pub mod boards;
+pub use boards::*;
+// Gifts from the account service (duo_gifts_*: the next step, and the order the game carries out; docs/GIFTS_PLAN.md).
+pub mod gifts;
+pub use gifts::*;
+// The daily Rifts (duo_rift_*: the day's Rift for the player the game asks for; docs/RIFTS_PLAN.md).
+pub mod rift;
+pub use rift::*;
+// The follower Pokémon's finds (duo_follower_*: when it runs off and what it leads to; docs/FOLLOWERS_PLAN.md).
+pub mod follower;
+pub use follower::*;
+// The outfit props of a dungeon's run (duo_run_props; docs/DRESS_UP_PLAN.md).
+pub mod prop_finds;
+pub use prop_finds::*;
+// The game's screen parts and fonts for the app's own menus (duo_screen_art_*; docs/UI_LOOK_BUILD.md).
+pub mod screen_art;
+pub use screen_art::*;
+// What kind each item is, for the Bag's and the Shop's filters (duo_item_kind; docs/ITEMS.md "The kinds").
+pub mod item_kinds;
+pub use item_kinds::*;
 
 // Rust note: `extern crate` names a dependency we never call from Rust. It makes sure the co-op
 // client's `#[no_mangle]` C functions end up in this library for melonDS (see Cargo.toml).

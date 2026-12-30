@@ -345,6 +345,7 @@ uniform sampler2D duo_texture;
 uniform int duo_textured;
 uniform int duo_poly_mode;
 uniform int duo_lit;
+uniform vec3 duo_hour_light;   // the hour's light on lit materials (midday: 1)
 uniform int duo_pass;          // 0 opaque pass, 1 translucent pass, 2 x-ray (editor markers)
 // The texture's colour at another place `uv` (white when untextured): a hook looking round its pixel.
 vec4 duo_texel_at(vec2 uv) { return duo_textured != 0 ? texture(duo_texture, uv) : vec4(1.0); }
@@ -361,7 +362,7 @@ vec4 duo_ds_colour(DuoFragment f) {
     if (f.lit) {
         vec3 n = length(v_normal) > 0.5 ? normalize(v_normal) : f.normal;
         float k = max(dot(n, normalize(vec3(0.35, 1.0, 0.55))), 0.0);
-        v.rgb *= 0.55 + 0.45 * k;
+        v.rgb *= (0.55 + 0.45 * k) * duo_hour_light;
     }
     if (!f.textured) return v;
     if (f.poly_mode == 1) return vec4(f.texel.rgb * f.texel.a + v.rgb * (1.0 - f.texel.a), v.a);

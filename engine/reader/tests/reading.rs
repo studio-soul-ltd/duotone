@@ -35,7 +35,13 @@ fn snivy() -> PartyMon {
         experience: 1_800,
         ball: 4,
         banked_exp: 320,
-        affixes: Affixes { rarity: 3, ids: vec![1, 19], veteran_type: Some(9) },
+        affixes: Affixes {
+            rarity: 3,
+            ids: vec![1, 19],
+            grades: vec![],
+            veteran_type: Some(9),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }

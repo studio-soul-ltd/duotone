@@ -1,0 +1,54 @@
+{
+ "_": "Made-up affixes and the battle_data.tsv lines both writers make of them: tests/test_affix_lines.py (tools/gen_battle_data.py) and engine/ondevice/src/battle_data.rs.",
+ "affixes": [
+  {
+   "id": 1,
+   "kind": "prefix",
+   "weight": "rare",
+   "name": "Neither",
+   "text": "One line of words."
+  },
+  {
+   "id": 2,
+   "kind": "prefix",
+   "name": "Titled",
+   "text": "One line of words.",
+   "subtitle": "Dialga's Champion"
+  },
+  {
+   "id": 3,
+   "kind": "suffix",
+   "weight": "uncommon",
+   "name": "Broken",
+   "text": "First line,\nsecond  line.\nThird."
+  },
+  {
+   "id": 4,
+   "kind": "suffix",
+   "name": "the %type% Both",
+   "text": "First line,\nsecond line.",
+   "subtitle": "The  fast\tone"
+  },
+  {
+   "id": 5,
+   "kind": "suffix",
+   "name": "Empty title",
+   "text": "Words.",
+   "subtitle": ""
+  },
+  {
+   "id": 6,
+   "kind": "suffix",
+   "name": "Gone",
+   "text": "Words.",
+   "retired": true
+  }
+ ],
+ "lines": [
+  "A\t1\tprefix\trare\tNeither\tOne line of words.",
+  "A\t2\tprefix\tcommon\tTitled\tOne line of words.\tDialga's Champion",
+  "A\t3\tsuffix\tuncommon\tBroken\tFirst line,\\nsecond line.\\nThird.",
+  "A\t4\tsuffix\tcommon\tthe %type% Both\tFirst line,\\nsecond line.\tThe fast one",
+  "A\t5\tsuffix\tcommon\tEmpty title\tWords."
+ ]
+}

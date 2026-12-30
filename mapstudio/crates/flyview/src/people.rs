@@ -11,7 +11,7 @@ use crate::model::{Texture, TILE_UNITS};
 use crate::plan::Extra;
 use crate::vec3::V3;
 use mapmodel::overworld::OverworldSprite;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// One person a zone's events place.
@@ -31,6 +31,51 @@ pub struct Person {
     pub x: i32,
     /// Tile down.
     pub z: i32,
+    /// Its hide flag: while the game has this story flag set, the character isn't there
+    /// (0 = always there).
+    pub flag: u16,
+}
+
+impl Person {
+    /// `zone`'s character `n`.
+    pub fn of(zone: u32, n: &mapfmt::Npc) -> Person {
+        Person {
+            zone,
+            id: n.id,
+            model: n.model,
+            movement: n.movement,
+            facing: n.facing,
+            x: n.x as i32,
+            z: n.z as i32,
+            flag: n.flag,
+        }
+    }
+
+    /// Is it there while the story flags `set` are set (all others clear)?
+    pub fn is_there(&self, set: &[u16]) -> bool {
+        self.flag == 0 || !set.contains(&self.flag)
+    }
+}
+
+/// Everyone who stands on somebody else's tile, one sentence a tile. The game's events files do
+/// this for characters a script swaps with their hide flags (a Gym Leader before and after the
+/// battle: the picture's `flags_set` should name one) and for a few groups that share one
+/// flag or have none (probably moved by a script: leave them out, or keep them out of the
+/// picture). Zones drawn together share their tiles' numbers, so people of two zones count too.
+pub fn shared_tiles(people: &[Person]) -> Vec<String> {
+    let mut by_tile: BTreeMap<(i32, i32), Vec<&Person>> = BTreeMap::new();
+    for p in people {
+        by_tile.entry((p.x, p.z)).or_default().push(p);
+    }
+    let named = |p: &&Person| format!("zone {} id {} (hide flag {:#x})", p.zone, p.id, p.flag);
+    by_tile
+        .iter()
+        .filter(|(_, on)| on.len() > 1)
+        .map(|((x, z), on)| {
+            let who: Vec<String> = on.iter().map(named).collect();
+            format!("{} of the town's people share tile ({x}, {z}): {}", on.len(), who.join(", "))
+        })
+        .collect()
 }
 
 /// Walkers for the zones' people, then the plan's extras; each with its offset in seconds.
@@ -314,9 +359,19 @@ mod tests {
         }
     }
 
+    /// Two zones drawn together have one set of tiles; a group with one flag is named too.
+    #[test]
+    fn a_shared_tile_is_named_across_zones_and_flags() {
+        let p = |zone, id, x, flag| Person { zone, id, model: 7, movement: 0, facing: 1, x, z: 3, flag };
+        let said = shared_tiles(&[p(1, 0, 2, 0), p(2, 0, 2, 0), p(1, 1, 5, 9), p(1, 2, 5, 9), p(1, 3, 6, 9)]);
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].contains("zone 1 id 0") && said[0].contains("zone 2 id 0"), "{said:?}");
+        assert!(said[1].contains("tile (5, 3)"), "{said:?}");
+    }
+
     #[test]
     fn people_stand_on_the_ground() {
-        let people = [Person { zone: 1, id: 0, model: 7, movement: 14, facing: 1, x: 2, z: 3 }];
+        let people = [Person { zone: 1, id: 0, model: 7, movement: 14, facing: 1, x: 2, z: 3, flag: 0 }];
         let w = walkers(&people, &[]);
         assert_eq!(w[0].0.home, (2, 3));
         let pic = Arc::new(Texture { name: "p".into(), width: 2, height: 2, rgba: vec![255; 16] });
@@ -355,7 +410,7 @@ mod tests {
     fn extra_walkers_need_walking_frames_and_floor() {
         let extra = Extra { model: 9, path: vec![[1.0, 5.0], [8.0, 5.0]], speed: 3.75, offset: 0.0 };
         // one townsperson first, so the extra is walker 1 but extra 0 (its number in the file)
-        let people = [Person { zone: 1, id: 0, model: 7, movement: 14, facing: 1, x: 2, z: 3 }];
+        let people = [Person { zone: 1, id: 0, model: 7, movement: 14, facing: 1, x: 2, z: 3, flag: 0 }];
         let w = walkers(&people, std::slice::from_ref(&extra));
         let e = Crowd::new(w.clone(), 1, |_| None).err().expect("no frames: refused");
         assert!(e.starts_with("extra 0 (model 9) has no walking frames"), "{e}");

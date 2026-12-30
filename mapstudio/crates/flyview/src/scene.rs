@@ -93,10 +93,12 @@ impl Block {
 pub struct Scene {
     /// Every block of every zone, zone by zone, row by row.
     pub blocks: Vec<Block>,
-    /// The zones' people, zone by zone (the events files' order).
+    /// The zones' people, zone by zone (the events files' order): everyone the files place, also
+    /// who is hidden by a story flag ([`crate::flyover::Flyover::new`] leaves those out).
     pub people: Vec<Person>,
     /// Models drawn only in a flight, placed in the world (origin 0): the plan's scenery
-    /// ([`crate::scenery`]; no tiles, nobody stands on them). Empty unless the reader adds it.
+    /// ([`crate::scenery`]), and the zones' landmarks ([`crate::landmarks`]); no tiles, nobody
+    /// stands on them. Empty unless the reader adds them.
     pub scenery: Vec<Arc<Model>>,
     /// The buildings' doors, drawn shut by [`Scene::models`] (not part of the blocks' models;
     /// an opening takes out the ones it opens and draws them itself: [`crate::door`]).
@@ -125,6 +127,7 @@ impl Scene {
         archives.season = plan.season;
         let mut scene = archives.scene(&plan.zones)?;
         scene.add_scenery(plan, |map, zone| archives.model(map, zone))?;
+        scene.scenery.extend(crate::landmarks::read(rom, &plan.zones)?);
         scene.add_swarm(plan, effects)?;
         scene.add_battlers(plan, rom)?;
         Ok(scene)
@@ -261,7 +264,7 @@ impl Scene {
 }
 
 /// The ROM's archives a scene reads, each opened once (in place).
-struct Archives<'a> {
+pub(crate) struct Archives<'a> {
     headers: Vec<mapfmt::ZoneHeader>,
     matrices: NarcView<'a>,
     maps: NarcView<'a>,
@@ -272,11 +275,11 @@ struct Archives<'a> {
     /// The map replace table's season entries ([`crate::season`]).
     swaps: Vec<SeasonSwap>,
     /// The season drawn (spring unless a plan says otherwise: [`Scene::read_plan`]).
-    season: Season,
+    pub(crate) season: Season,
 }
 
 impl<'a> Archives<'a> {
-    fn open<B: AsRef<[u8]>>(rom: &'a Rom<B>) -> Result<Archives<'a>, String> {
+    pub(crate) fn open<B: AsRef<[u8]>>(rom: &'a Rom<B>) -> Result<Archives<'a>, String> {
         let narc = |p: &str| rom.narc_view(p).map_err(|e| format!("{p}: {e}"));
         let table = narc(paths::ZONE_HEADERS)?;
         let headers = mapfmt::zone_headers(table.file(0).ok_or("the zone header archive is empty")?)
@@ -316,6 +319,11 @@ impl<'a> Archives<'a> {
         zone_pack(self.areas(), h, self.season)
     }
 
+    /// Is `zone` under the open sky (its area says so)?
+    pub(crate) fn outdoors(&self, zone: u32) -> bool {
+        self.header(zone).ok().and_then(|h| self.pack_key(h)).is_some_and(|k| k.outdoors)
+    }
+
     fn header(&self, zone: u32) -> Result<&mapfmt::ZoneHeader, String> {
         self.headers.get(zone as usize).ok_or(format!("no zone {zone}"))
     }
@@ -346,46 +354,81 @@ impl<'a> Archives<'a> {
         Ok(self.model_of(&self.map(map_file)?, self.header(zone)?))
     }
 
+    /// Adds one block of `zone` (map file `map_file` in its matrix) to a scene, with its buildings
+    /// and their doors.
+    fn add_block(
+        &self,
+        scene: &mut Scene,
+        zone: u32,
+        (bx, bz): (usize, usize),
+        map_file: u32,
+    ) -> Result<(), String> {
+        let h = self.header(zone)?;
+        let map_file = map_in(&self.swaps, h.matrix(), map_file, self.season);
+        let map = self.map(map_file)?;
+        let tiles = grid(&map);
+        let heights = heights(&map, self.terrain.as_ref()).unwrap_or_else(|| vec![0.0; tiles.tiles.len()]);
+        let surface = Surface::of(&map, self.terrain.as_ref());
+        let model = self.model_of(&map, h);
+        if let (Some(packs), Some(key)) = (self.packs.as_ref(), self.pack_key(h)) {
+            for e in &map.buildings {
+                if let Some(kit) = packs.door(key, e.id()) {
+                    scene.doors.push(SceneDoor { block: scene.blocks.len(), spot: Spot::of(e), kit });
+                }
+            }
+        }
+        scene.blocks.push(Block { zone, bx, bz, map_file, tiles, heights, surface, model });
+        Ok(())
+    }
+
+    /// The blocks of `zone`'s matrix that touch the square from `lo` to `hi` (world units, x and z), each
+    /// drawn as its own zone draws it: a place seen from a point, whichever zones it is made of.
+    /// Nobody stands in it.
+    pub(crate) fn around(&self, zone: u32, lo: [f32; 2], hi: [f32; 2]) -> Result<Scene, String> {
+        let m = self.matrix(zone)?;
+        let mut scene = Scene::default();
+        let side = BLOCK_TILES as f32 * TILE_UNITS;
+        for (i, &map_file) in m.maps.iter().enumerate().filter(|(_, map)| **map != NO_MAP) {
+            let at = (i % usize::from(m.width.max(1)), i / usize::from(m.width.max(1)));
+            let (x, z) = (at.0 as f32 * side, at.1 as f32 * side);
+            if x >= hi[0] || z >= hi[1] || x + side <= lo[0] || z + side <= lo[1] {
+                continue;
+            }
+            let of = m.zones.as_ref().and_then(|z| z.get(i)).copied().unwrap_or(zone);
+            // (a block of a zone the headers don't have: drawn as the asked one's)
+            let of = if (of as usize) < self.headers.len() { of } else { zone };
+            self.add_block(&mut scene, of, at, map_file)?;
+        }
+        Ok(scene)
+    }
+
+    /// `zone`'s events (its doors among them).
+    pub(crate) fn events_of(&self, zone: u32) -> Result<mapfmt::ZoneEvents, String> {
+        let file = self.header(zone)?.events() as usize;
+        let e = self.events.file(file).ok_or(format!("no events file {file}"))?;
+        mapfmt::ZoneEvents::parse(e).map_err(|e| format!("events file {file}: {e}"))
+    }
+
+    fn matrix(&self, zone: u32) -> Result<mapfmt::Matrix, String> {
+        let n = self.header(zone)?.matrix();
+        let m = self.matrices.file(n as usize).ok_or(format!("no matrix {n}"))?;
+        mapfmt::Matrix::parse(m).map_err(|e| format!("matrix {n}: {e}"))
+    }
+
     /// The zones' blocks and people.
     fn scene(&self, zones: &[u32]) -> Result<Scene, String> {
         let mut scene = Scene::default();
         for &zone in zones {
-            let h = self.header(zone)?;
-            let m = self.matrices.file(h.matrix() as usize).ok_or(format!("no matrix {}", h.matrix()))?;
-            let m = mapfmt::Matrix::parse(m).map_err(|e| format!("matrix {}: {e}", h.matrix()))?;
+            let m = self.matrix(zone)?;
             let before = scene.blocks.len();
             for (bx, bz, map_file) in zone_blocks(m.width as usize, &m.maps, m.zones.as_deref(), zone) {
-                let map_file = map_in(&self.swaps, h.matrix(), map_file, self.season);
-                let map = self.map(map_file)?;
-                let tiles = grid(&map);
-                let heights =
-                    heights(&map, self.terrain.as_ref()).unwrap_or_else(|| vec![0.0; tiles.tiles.len()]);
-                let surface = Surface::of(&map, self.terrain.as_ref());
-                let model = self.model_of(&map, h);
-                if let (Some(packs), Some(key)) = (self.packs.as_ref(), self.pack_key(h)) {
-                    for e in &map.buildings {
-                        if let Some(kit) = packs.door(key, e.id()) {
-                            scene.doors.push(SceneDoor { block: scene.blocks.len(), spot: Spot::of(e), kit });
-                        }
-                    }
-                }
-                scene.blocks.push(Block { zone, bx, bz, map_file, tiles, heights, surface, model });
+                self.add_block(&mut scene, zone, (bx, bz), map_file)?;
             }
             if scene.blocks.len() == before {
                 return Err(format!("zone {zone} has no map blocks"));
             }
-            let file = h.events() as usize;
-            let e = self.events.file(file).ok_or(format!("no events file {file}"))?;
-            let e = mapfmt::ZoneEvents::parse(e).map_err(|e| format!("events file {file}: {e}"))?;
-            scene.people.extend(e.npcs.iter().map(|n| Person {
-                zone,
-                id: n.id,
-                model: n.model,
-                movement: n.movement,
-                facing: n.facing,
-                x: n.x as i32,
-                z: n.z as i32,
-            }));
+            let e = self.events_of(zone)?;
+            scene.people.extend(e.npcs.iter().map(|n| Person::of(zone, n)));
         }
         Ok(scene)
     }

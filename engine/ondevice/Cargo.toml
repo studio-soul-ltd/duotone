@@ -8,11 +8,18 @@ license.workspace = true
 [dependencies]
 # Nitro models to glTF (our trimmed copy of apicula, 0BSD: ../vendor/apicula)
 apicula = { path = "../vendor/apicula" }
+# Black 2's 3D models, read and drawn (Map Studio's; engine/capi's flyview brings it into the app anyway)
+mapmodel = { path = "../../mapstudio/crates/mapmodel" }
 # zlib for our PNGs (pure Rust; the same one apicula's PNG writer uses)
 miniz_oxide = "=0.7.4"
 # the base ROM's fingerprint (SHA-1; tiny, no dependencies)
 sha1_smol = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[features]
+# screen_art::toy, a tiny made-up ROM, for the tests of the crates that use this one
+toy-rom = []
 
 # Stricter clippy checks (chosen 2026-12-06, docs/QUALITY.md "Strict rules"; the same list in
 # every engine crate: see the workspace's Cargo.toml for why it isn't shared)

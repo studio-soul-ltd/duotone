@@ -1,0 +1,827 @@
+{
+  "avenger": {
+    "condition": {
+      "callbacks": {
+        "on_after_move": [
+          "if $effect_state.avenge:",
+          [
+            "$effect_state.avenge = false"
+          ]
+        ],
+        "on_ally_faint": [
+          "require $effect_state.target.hp > 0 else return",
+          "$effect_state.avenge = true",
+          "log_activate: $effect_state.target with_target"
+        ],
+        "on_modify_damage": [
+          "if $effect_state.avenge:",
+          [
+            "return $damage * 3/2"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix avenger",
+    "no_copy": true
+  },
+  "bodyguard": {
+    "condition": {
+      "callbacks": {
+        "on_any_base_power": [
+          "require $source != $effect_state.target and func_call(is_ally: $source $effect_state.target) else return",
+          "require $effect_state.target.active and $effect_state.target.hp > 0 else return",
+          "if !$effect_state.shown:",
+          [
+            "$effect_state.shown = true",
+            "log_activate: $effect_state.target with_target"
+          ],
+          "return $base_power * 11/10"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix bodyguard",
+    "no_copy": true
+  },
+  "brawler": {
+    "condition": {
+      "callbacks": {
+        "on_source_base_power": [
+          "if func_call(move_makes_contact: $move):",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $base_power * 6/5"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix brawler",
+    "no_copy": true
+  },
+  "cobalion": {
+    "condition": {
+      "callbacks": {
+        "on_source_modify_damage": [
+          "require !$effect_state.used else return",
+          "require $target == $effect_state.target else return",
+          "require func_call(type_modifier_against_target: $move $target) > 0 else return",
+          "$effect_state.used = true",
+          "log_activate: $target with_target",
+          "return $damage * 1/2"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix cobalion",
+    "no_copy": true
+  },
+  "cresselia": {
+    "condition": {
+      "callbacks": {
+        "on_residual": [
+          "require $target.hp > 0 and $target.hp < $target.max_hp else return",
+          "if !$effect_state.shown:",
+          [
+            "$effect_state.shown = true",
+            "log_activate: $effect_state.target with_target"
+          ],
+          "heal: $target expr($target.base_max_hp / 16)"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix cresselia",
+    "no_copy": true
+  },
+  "darkrai": {
+    "condition": {
+      "callbacks": {
+        "on_source_after_add_volatile": [
+          "if $volatile.id == yawn and $effect.is_defined and $effect.id == affixdarkrai:",
+          [
+            "log_activate: $effect_state.target with_target"
+          ]
+        ],
+        "on_use_move": [
+          "require $move.category != status else return",
+          "$added_secondary = func_call(secondary_hit_effect)",
+          "$added_secondary.chance = 1/10",
+          "$added_secondary.target = func_call(hit_effect)",
+          "$added_secondary.target.volatile_status = yawn",
+          "$added_secondary.source_effect = $this.id",
+          "add_secondary_effect_to_move: $move $added_secondary"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix darkrai",
+    "no_copy": true
+  },
+  "dialga": {
+    "condition": {
+      "callbacks": {
+        "on_switch_in": [
+          "$first = true",
+          "foreach $foe in func_call(adjacent_foes: $mon):",
+          [
+            "if $first:",
+            [
+              "log_activate: $mon with_target",
+              "$first = false"
+            ],
+            "boost: $foe 'spe:-1'"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix dialga",
+    "no_copy": true
+  },
+  "duelist": {
+    "condition": {
+      "callbacks": {
+        "on_modify_damage": [
+          "$left = 0",
+          "foreach $foe in func_call(all_foes: $user):",
+          [
+            "if $foe.hp > 0:",
+            [
+              "$left = $left + 1"
+            ]
+          ],
+          "if $left == 1:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 13/10"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix duelist",
+    "no_copy": true
+  },
+  "finisher": {
+    "condition": {
+      "callbacks": {
+        "on_modify_damage": [
+          "if $target.hp * 2 < $target.max_hp:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 13/10"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix finisher",
+    "no_copy": true
+  },
+  "giratina": {
+    "condition": {
+      "callbacks": {
+        "on_any_modify_boosts": [
+          "require $effect.is_defined and $effect.is_move else return",
+          "require $effect.source == $effect_state.target and $target != $effect_state.target else return",
+          "require $boosts.def > 0 or $boosts.spd > 0 else return",
+          "if !$effect_state.shown:",
+          [
+            "$effect_state.shown = true",
+            "log_activate: $effect_state.target with_target"
+          ],
+          "if $boosts.def > 0:",
+          [
+            "$boosts.def = 0"
+          ],
+          "if $boosts.spd > 0:",
+          [
+            "$boosts.spd = 0"
+          ],
+          "return $boosts"
+        ],
+        "on_source_modify_accuracy": [
+          "if func_call(get_boost: $target.boosts eva) > 0:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ]
+          ]
+        ],
+        "on_use_move": [
+          "if $move.category != status:",
+          [
+            "$move.ignore_evasion = true"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix giratina",
+    "no_copy": true
+  },
+  "hoarder": {
+    "condition": {
+      "callbacks": {
+        "on_eat_item": [
+          "require !$effect_state.used else return",
+          "require func_call(item_has_flag: $item berry) else return",
+          "$effect_state.used = true",
+          "log_activate: $effect_state.target with_target",
+          "if func_call(item_has_flag: $item damagereducingberry):",
+          [
+            "$effect_state.weaken = true"
+          ],
+          "eat_given_item: $effect_state.target $item.id"
+        ],
+        "on_source_modify_damage": {
+          "priority": -100,
+          "program": [
+            "require $target == $effect_state.target else return",
+            "if $effect_state.weaken:",
+            [
+              "$effect_state.weaken = false",
+              "return $damage * 3/4"
+            ]
+          ]
+        },
+        "on_try_heal": [
+          "require $effect.is_defined and $effect.is_item else return",
+          "require func_call(item_has_flag: $effect berry) else return",
+          "return $damage * 5/4"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix hoarder",
+    "no_copy": true
+  },
+  "hooh": {
+    "condition": {
+      "callbacks": {
+        "on_faint": [
+          "$first = true",
+          "foreach $ally in func_call(adjacent_allies: $effect_state.target):",
+          [
+            "if $ally.hp > 0 and $ally.hp < $ally.max_hp:",
+            [
+              "if $first:",
+              [
+                "log_activate: $effect_state.target with_target",
+                "$first = false"
+              ],
+              "heal: $ally expr($ally.base_max_hp / 4)"
+            ]
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix hooh",
+    "no_copy": true
+  },
+  "jirachi": {
+    "condition": {
+      "callbacks": {
+        "on_damage": {
+          "priority": -40,
+          "program": [
+            "if !$effect_state.used and $target.hp == $target.max_hp and $damage >= $target.hp and $effect.is_move:",
+            [
+              "$effect_state.used = true",
+              "log_activate: $target with_target",
+              "return $target.hp - 1"
+            ]
+          ]
+        }
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix jirachi",
+    "no_copy": true
+  },
+  "kyurem": {
+    "condition": {
+      "callbacks": {
+        "on_use_move": [
+          "require $move.category != status else return",
+          "$added_secondary = func_call(secondary_hit_effect)",
+          "$added_secondary.chance = 1/5",
+          "$added_secondary.target = func_call(hit_effect)",
+          "$added_secondary.target.boosts = func_call(boost_table: 'spe:-1')",
+          "$added_secondary.source_effect = $this.id",
+          "add_secondary_effect_to_move: $move $added_secondary"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix kyurem",
+    "no_copy": true
+  },
+  "landorus": {
+    "condition": {
+      "callbacks": {
+        "on_add_volatile": [
+          "if $volatile.id == flinch:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return false"
+          ]
+        ],
+        "on_drag_out": {
+          "order": 1,
+          "program": [
+            "log_activate: $effect_state.target with_target",
+            "return stopfail"
+          ]
+        },
+        "on_source_modify_damage": [
+          "require $target == $effect_state.target else return",
+          "if $move.type == ground:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 9/10"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix landorus",
+    "no_copy": true
+  },
+  "marksman": {
+    "condition": {
+      "callbacks": {
+        "on_modify_crit_ratio": [
+          "if !func_call(move_makes_contact: $move):",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $crit_ratio + 1"
+          ]
+        ],
+        "on_source_modify_accuracy": [
+          "if !func_call(move_makes_contact: $move):",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $acc * 6/5"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix marksman",
+    "no_copy": true
+  },
+  "medic": {
+    "condition": {
+      "callbacks": {
+        "on_residual": [
+          "foreach $ally in func_call(adjacent_allies: $target):",
+          [
+            "if $ally.hp > 0 and $ally.hp < $ally.max_hp:",
+            [
+              "if !$effect_state.shown:",
+              [
+                "$effect_state.shown = true",
+                "log_activate: $effect_state.target with_target"
+              ],
+              "heal: $ally expr($ally.base_max_hp / 16)"
+            ]
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix medic",
+    "no_copy": true
+  },
+  "meloetta": {
+    "condition": {
+      "callbacks": {
+        "on_source_base_power": [
+          "if $move.category != status and func_call(move_has_flag: $move sound):",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $base_power * 7/5"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix meloetta",
+    "no_copy": true
+  },
+  "opener": {
+    "condition": {
+      "callbacks": {
+        "on_modify_damage": [
+          "if $user.active_turns <= 1:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 13/10"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix opener",
+    "no_copy": true
+  },
+  "palkia": {
+    "condition": {
+      "callbacks": {
+        "on_modify_damage": [
+          "if $move.spread_hit:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 4/3"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix palkia",
+    "no_copy": true
+  },
+  "reshiram": {
+    "condition": {
+      "callbacks": {
+        "on_use_move": [
+          "require $move.category != status else return",
+          "$added_secondary = func_call(secondary_hit_effect)",
+          "$added_secondary.chance = 1/10",
+          "$added_secondary.target = func_call(hit_effect)",
+          "$added_secondary.target.status = brn",
+          "$added_secondary.source_effect = $this.id",
+          "add_secondary_effect_to_move: $move $added_secondary"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix reshiram",
+    "no_copy": true
+  },
+  "scrapper": {
+    "condition": {
+      "callbacks": {
+        "on_after_each_boost": [
+          "require !$effect_state.used else return",
+          "require $source.is_defined and !func_call(is_ally: $target $source) else return",
+          "if $value < 0:",
+          [
+            "$effect_state.used = true",
+            "log_activate: $target with_target",
+            "boost: $target 'atk:1'"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix scrapper",
+    "no_copy": true
+  },
+  "sentinel": {
+    "condition": {
+      "callbacks": {
+        "on_source_modify_damage": [
+          "require $target == $effect_state.target else return",
+          "if $move.spread_hit:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 3/4"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix sentinel",
+    "no_copy": true
+  },
+  "stout": {
+    "condition": {
+      "callbacks": {
+        "on_modify_def": [
+          "return $def * 11/10"
+        ],
+        "on_modify_spd": [
+          "return $spd * 11/10"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix stout",
+    "no_copy": true
+  },
+  "survivor": {
+    "condition": {
+      "callbacks": {
+        "on_modify_def": [
+          "if $target.hp <= expr($target.max_hp / 2):",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $def * 13/10"
+          ]
+        ],
+        "on_modify_spd": [
+          "if $target.hp <= expr($target.max_hp / 2):",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $spd * 13/10"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix survivor",
+    "no_copy": true
+  },
+  "swift": {
+    "condition": {
+      "callbacks": {
+        "on_modify_spe": [
+          "return $spe * 23/20"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix swift",
+    "no_copy": true
+  },
+  "terrakion": {
+    "condition": {
+      "callbacks": {
+        "on_ally_faint": [
+          "require $effect_state.target.hp > 0 else return",
+          "log_activate: $effect_state.target with_target",
+          "boost: $effect_state.target 'atk:1'"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix terrakion",
+    "no_copy": true
+  },
+  "thundurus": {
+    "condition": {
+      "callbacks": {
+        "on_modify_priority": [
+          "if $move.category != status and !$effect_state.used:",
+          [
+            "return $priority + 1"
+          ]
+        ],
+        "on_use_move": [
+          "if $move.category != status and !$effect_state.used:",
+          [
+            "$effect_state.used = true",
+            "log_activate: $user with_target"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix thundurus",
+    "no_copy": true
+  },
+  "tornadus": {
+    "condition": {
+      "callbacks": {
+        "on_damaging_hit": [
+          "require !$effect_state.used and $target == $effect_state.target and $target.hp > 0 else return",
+          "$effect_state.used = true",
+          "log_activate: $target with_target",
+          "boost: $target 'spe:1'"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix tornadus",
+    "no_copy": true
+  },
+  "trickster": {
+    "condition": {
+      "callbacks": {
+        "on_modify_priority": [
+          "$used = 0",
+          "if $effect_state.uses.is_defined:",
+          [
+            "$used = $effect_state.uses"
+          ],
+          "if $move.category == status and $used < 2:",
+          [
+            "return $priority + 1"
+          ]
+        ],
+        "on_use_move": [
+          "$used = 0",
+          "if $effect_state.uses.is_defined:",
+          [
+            "$used = $effect_state.uses"
+          ],
+          "if $move.category == status and $used < 2:",
+          [
+            "$effect_state.uses = $used + 1",
+            "log_activate: $user with_target"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix trickster",
+    "no_copy": true
+  },
+  "unshaken": {
+    "condition": {
+      "callbacks": {
+        "on_add_volatile": [
+          "if $volatile.id == flinch:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return false"
+          ]
+        ],
+        "on_try_boost": [
+          "if $effect.id == intimidate and $boosts.atk < 0:",
+          [
+            "$boosts.atk = 0",
+            "log_activate: $target with_target",
+            "return $boosts"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix unshaken",
+    "no_copy": true
+  },
+  "veteran": {
+    "condition": {
+      "callbacks": {
+        "on_source_base_power": [
+          "if $move.type == $effect_state.param:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $base_power * 23/20"
+          ]
+        ],
+        "on_source_modify_damage": [
+          "require $target == $effect_state.target else return",
+          "if $move.type == $effect_state.param:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 17/20"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix veteran",
+    "no_copy": true
+  },
+  "victini": {
+    "condition": {
+      "callbacks": {
+        "on_modify_crit_ratio": [
+          "if !$effect_state.shown:",
+          [
+            "$effect_state.shown = true",
+            "log_activate: $effect_state.target with_target"
+          ],
+          "return $crit_ratio + 1"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix victini",
+    "no_copy": true
+  },
+  "virizion": {
+    "condition": {
+      "callbacks": {
+        "on_residual": [
+          "if $target.hp > 0 and $target.status.is_defined and func_call(chance: 2 5):",
+          [
+            "log_activate: $target with_target",
+            "cure_status: $target"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix virizion",
+    "no_copy": true
+  },
+  "weathered": {
+    "condition": {
+      "callbacks": {
+        "on_immunity": [
+          "if [sandstormweather, hailweather] has $effect.id:",
+          [
+            "return false"
+          ]
+        ],
+        "on_modify_damage": [
+          "$weather = func_call(effective_weather: $user)",
+          "if $weather.is_defined:",
+          [
+            "if !$effect_state.shown:",
+            [
+              "$effect_state.shown = true",
+              "log_activate: $effect_state.target with_target"
+            ],
+            "return $damage * 6/5"
+          ]
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix weathered",
+    "no_copy": true
+  },
+  "zekrom": {
+    "condition": {
+      "callbacks": {
+        "on_use_move": [
+          "require $move.category != status else return",
+          "$added_secondary = func_call(secondary_hit_effect)",
+          "$added_secondary.chance = 1/10",
+          "$added_secondary.target = func_call(hit_effect)",
+          "$added_secondary.target.status = par",
+          "$added_secondary.source_effect = $this.id",
+          "add_secondary_effect_to_move: $move $added_secondary"
+        ]
+      }
+    },
+    "condition_type": "Condition",
+    "name": "Affix zekrom",
+    "no_copy": true
+  }
+}

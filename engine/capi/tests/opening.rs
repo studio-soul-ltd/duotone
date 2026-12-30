@@ -198,6 +198,13 @@ fn the_prologue_waits_for_the_pick_then_plays_its_tail() {
         );
         let roles: Vec<&Value> = s["actors"].as_array().unwrap().iter().map(|a| &a["role"]).collect();
         assert!(roles.contains(&&"boy".into()) && roles.contains(&&"girl".into()), "{roles:?}");
+        // the ring round either of them, or nobody; it changes nothing the state says
+        for who in [1, 2, 0] {
+            assert_eq!(duo_opening_ring(o, who), 0, "{who}");
+        }
+        assert_eq!(duo_opening_ring(o, 3), -1);
+        assert!(last_error().contains("who = 3"), "{}", last_error());
+        assert_eq!(take(duo_opening_state(o, choice + 5.0, 1920, 1080))["actors"], s["actors"]);
         // picking the girl plays her tail, then the end; a second pick or a bad one is refused
         assert_eq!(duo_opening_pick(o, 3, choice + 5.0), -1);
         assert_eq!(duo_opening_pick(o, 2, choice + 5.0), 0);
@@ -251,8 +258,10 @@ fn bad_arguments_and_a_bad_rom_are_refused() {
         assert!(duo_opening_info(o).is_null());
         assert!(duo_opening_state(o, 0.0, 64, 64).is_null());
         assert_eq!(duo_opening_gl_init(o, None, std::ptr::null_mut()), -1);
+        assert_eq!(duo_opening_ring(o, 1), -1);
         duo_opening_free(o);
         // null handles
+        assert_eq!(duo_opening_ring(std::ptr::null_mut(), 1), -1);
         assert_eq!(duo_opening_status(std::ptr::null_mut()), -1);
         assert!(duo_opening_error(std::ptr::null_mut()).is_null());
         duo_opening_gl_lost(std::ptr::null_mut());

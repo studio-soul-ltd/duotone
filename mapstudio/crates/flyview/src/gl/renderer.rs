@@ -63,6 +63,17 @@ pub struct ModelInstance {
     pub params: ObjectParams,
 }
 
+/// Another scene seen through a pane of this one: what a mirror shows, or a window
+/// ([`GlScene::set_beyond`]). It lies in the world too, further off than the pane, so it moves
+/// against the pane's edges as the camera does.
+#[derive(Clone)]
+pub struct Beyond {
+    /// What is seen (only its opaque pixels).
+    pub scene: ModelInstance,
+    /// Where it is seen: flat, facing the camera's side. Things before it cover it as usual.
+    pub pane: ModelInstance,
+}
+
 /// The camera, as the shaders get it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlCamera {
@@ -104,6 +115,9 @@ pub struct DrawOptions {
     /// `duo_wind`: where the wind blows (world x, z; length 1): bending materials
     /// ([`crate::model::Bend`]) lean that way.
     pub wind: [f32; 2],
+    /// `duo_hour_light`: what the hour multiplies the colour of a lit material by (midday: 1). Unlit
+    /// ones (people, lamps) stay as they are, as on the DS ([`crate::daytime::Daytime::on_the_lit`]).
+    pub hour_light: [f32; 3],
 }
 
 impl Default for DrawOptions {
@@ -119,6 +133,7 @@ impl Default for DrawOptions {
             overlay_xray: false,
             params_override: None,
             wind: [1.0, 0.0],
+            hour_light: [1.0; 3],
         }
     }
 }
@@ -203,6 +218,7 @@ const UNIFORMS: &[&str] = &[
     "duo_lit",
     "duo_sway",
     "duo_wind",
+    "duo_hour_light",
     "duo_pass",
     "duo_scene",
     "duo_scene_depth",
@@ -245,6 +261,8 @@ pub struct GlScene {
     models: Vec<GpuModel>,
     overlay: Vec<GpuModel>,
     sprites: Vec<GpuModel>,
+    /// [`Beyond`]'s scene and pane.
+    beyond: Option<[GpuModel; 2]>,
     /// Cards whose pictures stay on the GPU (`super::cards`), drawn between the overlay and the
     /// sprites.
     cards: CardLayer,
@@ -265,6 +283,13 @@ pub struct GlScene {
 pub(super) const STRIDE: i32 = 12 * 4;
 
 impl GlScene {
+    /// The framebuffer the last [`GlScene::draw`] drew the scene into, before the screen shader:
+    /// its colours and its depth (24 bits, 1 = nothing there), and its size. For a host that goes
+    /// on from there with a pass of its own. `None` before the first draw.
+    pub fn drawn(&self) -> Option<(glow::Framebuffer, (i32, i32))> {
+        self.offscreen.as_ref().map(|o| (o.fb, o.size))
+    }
+
     /// Replaces a layer's models with `instances` (uploads their vertices and textures).
     pub fn upload(&mut self, gl: &glow::Context, layer: Layer, instances: &[ModelInstance]) {
         let old = std::mem::take(self.layer_mut(layer));
@@ -279,6 +304,25 @@ impl GlScene {
             }
         }
         *self.layer_mut(layer) = made;
+    }
+
+    /// What is seen through a pane from now on (`None`: nothing is), drawn before the layers.
+    pub fn set_beyond(&mut self, gl: &glow::Context, beyond: Option<&Beyond>) {
+        for m in self.beyond.take().into_iter().flatten() {
+            free_model(gl, m);
+        }
+        let Some(b) = beyond else { return };
+        match (upload_model(gl, &b.scene), upload_model(gl, &b.pane)) {
+            (Ok(scene), Ok(pane)) => self.beyond = Some([scene, pane]),
+            (scene, pane) => {
+                for made in [scene, pane] {
+                    match made {
+                        Ok(m) => free_model(gl, m),
+                        Err(e) => self.errors.push(format!("upload: {e}")),
+                    }
+                }
+            }
+        }
     }
 
     /// A layer's uploaded models.
@@ -407,7 +451,13 @@ impl GlScene {
             set.f4("duo_fog_color", fog_c);
             set.f2("duo_fog_range", fog_r[0], fog_r[1]);
             set.f2("duo_wind", opts.wind[0], opts.wind[1]);
+            set.f3("duo_hour_light", opts.hour_light);
             set.i1("duo_texture", 0);
+            if let Some(b) = &self.beyond {
+                let (calls, tris) = draw_beyond(gl, &set, b, cam, size);
+                self.draw_calls += calls;
+                self.triangles += tris;
+            }
             for pass in 0..2 {
                 set.i1("duo_pass", pass);
                 // SAFETY: rule 1 (state changes only).
@@ -686,6 +736,7 @@ impl GlScene {
         for m in self.models.drain(..).chain(self.overlay.drain(..)).chain(self.sprites.drain(..)) {
             free_model(gl, m);
         }
+        self.set_beyond(gl, None);
         for (_, p) in self.programs.drain() {
             if let Ok(p) = p {
                 // SAFETY: rule 2.
@@ -753,6 +804,51 @@ impl Uniforms<'_> {
             unsafe { self.gl.uniform_matrix_3_f32_slice(Some(l), false, m) }
         }
     }
+}
+
+/// Draws [`Beyond`]'s scene where its pane is in the picture, then the pane's depth alone: what is
+/// drawn afterwards covers it only where it is nearer than the pane.
+fn draw_beyond(
+    gl: &glow::Context,
+    set: &Uniforms,
+    [scene, pane]: &[GpuModel; 2],
+    cam: &GlCamera,
+    size: (i32, i32),
+) -> (usize, usize) {
+    // the pane's box in the picture: nothing is drawn, or left over, outside it
+    let origin = pane.placements.first().map_or([0.0; 3], |(m, _)| [m[12], m[13], m[14]]);
+    let (mut lo, mut hi) = ([1.0f32; 2], [-1.0f32; 2]);
+    for p in pane.model.meshes.iter().flat_map(|m| &m.positions) {
+        let Some(at) = cam.project(crate::vec3::add(*p, origin)) else { return (0, 0) };
+        for a in 0..2 {
+            (lo[a], hi[a]) = (lo[a].min(at[a]), hi[a].max(at[a]));
+        }
+    }
+    let pixel = |v: f32, all: i32| ((v.clamp(-1.0, 1.0) * 0.5 + 0.5) * all as f32).round() as i32;
+    let (x, y) = (pixel(lo[0], size.0), pixel(lo[1], size.1));
+    let (w, h) = (pixel(hi[0], size.0) - x, pixel(hi[1], size.1) - y);
+    if w <= 0 || h <= 0 {
+        return (0, 0);
+    }
+    set.i1("duo_pass", 0);
+    // SAFETY: rule 1 (state only).
+    unsafe {
+        gl.enable(glow::SCISSOR_TEST);
+        gl.scissor(x, y, w, h);
+    }
+    let seen = draw_model(gl, set, scene, scene.params, false);
+    // SAFETY: rule 1: the depth of what is beyond is forgotten, then the pane's written alone.
+    unsafe {
+        gl.clear(glow::DEPTH_BUFFER_BIT);
+        gl.color_mask(false, false, false, false);
+    }
+    let through = draw_model(gl, set, pane, pane.params, false);
+    // SAFETY: rule 1 (state only).
+    unsafe {
+        gl.color_mask(true, true, true, true);
+        gl.disable(glow::SCISSOR_TEST);
+    }
+    (seen.0 + through.0, seen.1 + through.1)
 }
 
 /// Draws one model's meshes for one pass; returns (draw calls, triangles).

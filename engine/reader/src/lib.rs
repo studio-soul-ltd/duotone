@@ -18,6 +18,8 @@
 //! growth   a box Pokémon's level and stats (Gen 5's formulas)
 //! edit     changes to one party record's bytes (EVs, level, moves): never the game's memory
 //! tables   battle_data.tsv: names, moves, items, zones … read once
+//! wardrobe the dressed Pokémon and the player's props (record 7 of our save block): its bytes
+//! dressing the rules of the dressing room, over the wardrobe
 //! store    the tables for every screen, hot-reloaded when the file or the icon folders change
 //! ```
 //!
@@ -25,6 +27,7 @@
 
 pub mod battle;
 pub mod bytes;
+pub mod dressing;
 pub mod edit;
 pub mod ev_memory;
 pub mod growth;
@@ -36,3 +39,4 @@ pub mod save;
 pub mod shared_party;
 pub mod store;
 pub mod tables;
+pub mod wardrobe;

@@ -14,7 +14,13 @@ fn record(pid: u32, rarity: u8, egg: bool) -> Vec<u8> {
         species: 506,
         level: 10,
         ivs: Stats::all(31),
-        affixes: Affixes { rarity, ids: Vec::new(), veteran_type: None },
+        affixes: Affixes {
+            rarity,
+            ids: Vec::new(),
+            grades: Vec::new(),
+            veteran_type: None,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut p = PartyBytes::from_party_mon(pid, &mon, 30);

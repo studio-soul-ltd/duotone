@@ -290,7 +290,7 @@ fn nobody_walks_through_anybody() {
 #[test]
 fn the_zones_own_people_can_be_left_out() {
     let t = changed(|v| v["leave_out"] = serde_json::json!([{"zone": 427, "id": 2}])).unwrap();
-    let person = |zone, id| Person { zone, id, model: 9, movement: 0, facing: 1, x: 0, z: 0 };
+    let person = |zone, id| Person { zone, id, model: 9, movement: 0, facing: 1, x: 0, z: 0, flag: 0 };
     let mut people = vec![person(427, 1), person(427, 2), person(437, 2)];
     t.leave_out_of(&mut people).unwrap();
     assert_eq!(people, vec![person(427, 1), person(437, 2)], "only zone 427's id 2 goes");

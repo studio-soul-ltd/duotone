@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use anyhow::{Result, bail};
 
-use crate::host::{Request, STATE_WAIT_HOST, Snapshot, TeamPreview};
+use crate::host::{Request, STATE_WAIT_HOST, SetWrite, Snapshot, TeamPreview};
 use crate::wire::{Body, GuestAnswer, GuestRequest};
 use duo_reader::battle::BattleMon;
 
@@ -67,10 +67,15 @@ pub struct Guest {
     /// The latest choice request's number, and the panel numbers the host sent for a request.
     choose_seq: u32,
     panel: Option<(u32, String)>,
+    /// The host's player has the battle's one Mega Evolution (a battle together), as its last
+    /// `panel` piece said. An older host never says so.
+    mega_taken: bool,
     /// Engine 9 (coop protocol 17): the host's affix view from our side, as JSON (the same shape
     /// as `Host::affix_view`), and wild rolls still to write into our game's copies (each PID once).
     affixes: Option<String>,
     affix_writes: Vec<(u32, duo_engine::affixes::Affixes)>,
+    /// The four moves of the ones Mew taught, for the same copies.
+    set_writes: Vec<SetWrite>,
     affixes_written: HashSet<u32>,
     /// Level sync: our battle IDs whose HP box shows the "Synced" mark (the host's latest
     /// `affixes` piece).
@@ -168,7 +173,10 @@ impl Guest {
                 self.picked = false;
             }
             Body::Result { won } => self.won = Some(won),
-            Body::Panel { seq, panel } => self.panel = Some((seq, panel.to_string())),
+            Body::Panel { seq, panel } => {
+                self.mega_taken = panel[crate::wire::MEGA_TAKEN] == true;
+                self.panel = Some((seq, panel.to_string()));
+            }
             Body::Affixes { view, writes, synced } => {
                 self.affixes = Some(serde_json::json!(view).to_string());
                 self.synced = synced;
@@ -181,6 +189,10 @@ impl Guest {
                             w.pid, w.affixes.rarity
                         ));
                         self.affix_writes.push((w.pid, w.affixes));
+                        if !w.moves.is_empty() {
+                            let set = duo_reader::mon::RecordSet { moves: w.moves, ..Default::default() };
+                            self.set_writes.push(SetWrite { pid: w.pid, set, made_room: w.made_room });
+                        }
                     }
                 }
             }
@@ -250,6 +262,11 @@ impl Guest {
         }
     }
 
+    /// The battle's one Mega Evolution is the partner's (a battle together): our button is off.
+    pub fn mega_taken(&self) -> bool {
+        self.mega_taken
+    }
+
     /// The battle panel's numbers for the choice we're asked now (the host's `panel` piece for
     /// the latest choice request; Engine 7), as `panel.rs` JSON. `None` = none (yet).
     pub fn panel_json(&self) -> Option<String> {
@@ -275,9 +292,15 @@ impl Guest {
         std::mem::take(&mut self.affix_writes)
     }
 
+    /// The moves that go with them, as `Host::take_set_writes`.
+    pub fn take_set_writes(&mut self) -> Vec<SetWrite> {
+        std::mem::take(&mut self.set_writes)
+    }
+
     /// VS: the team preview screen's contents while we may still pick.
     pub fn team_preview(&self) -> Option<TeamPreview> {
-        self.preview.clone().filter(|_| !self.picked).map(|mut p| {
+        self.preview.clone().filter(|_| !self.picked).map(|p| {
+            let mut p = p.for_the_guest();
             p.waiting = true;
             p
         })
@@ -287,14 +310,9 @@ impl Guest {
     /// the preview (count, range, twice).
     pub fn set_team_preview(&mut self, picks: &[usize]) -> Result<()> {
         let Some(p) = &self.preview else { bail!("no team preview") };
-        let mut seen = picks.to_vec();
-        seen.sort_unstable();
-        seen.dedup();
-        if picks.len() != p.pick || seen.len() != picks.len() || picks.iter().any(|&k| k >= p.ours.len()) {
-            bail!("pick {} different places of {}, got {picks:?}", p.pick, p.ours.len());
-        }
+        let picks = p.clone().for_the_guest().guest_picks(picks, p.pick)?;
         self.picked = true;
-        self.outgoing.push(Body::Picks { picks: picks.to_vec() }.to_text());
+        self.outgoing.push(Body::Picks { picks }.to_text());
         Ok(())
     }
 

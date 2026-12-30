@@ -18,6 +18,7 @@
 
 use anyhow::{Result, bail};
 use duo_engine::affixes::Affixes;
+use duo_engine::affixes::bytes::{BYTE_RARITY, BYTES_IDS, SLOTS};
 use duo_engine::party::{MoveSlot, PartyMon, Stats, Status, ball_item};
 use duo_engine::party_tier::Member;
 
@@ -100,6 +101,8 @@ const POKERUS: usize = 0x1A;
 
 /// The IVs' 30 bits in block B +0x10 (bit 30 Egg, bit 31 nicknamed: those can change).
 const IV_BITS: u32 = (1 << 30) - 1;
+const EGG: u32 = 1 << 30;
+const NICKNAMED: u32 = 1 << 31;
 
 /// One party Pokémon, decrypted. `blocks` are A, B, C, D in that order (whatever order the PID
 /// keeps them in), `stats` the 84-byte battle part.
@@ -229,7 +232,9 @@ impl PartyBytes {
         }
         let ivs = [mon.ivs.hp, mon.ivs.atk, mon.ivs.def, mon.ivs.spe, mon.ivs.spa, mon.ivs.spd];
         let word = ivs.iter().enumerate().fold(0u32, |w, (n, &iv)| w | (u32::from(iv.min(31)) << (5 * n)));
-        put32(&mut p.blocks[B], 0x10, word | if mon.nickname.is_empty() { 0 } else { 0x8000_0000 });
+        let nicknamed = if mon.nickname.is_empty() { 0 } else { NICKNAMED };
+        let egg = if mon.egg { EGG } else { 0 };
+        put32(&mut p.blocks[B], 0x10, word | nicknamed | egg);
         let gender = match mon.gender {
             1 => 2,
             2 => 4,
@@ -358,7 +363,7 @@ impl PartyBytes {
         };
         let (tid, sid) = (u16_at(a, 4), u16_at(a, 6));
         let shiny = (tid ^ sid ^ (self.pid >> 16) as u16 ^ self.pid as u16) < 8;
-        let nicknamed = u32_at(b, 0x10) & 0x8000_0000 != 0;
+        let nicknamed = u32_at(b, 0x10) & NICKNAMED != 0;
         PartyMon {
             species: self.species(),
             form: gender_bits >> 3,
@@ -381,6 +386,8 @@ impl PartyBytes {
             banked_exp: self.banked_exp(),
             pokerus: d[0x1A],
             affixes: self.affixes(),
+            pid: self.pid,
+            egg: self.is_egg(),
         }
     }
 
@@ -388,12 +395,17 @@ impl PartyBytes {
     /// ([`duo_engine::affixes::Affixes::from_blocks`]; docs/SAVE_BLOCK.md "Affixes in the
     /// Pokémon's own data").
     pub fn affixes(&self) -> Affixes {
-        Affixes::from_blocks(&self.blocks[B], &self.blocks[C])
+        Affixes::from_blocks(&self.blocks[B], &self.blocks[C], &self.blocks[D])
+    }
+
+    /// The HP it has left (the party form's battle stats).
+    pub fn hp(&self) -> u16 {
+        u16_at(&self.stats, 6)
     }
 
     /// An Egg: block B +0x10 bit 30 (the IV word; the game's own Egg flag).
     pub fn is_egg(&self) -> bool {
-        u32_at(&self.blocks[B], 0x10) & 0x4000_0000 != 0
+        u32_at(&self.blocks[B], 0x10) & EGG != 0
     }
 
     /// What the party tier's rule reads of it (docs/PARTY_TIER.md: its rarity, an Egg).
@@ -404,10 +416,10 @@ impl PartyBytes {
     /// Writes its rarity and affixes (the rest of the blocks untouched; [`PartyBytes::encode`]
     /// makes the new checksum).
     pub fn set_affixes(&mut self, affixes: &Affixes) {
-        // Rust note: `split_at_mut` hands out two separate mutable parts of one array, so blocks
-        // B and C can both be changed in one call (Rust won't lend the same array mutably twice).
-        let (left, right) = self.blocks.split_at_mut(C);
-        affixes.write_blocks(&mut left[B], &mut right[0]);
+        // Rust note: this pattern hands out each block on its own, so three can be changed in one
+        // call (Rust won't lend the same array mutably twice).
+        let [_, b, c, d] = &mut self.blocks;
+        affixes.write_blocks(b, c, d);
     }
 
     /// EXP banked past the level cap (Engine 12, docs/SAVE_BLOCK.md "Banked EXP"): 16 bits in
@@ -516,9 +528,15 @@ pub struct Mon {
     /// 0 plain … 4 Legendary (a number past 4 reads as 0).
     pub rarity: u8,
     pub veteran_type: Option<u8>,
+    /// The move Mew taught it, as its record says (`duo_engine::affixes::Affixes::taught_move`).
+    pub taught: Option<u16>,
     /// Affix ids this build knows (src/affixes.json), each kind in its slots' order.
     pub prefixes: Vec<u8>,
     pub suffixes: Vec<u8>,
+    /// The grade each of them has, beside them: 1–3 (a record without one: the affix's `was`
+    /// grade, `duo_engine::affixes::Def::grade_read`).
+    pub prefix_grades: Vec<u8>,
+    pub suffix_grades: Vec<u8>,
     pub met_place: u16,
     pub met_level: u8,
     /// Year (from 2000), month, day.
@@ -574,9 +592,16 @@ impl PartyBytes {
         }
         let mut evs = [0u8; 6];
         evs.copy_from_slice(&a[0x10..0x16]);
-        let known = |id: &u8| *id != 0 && duo_engine::affixes::table().get(*id).is_some();
-        let rarity = b[0x1B] & 7;
-        let vet = b[0x1B] >> 3;
+        // (the affix bytes are read in one place: duo_engine::affixes::bytes)
+        let graded = |side: &[u8]| -> (Vec<u8>, Vec<u8>) {
+            let table = duo_engine::affixes::table();
+            duo_engine::affixes::bytes::slots(side)
+                .map(|(id, written)| (id, table.get(id).map_or(written, |def| def.grade_read(written))))
+                .unzip()
+        };
+        let (prefixes, prefix_grades) = graded(&b[BYTES_IDS..BYTES_IDS + SLOTS]);
+        let (suffixes, suffix_grades) = graded(&c[BYTES_IDS..BYTES_IDS + SLOTS]);
+        let (rarity, veteran_type) = duo_engine::affixes::bytes::rarity_and_type(b[BYTE_RARITY]);
         let ribbons =
             [u32_at(a, 0x1C), u32_at(b, 0x14), u32_at(c, 0x18)].iter().map(|w| w.count_ones()).sum::<u32>();
         let mut stats = [0u16; 6];
@@ -619,9 +644,12 @@ impl PartyBytes {
             ivs,
             evs,
             rarity: if rarity > 4 { 0 } else { rarity },
-            veteran_type: (vet != 0).then(|| vet - 1),
-            prefixes: b[0x1C..0x20].iter().copied().filter(known).collect(),
-            suffixes: c[0x1C..0x20].iter().copied().filter(known).collect(),
+            veteran_type,
+            taught: self.affixes().taught_move(),
+            prefixes,
+            suffixes,
+            prefix_grades,
+            suffix_grades,
             met_place: u16_at(d, 0x18),
             met_level: d[0x1C] & 0x7F,
             met_date: [d[0x13], d[0x14], d[0x15]],
@@ -917,17 +945,34 @@ pub(crate) mod tests {
             traded: false,
             banked_exp: 70_016, // a whole number of units (2,188 × 32)
             pokerus: 0x21,
-            affixes: Affixes { rarity: 3, ids: vec![1, 17, 19, 27], veteran_type: Some(9) },
+            affixes: Affixes {
+                rarity: 3,
+                ids: vec![1, 17, 19, 27],
+                grades: vec![],
+                veteran_type: Some(9),
+                ..Default::default()
+            },
+            pid: 0x1234_5678,
+            egg: false,
         };
         let raw = PartyBytes::from_party_mon(0x1234_5678, &mon, 120).encode();
         assert_eq!(PartyBytes::decode(&raw).unwrap().to_party_mon(), mon);
+        let egg = PartyMon { egg: true, ..mon };
+        let raw = PartyBytes::from_party_mon(0x1234_5678, &egg, 120).encode();
+        assert_eq!(PartyBytes::decode(&raw).unwrap().to_party_mon(), egg);
     }
 
     #[test]
     fn affixes_go_into_a_record_in_place() {
         let mut raw = sample(7).encode();
         let pid = u32_at(&raw, 0);
-        let a = Affixes { rarity: 2, ids: vec![4, 24], veteran_type: None };
+        let a = Affixes {
+            rarity: 2,
+            ids: vec![4, 24],
+            grades: vec![3, 1],
+            veteran_type: None,
+            ..Default::default()
+        };
         let stats_before = raw[136..].to_vec();
         set_affixes_in_record(&mut raw[..136], pid, &a).unwrap();
         assert_eq!(&raw[136..], &stats_before[..], "the stats part isn't touched");
@@ -987,7 +1032,13 @@ pub(crate) mod tests {
         let remembered = [252, 0, 40, 0, 0, 8];
         p.blocks[A][EV_MEMORY..][..ev_memory::BYTES].copy_from_slice(&ev_memory::pack(remembered));
         p.blocks[D][0x1F] = 200; // Pokéstar fame (the game's field 0xB3): not ours
-        let a = Affixes { rarity: 3, ids: vec![1, 17, 19, 27], veteran_type: Some(9) };
+        let a = Affixes {
+            rarity: 3,
+            ids: vec![1, 17, 19, 27],
+            grades: vec![],
+            veteran_type: Some(9),
+            ..Default::default()
+        };
         p.set_affixes(&a);
         let before = p.clone();
         p.set_banked_exp(0x1234 * BANK_UNIT);
@@ -1009,7 +1060,8 @@ pub(crate) mod tests {
     fn abilities_past_255_use_bits_2_and_3_of_record_0x42() {
         let mut p = sample(0x0006_7000);
         p.blocks[B][0x1A] = 0b11; // the hidden-ability flag and N's flag
-        let a = Affixes { rarity: 4, ids: vec![2], veteran_type: Some(3) };
+        let a =
+            Affixes { rarity: 4, ids: vec![2], grades: vec![1], veteran_type: Some(3), ..Default::default() };
         p.set_affixes(&a);
         for ability in [305u16, 256, 319, 1023, 66] {
             p.set_ability(ability);

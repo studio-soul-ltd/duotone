@@ -139,6 +139,12 @@ pub struct DuoLinkState {
     /// Medicine, Q8): the battle panel greys them (hosted here only), and the whole Bag button
     /// when the game says no ball can be thrown now (its own `canBall`).
     pub run_refuses_items: u8,
+    /// A battle together's one Mega Evolution is the partner's (picked this turn, or used): our
+    /// Mega button is off.
+    pub mega_taken: u8,
+    /// The last battle that asked was a shared one that ended before its first turn was played
+    /// here: it ends as ran away.
+    pub called_off: u8,
 }
 
 impl From<&LinkState> for DuoLinkState {
@@ -184,6 +190,8 @@ impl From<&LinkState> for DuoLinkState {
             our_count: s.view.our_count,
             ours,
             run_refuses_items: u8::from(s.run_refuses_items),
+            mega_taken: u8::from(s.mega_taken),
+            called_off: u8::from(s.called_off),
         }
     }
 }
@@ -203,7 +211,8 @@ pub struct DuoLinkPreviewMon {
     pub max_hp: u32,
     /// Ours: the nickname in the game's text units (0 = none).
     pub nick: [u16; 11],
-    pub pad: u16,
+    /// 1 = an Egg: it can't be picked, and every other field is 0.
+    pub egg: u16,
 }
 
 impl From<&PreviewMon> for DuoLinkPreviewMon {
@@ -217,7 +226,7 @@ impl From<&PreviewMon> for DuoLinkPreviewMon {
             hp: m.hp,
             max_hp: m.max_hp,
             nick: m.nick,
-            pad: 0,
+            egg: u16::from(m.egg),
         }
     }
 }
@@ -594,8 +603,8 @@ pub unsafe extern "C" fn duo_link_take_run_finds(
 }
 
 /// The dungeon run that is on, for the link's battles from the next one on: `dungeon` = record 4's
-/// dungeon id (0 = no run is on), `codes` / `count` its roll (record 4's numbers). A battle in the
-/// dungeon's rooms then plays with the roll (not a VS battle). Hand it in whenever it changes.
+/// dungeon id (0 = no run is on), `codes` / `count` its Rolls (record 4's numbers, four a Roll). A battle
+/// in the dungeon's rooms then plays with them all (not a VS battle). Hand it in whenever it changes.
 ///
 /// # Safety
 /// `link` is null or alive; `codes` is null or points at `count` readable `u16`s.
@@ -609,7 +618,9 @@ pub unsafe extern "C" fn duo_link_set_run(link: *mut DuoLink, dungeon: u16, code
 }
 
 /// The battle's Pokémon rarity and affixes as the player may see them (JSON array of {id, rarity
-/// 0-4, affixes: [names]}), or null. Free with duo_string_free.
+/// 0-4, affixes: [names], numbers: [{name, detail, split}]}), or null. `numbers` stands beside
+/// `affixes`, only for a player's Pokémon on our side (left out for all others, `split` when empty).
+/// Free with duo_string_free.
 ///
 /// # Safety
 /// `link` is null or alive.
@@ -629,6 +640,17 @@ pub unsafe extern "C" fn duo_link_affixes(link: *mut DuoLink) -> *mut c_char {
 pub unsafe extern "C" fn duo_link_synced(link: *mut DuoLink) -> *mut c_char {
     // SAFETY: the caller's promise.
     unsafe { link.as_mut() }.and_then(|l| l.link.synced_json()).map_or(ptr::null_mut(), to_c)
+}
+
+/// The move the wild Pokémon with this PID gave up for the one "Taught by Mew" gave it, in this battle
+/// or the last one (0: a free slot took that one, or it was taught none).
+///
+/// # Safety
+/// `link` is null or alive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_made_room(link: *const DuoLink, pid: u32) -> u16 {
+    // SAFETY: the caller's promise.
+    unsafe { link.as_ref() }.and_then(|l| l.link.made_room(pid)).unwrap_or(0)
 }
 
 /// Pick four's team preview screen as it is now, into `out`: 1 = show it (the battle waits for
@@ -679,6 +701,52 @@ pub unsafe extern "C" fn duo_link_take_popups(link: *mut DuoLink, out: *mut u8, 
     let n = ids.len().min(cap);
     // SAFETY: `out` has room for `cap` >= n bytes.
     unsafe { ptr::copy_nonoverlapping(ids.as_ptr(), out, n) };
+    n
+}
+
+/// An affix of a Pokémon that acted ([`duo_link_take_affix_acts`]).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct DuoAffixAct {
+    /// Its ID in this game's battle (BattleMon +0x19).
+    pub pokemon: u8,
+    /// The affix's id (src/affixes.json).
+    pub affix: u8,
+    /// The Pokémon it changed, a bit for each ID; 0: the battle's log names none.
+    pub changed: u32,
+    /// 1: it won't act again in this battle.
+    pub spent: u8,
+}
+
+/// The legendaries' affixes that acted **on the screen** since the last call, in order, into
+/// `out[0..cap]`: how many were written (at most 32 are kept). Each comes in the frame the game
+/// starts to show what it did.
+///
+/// # Safety
+/// `link` is null or alive; `out` has room for `cap` of them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duo_link_take_affix_acts(
+    link: *mut DuoLink,
+    out: *mut DuoAffixAct,
+    cap: usize,
+) -> usize {
+    // SAFETY: the caller's promise.
+    let Some(l) = (unsafe { link.as_mut() }) else { return 0 };
+    if out.is_null() {
+        return 0;
+    }
+    let acts = l.link.take_affix_acts();
+    let n = acts.len().min(cap);
+    for (k, act) in acts.iter().take(n).enumerate() {
+        let act = DuoAffixAct {
+            pokemon: act.pokemon,
+            affix: act.affix,
+            changed: act.changed,
+            spent: u8::from(act.spent),
+        };
+        // SAFETY: `out` has room for `cap` >= n of them.
+        unsafe { out.add(k).write(act) };
+    }
     n
 }
 

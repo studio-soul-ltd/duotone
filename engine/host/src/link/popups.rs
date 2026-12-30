@@ -36,19 +36,21 @@ fn size_of(format: u8) -> Option<usize> {
     })
 }
 
-/// The Pokémon IDs (0–31) of every ability pop-up in `queue`, in order.
-pub fn ability_popups(queue: &[u8]) -> Vec<u8> {
+/// Every command in `queue` in order: `each(command, its bytes, where the next one starts)`.
+pub(super) fn walk<'q>(queue: &'q [u8], mut each: impl FnMut(usize, &'q [u8], usize)) {
     let n = queue.len();
-    let mut out = Vec::new();
     let mut pos = 0;
     while pos + 2 <= n {
         let cmd = usize::from(queue[pos]) << 8 | usize::from(queue[pos + 1]);
         pos += 2;
+        let start = pos;
         if cmd == SKIP {
-            if pos >= n {
+            let Some(skipped) = queue.get(pos).and_then(|&k| queue.get(pos + 1..pos + 1 + usize::from(k)))
+            else {
                 break;
-            }
-            pos += 1 + usize::from(queue[pos]);
+            };
+            pos += 1 + skipped.len();
+            each(cmd, skipped, pos);
             continue;
         }
         if scq::is_message(cmd as u16) {
@@ -60,20 +62,28 @@ pub fn ability_popups(queue: &[u8]) -> Vec<u8> {
                     break;
                 }
             }
-            continue;
+        } else {
+            let Some(size) = scq::FORMAT_OF.get(cmd).copied().and_then(size_of) else { break };
+            if pos + size > n {
+                break;
+            }
+            pos += size;
+            if cmd == DAMAGE_SEVERAL {
+                pos += usize::from(queue[start]);
+            }
         }
-        let Some(size) = scq::FORMAT_OF.get(cmd).copied().and_then(size_of) else { break };
-        if pos + size > n {
-            break;
-        }
-        if cmd == ABILITY_POPUP_IN {
-            out.push(queue[pos] & 0x1F);
-        }
-        if cmd == DAMAGE_SEVERAL {
-            pos += usize::from(queue[pos]);
-        }
-        pos += size;
+        each(cmd, queue.get(start..pos).unwrap_or_default(), pos);
     }
+}
+
+/// The Pokémon IDs (0–31) of every ability pop-up in `queue`, in order.
+pub fn ability_popups(queue: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    walk(queue, |cmd, bytes, _| {
+        if cmd == ABILITY_POPUP_IN {
+            out.push(bytes[0] & 0x1F);
+        }
+    });
     out
 }
 

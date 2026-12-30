@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use duo_engine::ai::{Archetype, Level};
+use duo_engine::ai::{Archetype, Level, PickRules};
 use serde::Deserialize;
 
 /// The table as written (compiled in).
@@ -115,10 +115,13 @@ pub fn for_trainer(trainer: u32) -> (Level, Archetype) {
     t.trainers.get(&trainer).copied().unwrap_or((t.default, Archetype::Balance))
 }
 
-/// The party slot this trainer always brings and leads with in a Pick four double battle
-/// (`duo_engine::ai::AiConfig::leads_with`). `None` = it chooses freely.
-pub fn leads_with(trainer: u32) -> Option<usize> {
-    table().leads_with.get(&trainer).copied()
+/// What this trainer has to do at a Pick four: the party slot it always leads with, and a Leader
+/// always brings its Mega. By the table's level, like who picks four at all (host/pick.rs).
+pub fn pick_rules(trainer: u32) -> PickRules {
+    PickRules {
+        leads_with: table().leads_with.get(&trainer).copied(),
+        brings_mega: for_trainer(trainer).0 == Level::Leader,
+    }
 }
 
 /// The AI level of every trainer met in a facility (`host::BattleKind::Facility`).
@@ -168,12 +171,32 @@ mod tests {
     }
 
     #[test]
-    fn only_elesa_always_leads_with_the_same_pokemon() {
+    fn only_the_listed_leaders_always_lead_with_the_same_pokemon() {
         let mut told: Vec<u32> = table().leads_with.keys().copied().collect();
         told.sort_unstable();
-        assert_eq!(told, [153, 767], "Elesa and her Challenge Mode team; more only with Playwright's yes");
-        assert_eq!(leads_with(153), Some(0)); // Pachirisu
-        assert_eq!(leads_with(157), None, "Roxie's Foongus has Rage Powder; she chooses freely");
+        assert_eq!(
+            told,
+            [153, 155, 158, 159, 160, 767, 768, 769, 770, 771],
+            "Elesa, Skyla, Clay, Drayden, Marlon, their Challenge Mode teams; more only with Playwright's yes"
+        );
+        assert_eq!(pick_rules(153).leads_with, Some(0)); // Pachirisu
+        assert_eq!(pick_rules(158).leads_with, Some(0)); // Hippowdon
+        assert_eq!(pick_rules(155).leads_with, Some(0)); // Ambipom
+        assert_eq!(pick_rules(159).leads_with, Some(0)); // Altaria
+        assert_eq!(pick_rules(160).leads_with, Some(0)); // Politoed
+        assert_eq!(pick_rules(157).leads_with, None, "Roxie's Foongus has Rage Powder; she chooses freely");
+    }
+
+    #[test]
+    fn leaders_and_nobody_else_always_bring_their_mega() {
+        for leader in [153, 155, 158, 159, 160, 341, 767, 768, 769, 770, 771] {
+            assert!(
+                pick_rules(leader).brings_mega,
+                "Elesa, Skyla, Clay, Drayden, Marlon, Iris, the first five's Challenge teams: {leader}"
+            );
+        }
+        assert!(!pick_rules(171).brings_mega, "a Gym trainer");
+        assert!(!pick_rules(164).brings_mega, "Route 20");
     }
 
     #[test]
@@ -189,6 +212,10 @@ mod tests {
     fn a_dungeon_trainers_level_says_the_badges() {
         let AtTheCap { caps, trainers } = &table().at_the_cap;
         assert_eq!(caps.len(), 9);
+        assert!(
+            trainers.ends_with(&[16, 622]),
+            "the bosses Dialga and Palkia too: their guards stand at the cap"
+        );
         for &trainer in trainers {
             assert_eq!(badges_for(trainer, 14), table().badges.get(&trainer).copied(), "its fixed team");
             assert_eq!(badges_for(trainer, caps[0]), Some(0));

@@ -91,8 +91,8 @@
   },
   "568": {
    "name": "Noble Roar",
-   "stand_in": 46,
-   "like": "Roar",
+   "stand_in": 103,
+   "like": "Screech",
    "why": "by hand",
    "occurs": [
     "Metronome",
@@ -157,13 +157,14 @@
    "occurs": [
     "Metronome",
     "egg",
-    "level-up"
+    "level-up",
+    "trainer"
    ]
   },
   "575": {
    "name": "Parting Shot",
-   "stand_in": 46,
-   "like": "Roar",
+   "stand_in": 45,
+   "like": "Growl",
    "why": "by hand",
    "occurs": [
     "Metronome",
@@ -251,7 +252,8 @@
    "occurs": [
     "Metronome",
     "egg",
-    "level-up"
+    "level-up",
+    "trainer"
    ]
   },
   "584": {
@@ -261,7 +263,8 @@
    "why": "by hand",
    "occurs": [
     "Metronome",
-    "level-up"
+    "level-up",
+    "trainer"
    ]
   },
   "585": {
@@ -504,7 +507,8 @@
    "why": "by hand",
    "occurs": [
     "Metronome",
-    "level-up"
+    "level-up",
+    "trainer"
    ]
   },
   "610": {

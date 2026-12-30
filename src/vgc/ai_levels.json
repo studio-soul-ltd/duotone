@@ -21,22 +21,78 @@
     "38": {
       "level": "leader",
       "archetype": "trick_room",
-      "who": "Elite Four Shauntal"
+      "who": "Elite Four Shauntal",
+      "affixes": [
+        {
+          "species": 609,
+          "rarity": "trained",
+          "list": [
+            "entei@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
     },
     "39": {
       "level": "leader",
       "archetype": "trick_room",
-      "who": "Elite Four Marshal"
+      "who": "Elite Four Marshal",
+      "affixes": [
+        null,
+        {
+          "species": 297,
+          "rarity": "trained",
+          "list": [
+            "manaphy@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ]
     },
     "40": {
       "level": "leader",
       "archetype": "fake_out",
-      "who": "Elite Four Grimsley"
+      "who": "Elite Four Grimsley",
+      "affixes": [
+        null,
+        null,
+        {
+          "species": 635,
+          "rarity": "trained",
+          "list": [
+            "victini@3"
+          ]
+        },
+        null,
+        null,
+        null
+      ]
     },
     "41": {
       "level": "leader",
       "archetype": "trick_room",
-      "who": "Elite Four Caitlin"
+      "who": "Elite Four Caitlin",
+      "affixes": [
+        null,
+        null,
+        null,
+        null,
+        {
+          "species": 579,
+          "rarity": "trained",
+          "list": [
+            "cresselia@3"
+          ]
+        },
+        null
+      ]
     },
     "143": {
       "level": "leader",
@@ -137,7 +193,22 @@
     "155": {
       "level": "leader",
       "archetype": "fake_out",
-      "who": "Leader Skyla"
+      "who": "Leader Skyla",
+      "affixes": [
+        null,
+        {
+          "species": 18,
+          "rarity": "trained",
+          "list": [
+            "tornadus@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "156": {
       "level": "leader",
@@ -204,17 +275,62 @@
     "158": {
       "level": "leader",
       "archetype": "stall",
-      "who": "Leader Clay"
+      "who": "Leader Clay",
+      "affixes": [
+        null,
+        {
+          "species": 208,
+          "rarity": "trained",
+          "list": [
+            "weathered@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "159": {
       "level": "leader",
       "archetype": "good_stuff",
-      "who": "Leader Drayden"
+      "who": "Leader Drayden",
+      "affixes": [
+        null,
+        {
+          "species": 612,
+          "rarity": "trained",
+          "list": [
+            "veteran:Dragon@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "160": {
       "level": "leader",
       "archetype": "rain",
-      "who": "Leader Marlon"
+      "who": "Leader Marlon",
+      "affixes": [
+        null,
+        {
+          "species": 260,
+          "rarity": "trained",
+          "list": [
+            "veteran:Water@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "161": {
       "level": "gym",
@@ -714,7 +830,21 @@
     "341": {
       "level": "leader",
       "archetype": "tailwind",
-      "who": "Champion Iris"
+      "who": "Champion Iris",
+      "affixes": [
+        null,
+        null,
+        {
+          "species": 612,
+          "rarity": "trained",
+          "list": [
+            "raikou@3"
+          ]
+        },
+        null,
+        null,
+        null
+      ]
     },
     "343": {
       "level": "route",
@@ -2514,47 +2644,177 @@
     "768": {
       "level": "leader",
       "archetype": "stall",
-      "who": "Leader Clay"
+      "who": "Leader Clay",
+      "affixes": [
+        null,
+        {
+          "species": 208,
+          "rarity": "trained",
+          "list": [
+            "weathered@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "769": {
       "level": "leader",
       "archetype": "fake_out",
-      "who": "Leader Skyla"
+      "who": "Leader Skyla",
+      "affixes": [
+        null,
+        {
+          "species": 18,
+          "rarity": "trained",
+          "list": [
+            "tornadus@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "770": {
       "level": "leader",
       "archetype": "good_stuff",
-      "who": "Leader Drayden"
+      "who": "Leader Drayden",
+      "affixes": [
+        null,
+        {
+          "species": 612,
+          "rarity": "trained",
+          "list": [
+            "veteran:Dragon@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "771": {
       "level": "leader",
       "archetype": "rain",
-      "who": "Leader Marlon"
+      "who": "Leader Marlon",
+      "affixes": [
+        null,
+        {
+          "species": 260,
+          "rarity": "trained",
+          "list": [
+            "veteran:Water@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "leads_with": 0
     },
     "772": {
       "level": "leader",
       "archetype": "trick_room",
-      "who": "Elite Four Shauntal"
+      "who": "Elite Four Shauntal",
+      "affixes": [
+        {
+          "species": 609,
+          "rarity": "trained",
+          "list": [
+            "entei@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
     },
     "773": {
       "level": "leader",
       "archetype": "fake_out",
-      "who": "Elite Four Grimsley"
+      "who": "Elite Four Grimsley",
+      "affixes": [
+        null,
+        null,
+        {
+          "species": 635,
+          "rarity": "trained",
+          "list": [
+            "victini@3"
+          ]
+        },
+        null,
+        null,
+        null
+      ]
     },
     "774": {
       "level": "leader",
       "archetype": "trick_room",
-      "who": "Elite Four Marshal"
+      "who": "Elite Four Marshal",
+      "affixes": [
+        null,
+        {
+          "species": 297,
+          "rarity": "trained",
+          "list": [
+            "manaphy@3"
+          ]
+        },
+        null,
+        null,
+        null,
+        null
+      ]
     },
     "775": {
       "level": "leader",
       "archetype": "trick_room",
-      "who": "Elite Four Caitlin"
+      "who": "Elite Four Caitlin",
+      "affixes": [
+        null,
+        null,
+        null,
+        null,
+        {
+          "species": 579,
+          "rarity": "trained",
+          "list": [
+            "cresselia@3"
+          ]
+        },
+        null
+      ]
     },
     "776": {
       "level": "leader",
       "archetype": "tailwind",
-      "who": "Champion Iris"
+      "who": "Champion Iris",
+      "affixes": [
+        null,
+        null,
+        {
+          "species": 612,
+          "rarity": "trained",
+          "list": [
+            "raikou@3"
+          ]
+        },
+        null,
+        null,
+        null
+      ]
     },
     "777": {
       "level": "leader",
@@ -3696,7 +3956,9 @@
     "818": 2,
     "819": 2,
     "820": 2,
-    "821": 8
+    "821": 8,
+    "822": 0,
+    "823": 0
   },
   "at_the_cap": {
     "caps": [
@@ -3715,10 +3977,14 @@
       440,
       798,
       797,
+      822,
       799,
       623,
       624,
-      625
+      625,
+      823,
+      16,
+      622
     ]
   }
 }

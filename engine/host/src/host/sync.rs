@@ -74,7 +74,7 @@ impl Host<'_> {
 
     /// The highest level in `client`'s party (0 = none could be read).
     fn top_level(&self, snap: &Snapshot, client: usize) -> u32 {
-        let levels = snap.mons[client].iter().filter_map(|b| self.read_mon(b).ok());
+        let levels = snap.mons[client].iter().filter_map(|b| self.read_mon(b).ok()).filter(|r| !r.party.egg);
         levels.map(|r| u32::from(r.mon.level)).max().unwrap_or(0)
     }
 
@@ -98,6 +98,9 @@ impl Host<'_> {
                     continue;
                 }
             };
+            if read.party.egg {
+                continue;
+            }
             let Some(level) = level_sync::cap_level(read.mon.level, cap.level_cap, cap.off) else { continue };
             plan.add(&self.data.lookup, &read.mon, client, place as u8, level);
             if let Some(m) = plan.get(read.mon.ident) {

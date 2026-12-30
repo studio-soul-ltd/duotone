@@ -24,12 +24,15 @@
 //! - [`host`]: the state machine ([`Host::step`]: a snapshot in, a request out); with
 //!   [`Host::new_remote`] it also runs a **Battle together** / **VS battle** for the guest's game
 //!   (Engine 5);
+//! - [`follower`]: when the follower Pokémon runs off and what it finds (docs/FOLLOWERS_PLAN.md);
 //! - [`guest`]: the guest's side of such a battle: its relay driven by the host's requests;
 //! - [`link`]: a battle on the engine as the app holds it ([`Link`]): the whole Battle link of one
 //!   game (finds the mailbox, answers the game, reads and writes Game memory, runs the Host or
 //!   the Guest), given only "read and write Game memory" and one call a frame;
 //! - [`pocket_dex`]: the Pocket Dimension's `Dex` for real Pokémon (a stored record decoded by
 //!   the reader, its species' types, base EXP and curve from [`lookup`]);
+//! - [`prop_finds`]: outfit props found in the runs and by the follower: which one, and how often
+//!   (docs/DRESS_UP_PLAN.md);
 //! - [`runs`]: a dungeon run's effects in its battles (the roll handed in, the host's own effects:
 //!   docs/DUNGEON_REVAMP.md);
 //! - [`wire`]: what travels between the two (the text the co-op relay carries).
@@ -44,6 +47,7 @@ pub mod dungeons;
 pub mod ev_ceiling;
 pub mod ev_change;
 pub mod exp_candies;
+pub mod follower;
 pub mod guest;
 pub mod host;
 pub mod level_sync;
@@ -53,6 +57,7 @@ pub mod loot;
 pub mod mailbox;
 pub mod panel;
 pub mod pocket_dex;
+pub mod prop_finds;
 pub mod recorder;
 pub mod rewards;
 pub mod runs;

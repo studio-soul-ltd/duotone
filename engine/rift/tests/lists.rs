@@ -103,22 +103,32 @@ fn no_legendary_of_a_handmade_dungeon() {
 }
 
 /// A Star is of Legendary rarity: as many affixes as that has, all real, at most so many a kind.
+/// One may name its grade (`swift@3`, docs/BATTLE_ENGINE.md "Affix grades"): a grade that affix has.
 #[test]
 fn a_stars_affixes_make_a_legendary() {
     let file = repository_file("src/affixes.json");
     let count = &file["rarities"]["legendary"]["count"];
-    let kind_of = |key: &str| {
+    let affix_of = |key: &str| {
         let affix = file["affixes"].as_array().unwrap().iter().find(|a| a["key"] == json!(key));
-        affix.unwrap_or_else(|| panic!("no affix {key}"))["kind"].clone()
+        affix.unwrap_or_else(|| panic!("no affix {key}")).clone()
     };
     for star in &Rules::built_in().boss.stars {
-        let different: BTreeSet<_> = star.affixes.iter().collect();
-        assert_eq!(different.len(), star.affixes.len(), "{}: an affix twice", star.key);
-        let n = json!(star.affixes.len()).as_u64().unwrap();
+        // Rust note: `split_once` cuts at the first `@`: ("swift", "3"); `None` when there is none.
+        let keys: Vec<&str> =
+            star.affixes.iter().map(|a| a.split_once('@').map_or(a.as_str(), |(key, _)| key)).collect();
+        let different: BTreeSet<_> = keys.iter().collect();
+        assert_eq!(different.len(), keys.len(), "{}: an affix twice", star.key);
+        let n = keys.len() as u64;
         assert!((count[0].as_u64().unwrap()..=count[1].as_u64().unwrap()).contains(&n), "{}: {n}", star.key);
         for kind in ["prefix", "suffix"] {
-            let of_kind = star.affixes.iter().filter(|key| kind_of(key) == json!(kind)).count() as u64;
+            let of_kind = keys.iter().filter(|key| affix_of(key)["kind"] == json!(kind)).count() as u64;
             assert!(of_kind <= file["max_per_kind"].as_u64().unwrap(), "{}: {of_kind} x {kind}", star.key);
+        }
+        for affix in &star.affixes {
+            let Some((key, grade)) = affix.split_once('@') else { continue };
+            let grades = affix_of(key)["grades"].as_u64().unwrap_or(3);
+            let grade: u64 = grade.parse().unwrap_or_else(|_| panic!("{}: {affix}: no grade", star.key));
+            assert!((1..=grades).contains(&grade), "{}: {key} has grades 1-{grades}, not {grade}", star.key);
         }
     }
 }
@@ -190,4 +200,14 @@ fn a_retired_entry_is_never_drawn_but_still_known() {
         assert!(rules.describe(&ticket).unwrap().rooms.iter().all(|r| r.id != 1));
     }
     assert!(rules.describe(&held).is_ok());
+}
+
+/// Each spot is a place of its own: the game knows a tear by its zone (src/code/rift), and what the game sends
+/// about a player has no story flags (`Rules::offer`).
+#[test]
+fn a_spot_is_the_only_one_in_its_zone_and_asks_no_flag() {
+    let rules = Rules::built_in();
+    let zones: BTreeSet<u16> = rules.spots.iter().map(|spot| spot.zone).collect();
+    assert_eq!(zones.len(), rules.spots.len());
+    assert!(rules.flags_asked().is_empty());
 }

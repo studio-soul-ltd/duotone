@@ -62,6 +62,24 @@ pub(crate) fn cut_poly(mut poly: Vec<Corner>, lo: [f32; 2], size: f32) -> Option
     (poly.len() >= 3 && area(&poly) >= 0.01).then_some(poly)
 }
 
+/// The mesh's faces cut to the box from `lo` to `hi` (a piece of a map's model on its own: the
+/// dressing room's furniture, [`crate::dressing`]).
+pub(crate) fn clip_box(mesh: &Mesh, lo: [f32; 3], hi: [f32; 3]) -> Mesh {
+    let mut out = Mesh { material: mesh.material, ..Default::default() };
+    for mut poly in faces(mesh) {
+        for axis in 0..3 {
+            poly = clip_poly(&poly, axis, lo[axis], true);
+            poly = clip_poly(&poly, axis, hi[axis], false);
+        }
+        let poly = tidy(poly);
+        if poly.len() >= 3 && area(&poly) >= 0.01 {
+            push_poly(&mut out, &poly);
+        }
+    }
+    keep_lists(&mut out, mesh);
+    out
+}
+
 /// A (flat, convex) polygon added to `out` as a fan of triangles, every list filled.
 pub(crate) fn push_poly(out: &mut Mesh, poly: &[Corner]) {
     let base = out.positions.len() as u32;

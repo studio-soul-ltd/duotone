@@ -35,8 +35,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: imports are `tools.…`
+from tools import code_modules  # noqa: E402
 from tools import melonds_pin  # noqa: E402  (the fork's URL and the pinned commit)
 from tools import rust_cargo  # noqa: E402
+from tools.followers import artists  # noqa: E402
 
 HERE = ROOT / "tools" / "release"
 LICENCES = HERE / "licences"
@@ -453,10 +455,12 @@ def write(platform: str, out: Path, meta: dict | None = None) -> dict:
 
 def credits_for(platform: str) -> dict:
     """tools/release/credits.json with only this platform's entries (entries without "platforms" are
-    for all) and the build's tag."""
+    for all) and the build's tag; the follower Pokemon's artists once players have followers."""
     data = json.loads(CREDITS.read_text())
     data["build"] = build_tag()
     data["platform"] = platform
+    if code_modules.switches(release=True).get("followers"):
+        data["sections"].append(artists.section())
     for sec in data["sections"]:
         sec["items"] = [i for i in sec["items"] if platform in i.get("platforms", [platform])]
         for i in sec["items"]:

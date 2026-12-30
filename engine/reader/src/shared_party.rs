@@ -15,10 +15,10 @@ use crate::mon::{PARTY_SIZE, PartyBytes};
 use crate::save::{GameData, PARTY_CAPACITY, PARTY_HEADER};
 
 /// The party of the game whose field's player state is at `player_state`: its Pokémon's records, one
-/// after another, and their [`print`]. None when it can't be read whole right now: no party there, or
+/// after another, and what they say. None when it can't be read whole right now: no party there, or
 /// it isn't the one the game's own `stamp` is of ([`stamp`]; 0 = the game hasn't written one): one of
 /// its Pokémon is half open, or it changed since (a field frame later it reads).
-pub fn read(mem: &impl GameMemory, player_state: u32, stamp: u32) -> Option<(Vec<u8>, u32)> {
+pub fn read(mem: &impl GameMemory, player_state: u32, stamp: u32) -> Option<(Vec<u8>, Facts)> {
     let at = GameData::from_player_state(player_state)?.party_addr(mem)?;
     let count = mem.u32_at(at + 4)?;
     if mem.u32_at(at)? != PARTY_CAPACITY || count > PARTY_CAPACITY {
@@ -28,8 +28,8 @@ pub fn read(mem: &impl GameMemory, player_state: u32, stamp: u32) -> Option<(Vec
     if self::stamp(&records) != stamp {
         return None;
     }
-    let version = print(&records)?;
-    Some((records, version))
+    let facts = facts(&records)?;
+    Some((records, facts))
 }
 
 /// One number over a party's records as they lie in memory (never 0). The game decrypts a Pokémon
@@ -47,11 +47,30 @@ pub fn stamp(records: &[u8]) -> u32 {
     stamp.max(1)
 }
 
+/// What a party's records say about it, from decoding each once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Facts {
+    /// See [`print`].
+    pub print: u32,
+    /// See [`able`].
+    pub able: usize,
+}
+
 /// Which version of a party `records` is (never 0: that is "not said"): FNV-1a over how many
 /// Pokémon it has and each one's decrypted record, its order included. Left out is what changes as
 /// its owner walks and no battle writes back: the friendship (an Egg's steps) and the Pokérus days.
 /// None when one doesn't decrypt, or is still open in the game's hands.
 pub fn print(records: &[u8]) -> Option<u32> {
+    facts(records).map(|f| f.print)
+}
+
+/// How many of a party's `records` can fight: Pokémon with HP left, Eggs not counted. None as for
+/// [`print`].
+pub fn able(records: &[u8]) -> Option<usize> {
+    facts(records).map(|f| f.able)
+}
+
+fn facts(records: &[u8]) -> Option<Facts> {
     // Rust note: `as_chunks::<220>()` gives the bytes as arrays of 220 and what is left over.
     let (records, rest) = records.as_chunks::<PARTY_SIZE>();
     if !rest.is_empty() || records.len() > PARTY_CAPACITY as usize {
@@ -59,11 +78,13 @@ pub fn print(records: &[u8]) -> Option<u32> {
     }
     let mut hash = Fnv::new();
     hash.add(&[records.len() as u8]);
+    let mut able = 0;
     for record in records {
         let mut p = PartyBytes::decode(record).ok()?;
         if p.plain {
             return None;
         }
+        able += usize::from(!p.is_egg() && p.hp() > 0);
         p.forget_walking();
         hash.add(&p.pid.to_le_bytes());
         for block in &p.blocks {
@@ -71,7 +92,7 @@ pub fn print(records: &[u8]) -> Option<u32> {
         }
         hash.add(&p.stats);
     }
-    Some(hash.0.max(1))
+    Some(Facts { print: hash.0.max(1), able })
 }
 
 /// FNV-1a, 32 bits.
@@ -119,6 +140,17 @@ mod tests {
     }
 
     #[test]
+    fn eggs_and_the_fainted_cannot_fight() {
+        let fainted = PartyMon { hp: 0, ..oshawott() };
+        let egg = PartyMon { egg: true, ..oshawott() };
+        let party = [record(1, &oshawott()), record(2, &fainted), record(3, &egg)].concat();
+        assert_eq!(able(&party), Some(1));
+        assert_eq!(able(&[record(1, &oshawott()), record(4, &oshawott())].concat()), Some(2));
+        assert_eq!(able(&[0x5A; PARTY_SIZE]), None, "not a Pokémon");
+        assert_eq!(able(&party[1..]), None, "not whole records");
+    }
+
+    #[test]
     fn what_a_battle_uses_or_writes_back_changes_the_print() {
         let print_of = |mon: &PartyMon| print(&record(7, mon)).unwrap();
         let was = print_of(&oshawott());
@@ -163,7 +195,7 @@ mod tests {
         put32(&mut ram, at(party) + 4, 2);
         ram[at(party) + 8..][..records.len()].copy_from_slice(&records);
         let whole = stamp(&records);
-        assert_eq!(read(&Ram(&ram), state, whole), print(&records).map(|version| (records, version)));
+        assert_eq!(read(&Ram(&ram), state, whole), facts(&records).map(|facts| (records, facts)));
         assert_eq!(read(&Ram(&ram), state, 0), None, "the game hasn't said a stamp");
 
         // the game is writing the second one: its checksum isn't right yet

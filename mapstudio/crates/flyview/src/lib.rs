@@ -22,6 +22,8 @@
 //! - [`battlers`]: Pokémon's battle pictures read from the ROM in place (the island's);
 //!   [`puppet`]: their battle animations, drawn frame by frame.
 //! - [`sprites`]: the editor's 3D view's flat pictures turned to the camera.
+//! - [`landmarks`]: the big models a place's own code stands in it (Drayden's stone dragon).
+//! - [`meeting`]: the map round the player with the trainer they face, for the team preview.
 //! - [`leaves`]: leaves blowing past the camera; [`gusts`]: the wind as pale wisps streaking past.
 //! - [`dust`]: a cave's dust glinting in the air; [`drips`]: water dripping from its stalactites.
 //! - [`battle_cards`]: Pokémon standing in a flight as their battle pictures (a boss's reveal).
@@ -32,9 +34,12 @@
 //!   `duo/effects.bin` they come from (the game's own in-game effects file, read).
 //! - [`flyover`]: a plan over a scene, played: each frame's sprites, camera and options.
 //! - [`timeline`], [`cards`], [`opening`]: the opening's file (actors, title cards, music,
-//!   the choice), its card words, and a timeline played over its town.
+//!   the choice), its card words, and a timeline played over its town; [`ring`]: the ring on
+//!   the floor round the character being chosen.
 //! - [`checks`]: what a timeline file may not do (times, moves, cards, the choice, the ground).
+//! - [`outlook`]: what lies behind a room's way out, as one picture (the place its door leads to).
 //! - [`crossings`]: nobody in an opening walks through anybody.
+//! - [`dressing`]: the dressing room (backstage at the Musical's theatre, from the game's parts).
 //! - [`island`]: the Pocket Dimension's island (places, stations, Pokémon as battle pictures),
 //!   its orbit camera and tap picking.
 //! - [`vec3`]: 3D points and the sums on them.
@@ -66,6 +71,7 @@ pub mod crowd;
 mod cut;
 pub mod daytime;
 pub mod door;
+pub mod dressing;
 pub mod drips;
 pub mod dust;
 pub mod effects;
@@ -77,14 +83,18 @@ pub mod ground;
 pub mod gusts;
 pub mod hills;
 pub mod island;
+pub mod landmarks;
 pub mod leaves;
+pub mod meeting;
 pub mod model;
 pub mod opening;
+pub mod outlook;
 pub mod particles;
 pub mod people;
 pub mod plan;
 pub mod puppet;
 pub mod repaint;
+pub mod ring;
 pub mod roof;
 pub mod scene;
 pub mod scenery;

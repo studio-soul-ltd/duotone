@@ -129,7 +129,7 @@ int coop_peer_learning(const CoopClient* client, int index, char* out, size_t ca
 
 /* A tutorial the player is in (protocol 21): every frame, ours (COOP_LESSON_*), sent to the others
    when it changes. coop_peer_lesson: the other player's (as coop_peer's index; COOP_LESSON_NONE for
-   none, no such player or an older game). */
+   none or no such player). */
 #define COOP_LESSON_NONE 0
 #define COOP_LESSON_PICK_FOUR 1   /* Pick four's "Played VGC-style battles before?" and its tutorial */
 #define COOP_LESSON_OTHER 255     /* a newer game's tutorial this build doesn't know */
@@ -150,20 +150,57 @@ int coop_dungeon_frame(const CoopClient* client, unsigned short held, int inside
    the partner's run (all 0 = nothing). Returns 1, or 0 with no client (out is then all 0). */
 typedef struct CoopRunHere {
     uint32_t owner, number;          /* the run that is on: its first player's (ours unless joined) */
-    uint16_t roll[4];                /* when rolled */
+    uint16_t rolls[3][4];            /* its Rolls, those `rolled` says */
     uint16_t dungeon;                /* its dungeon's id, 0 = no run is on */
-    uint8_t joined, rolled;          /* 1 = yes */
+    uint8_t joined;                  /* 1 = yes */
+    uint8_t roll_count;              /* the Rolls it has in all, drawn or still ahead */
+    uint8_t rolled;                  /* bit i: Roll i is drawn */
+    uint8_t pad[3];
 } CoopRunHere;
 typedef struct CoopRunOrders {
     uint32_t join_owner, join_number;  /* the next run started in join_dungeon joins this one */
     uint16_t join_dungeon;             /* 0 = none */
     uint16_t help_dungeon;             /* no run of ours, but beside a partner who has one here */
-    uint16_t help_roll[4];             /* ... and its roll, for the battles our engine hosts */
-    uint16_t roll[4];                  /* when rolled: the shared run's, for the game to take */
-    uint8_t rolled;                    /* 1 = yes */
-    uint8_t pad[3];
+    uint16_t help_rolls[3][4];         /* ... and its Rolls, for the battles our engine hosts (0: none) */
+    uint16_t rolls[3][4];              /* the shared run's for the game to take, those `rolled` says */
+    uint8_t rolled;                    /* bit i: Roll i */
+    uint8_t join_rolls;                /* the Rolls the run to join was started with (0: not said) */
+    uint8_t pad[2];
 } CoopRunOrders;
 int coop_run_frame(const CoopClient* client, const CoopRunHere* here, CoopRunOrders* out);
+
+/* The players' follower Pokemon (docs/FOLLOWERS_PLAN.md "Built: co-op"): coop_follower_frame once a
+   frame, also in battles and menus, with ours (NULL = our game has no followers, so nobody tells us
+   theirs); it goes to the others when it changes. coop_peer_follower: the other player's (as coop_peer's
+   index) into out; 1 if it is out, else 0 and out all 0. CoopFollower is the game's own struct, the
+   mailbox IRONFOLW's FollowerNow (src/mailboxes/IRONFOLW.json has the meaning of each field). */
+typedef struct CoopFollower {
+    uint16_t species;
+    uint8_t form, sex;
+    uint8_t personality;
+    uint8_t out;                     /* 1 = on the map */
+    uint8_t away;                    /* 1 = not behind its player */
+    uint8_t list;                    /* the number of its latest list of acts */
+    uint16_t moments;                /* what is true for it, a bit each */
+    uint16_t zone, x, z;             /* where it began `acts`, or stands */
+    int32_t height;
+    uint8_t count;                   /* how many acts */
+    uint8_t pad[3];
+    uint8_t acts[32];
+    uint16_t name[12];               /* the game's text, 0xFFFF after the last letter */
+} CoopFollower;
+void coop_follower_frame(const CoopClient* client, const CoopFollower* mine);
+int coop_peer_follower(const CoopClient* client, int index, CoopFollower* out);
+
+/* What the Pokemon in the players' parties wear (docs/DRESS_UP.md "In co-op"). coop_outfits_frame a few times a
+   second or more, also in battles and menus, with ours: count entries of the save's wardrobe one after another
+   (count < 0 = our game has no outfits, so nobody tells us theirs); it goes to the others when it changes.
+   coop_peer_outfits: the other player's (index as coop_peer's) into entries, which has room for COOP_OUTFITS of
+   them; how many. An entry is the save's own OutfitEntry (src/mailboxes/IRONSAVE.json). */
+#define COOP_OUTFIT_BYTES 52
+#define COOP_OUTFITS 64
+void coop_outfits_frame(const CoopClient* client, const uint8_t* entries, int count);
+int coop_peer_outfits(const CoopClient* client, int index, uint8_t* entries);
 
 /* Smooth steps (protocol 13): other players' positions wait in a queue and come out at the pace
    they were taken, a little later (how much later adapts to the network's jitter). Call
@@ -205,8 +242,8 @@ int coop_together_route(const CoopClient* client, int index, int ours, char* msg
 int coop_peer_engine_panel(const CoopClient* client, int index);
 /* Protocol 17: 1 = that player's game takes the host's affix view and wild rolls (Engine 9). */
 int coop_peer_engine_affixes(const CoopClient* client, int index);
-/* Protocol 22: that player's level cap as last said (1-100, 100 = none; 0 = not said: an older game
-   or ROM), and in *off (may be NULL) 1 when their "level cap off" setting is on. A battle together's
+/* Protocol 22: that player's level cap as last said (1-100, 100 = none; 0 = not said: an older
+   ROM, or not known yet), and in *off (may be NULL) 1 when their "level cap off" setting is on. A battle together's
    host syncs the guest's Pokemon above it (level sync). */
 int coop_peer_level_cap(const CoopClient* client, int index, int* off);
 int coop_send_engine_start(const CoopClient* client, const CoopBattleStart* start, const uint8_t* foes, int count);

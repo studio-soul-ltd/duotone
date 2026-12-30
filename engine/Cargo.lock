@@ -257,6 +257,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "duo-boards"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "duo-engine"
 version = "0.1.0"
 dependencies = [
@@ -273,13 +281,16 @@ name = "duo-engine-capi"
 version = "0.1.0"
 dependencies = [
  "coop-client",
+ "duo-boards",
  "duo-engine",
  "duo-engine-host",
+ "duo-gifts",
  "duo-ondevice",
  "duo-pocket",
  "duo-pocket-data",
  "duo-pocket-keep",
  "duo-reader",
+ "duo-rift",
  "flyview",
  "ndsfs",
  "serde",
@@ -304,11 +315,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "duo-gifts"
+version = "0.1.0"
+dependencies = [
+ "duo-engine",
+]
+
+[[package]]
 name = "duo-ondevice"
 version = "0.1.0"
 dependencies = [
  "apicula",
+ "mapmodel",
  "miniz_oxide",
+ "serde",
  "serde_json",
  "sha1_smol",
 ]

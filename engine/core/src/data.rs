@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{PoisonError, RwLock};
 
 use anyhow::{Context, Result};
 use battler_data::{
     AbilityData, ClauseData, ConditionData, DataStore, Id, ItemData, ItemFlag, ItemTarget, MoveData,
-    PartitionedAliases, ResourceType, SpeciesData, TypeChart, deserialize_aliases,
+    MoveSource, PartitionedAliases, ResourceType, SpeciesData, TypeChart, deserialize_aliases,
 };
 use serde::de::DeserializeOwned;
 
@@ -22,6 +23,11 @@ pub struct Data {
     aliases: PartitionedAliases,
     clauses: HashMap<Id, ClauseData>,
     conditions: HashMap<Id, ConditionData>,
+    /// The conditions of affixes made stronger by a player's EVs (`affixswiftg3e126`), each built
+    /// the first time a battle asks for it ([`Data::affix_with_evs`]) and kept.
+    // Rust note: an `RwLock` lets many threads read at once and one write (the Foe AI plays its
+    // look-ahead on other threads, and `get_condition` takes `&self`).
+    affixes_with_evs: RwLock<HashMap<Id, ConditionData>>,
     abilities: HashMap<Id, AbilityData>,
     items: HashMap<Id, ItemData>,
     moves: HashMap<Id, MoveData>,
@@ -60,7 +66,7 @@ fn read_dir<T: DeserializeOwned>(root: &Path, dir: &str) -> Result<HashMap<Id, T
 /// Duotone's own items (`data/items.json`, compiled in): Bag items battler names but can't use.
 const OUR_ITEMS: &str = include_str!("../data/items.json");
 /// Duotone's own move rules (`data/moves.json`, compiled in): Quick Guard / Wide Guard failing
-/// when used in a row in triple battles.
+/// when used in a row in triple battles, and the moves battler's data has a mistake in.
 const OUR_MOVES: &str = include_str!("../data/moves.json");
 
 /// One of battler's folders (items, moves) with ours laid over it: each of our entries is merged
@@ -91,20 +97,55 @@ fn overlaid<T: DeserializeOwned>(root: &Path, dir: &str, ours: &str, name: &str)
 /// the foe the player picks (battler's `Foe`: the host sends its position), not battler's (and Gen
 /// 5's) lone foe (`IsolatedFoe`, which refuses a ball at two wild Pokémon). A ball whose foe has
 /// left the field by the time it is thrown goes to the other foe (our fork's `get_item_target`).
+/// battler's Premier Ball (and Safari Ball) names no target at all, so it could never be used.
 fn balls_aim_at_a_foe(mut items: HashMap<Id, ItemData>) -> HashMap<Id, ItemData> {
     for item in items.values_mut() {
-        if item.flags.contains(&ItemFlag::Ball) && item.target == Some(ItemTarget::IsolatedFoe) {
+        if item.flags.contains(&ItemFlag::Ball) {
             item.target = Some(ItemTarget::Foe);
         }
     }
     items
 }
 
-/// Lays `ours` over `base`: objects key by key (recursively), anything else replaced.
+/// The moves each Pokémon learns by level in Duotone (`data/level_moves.json`, compiled in; made by
+/// tools/engine/level_moves.py): battler's id of the species → of the move → the levels.
+const LEVEL_MOVES: &str = include_str!("../data/level_moves.json");
+
+/// Duotone's level-up moves in the place of battler's (the newest games'): the game teaches its own
+/// moves in a battle, and one the engine doesn't learn with it can't be used until the next battle.
+/// A species the table doesn't have (none the game has) keeps battler's.
+fn learn_as_the_game_does(mut species: HashMap<Id, SpeciesData>) -> Result<HashMap<Id, SpeciesData>> {
+    let mut table: HashMap<String, serde_json::Value> =
+        serde_json::from_str(LEVEL_MOVES).context("data/level_moves.json")?;
+    table.remove("_doc");
+    for (name, learned) in table {
+        let learned: HashMap<String, Vec<u8>> =
+            serde_json::from_value(learned).with_context(|| format!("data/level_moves.json {name}"))?;
+        // (a form that only looks different, as Burmy's, is its species to battler)
+        let Some(mon) = species.get_mut(&Id::from(name)) else { continue };
+        // Rust note: `retain` keeps only the entries its test says yes to: here the ways to learn a
+        // move that aren't a level, and then the moves that still have a way
+        mon.learnset.retain(|_, ways| {
+            ways.retain(|way| !matches!(way, MoveSource::Level(_)));
+            !ways.is_empty()
+        });
+        for (mv, levels) in learned {
+            mon.learnset.entry(mv).or_default().extend(levels.into_iter().map(MoveSource::Level));
+        }
+    }
+    Ok(species)
+}
+
+/// Lays `ours` over `base`: objects key by key (recursively; a `null` takes the key away), anything
+/// else replaced.
 fn merge(base: &mut serde_json::Value, ours: serde_json::Value) {
     match (base, ours) {
         (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
             for (k, v) in o {
+                if v.is_null() {
+                    b.remove(&k);
+                    continue;
+                }
                 merge(b.entry(k).or_insert(serde_json::Value::Null), v);
             }
         }
@@ -122,7 +163,8 @@ impl Data {
         for bases in ["move-bases.json", "ability-bases.json", "item-bases.json"] {
             conditions.extend(read::<HashMap<Id, ConditionData>>(root, bases)?);
         }
-        // Duotone's affixes (Engine 9): one condition each, kept on its Pokémon by our fork.
+        // Duotone's affixes (Engine 9): a condition for each at each grade, kept on its Pokémon
+        // by our fork (one with a player's EVs in is built when asked for: `affix_with_evs`).
         conditions.extend(crate::affixes::conditions()?);
         // The run effects (docs/DUNGEON_REVAMP.md): one condition each, and one format rule each
         // that puts it on at the battle's start (crate::run_effects).
@@ -134,11 +176,36 @@ impl Data {
             aliases: deserialize_aliases(read(root, "aliases.json")?),
             clauses,
             conditions,
+            affixes_with_evs: RwLock::default(),
             abilities: read_dir(root, "abilities")?,
             items: balls_aim_at_a_foe(overlaid(root, "items", OUR_ITEMS, "items.json")?),
             moves: overlaid(root, "moves", OUR_MOVES, "moves.json")?,
-            species: read_dir(root, "mons")?,
+            species: learn_as_the_game_does(read_dir(root, "mons")?)?,
         })
+    }
+}
+
+impl Data {
+    /// The condition of an affix at a strength that isn't laid in the table: one with a player's
+    /// EVs counted (crate::affixes::rules says why the strength is in the name). `None`: `id`
+    /// isn't such a name.
+    fn affix_with_evs(&self, id: &Id) -> Result<Option<ConditionData>> {
+        if !id.as_ref().starts_with("affix") {
+            return Ok(None);
+        }
+        // Rust note: a lock is "poisoned" when a thread stopped while holding it; the map is
+        // only ever added to, so what is in it is still good: `into_inner` takes it anyway.
+        if let Some(built) = self.affixes_with_evs.read().unwrap_or_else(PoisonError::into_inner).get(id) {
+            return Ok(Some(built.clone()));
+        }
+        // (two threads that miss at the same moment both build it: the same condition twice,
+        // and the second insert changes nothing)
+        let Some(built) = crate::affixes::condition(id.as_ref())? else { return Ok(None) };
+        self.affixes_with_evs
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.clone(), built.clone());
+        Ok(Some(built))
     }
 }
 
@@ -175,7 +242,10 @@ impl DataStore for Data {
         Ok(self.clauses.get(id).cloned())
     }
     fn get_condition(&self, id: &Id) -> Result<Option<ConditionData>> {
-        Ok(self.conditions.get(id).cloned())
+        match self.conditions.get(id) {
+            Some(condition) => Ok(Some(condition.clone())),
+            None => self.affix_with_evs(id),
+        }
     }
     fn get_item(&self, id: &Id) -> Result<Option<ItemData>> {
         Ok(self.items.get(id).cloned())

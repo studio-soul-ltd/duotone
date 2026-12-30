@@ -1,5 +1,5 @@
-//! What the two scene handles (`duo_opening_*`, src/opening.rs; `duo_island_*`, src/island.rs)
-//! share: loading on a thread of its own ([`Worker`]), the ROM's bytes handed to it
+//! What the scene handles (`duo_opening_*`, src/opening.rs; `duo_island_*`, src/island.rs;
+//! `duo_room_*`, src/room.rs) share: loading on a thread of its own ([`Worker`]), the ROM's bytes handed to it
 //! ([`RomBytes`]), and the app's OpenGL functions ([`DuoGlLoader`], [`gl_context`],
 //! [`report`], [`size_of`]).
 
@@ -53,6 +53,11 @@ impl<'a> Stages<'a> {
     pub(crate) fn reached(&self, percent: u8) -> Result<(), String> {
         self.progress.store(percent, Ordering::Relaxed);
         if self.cancel.load(Ordering::Relaxed) { Err(CANCELLED.to_string()) } else { Ok(()) }
+    }
+
+    /// Whether the handle is still there (for a long stage that can stop half way).
+    pub(crate) fn wanted(&self) -> bool {
+        !self.cancel.load(Ordering::Relaxed)
     }
 
     /// Stages for a test (or a load on the caller's own thread).
