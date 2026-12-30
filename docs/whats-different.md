@@ -1,8 +1,8 @@
 # What's different
 
 The short version: it's Black 2, but every fight is a proper double battle, your Pokémon can roll
-extras, and you can bring a friend. Right now it runs up to the fourth Gym. Here's the long version,
-in groups. It's written for 0.2.5.
+extras, and you can bring a friend. It runs all the way to the Champion. Here's the long version,
+in groups. It's written for 0.3.0.
 
 ## Battles
 
@@ -10,8 +10,8 @@ in groups. It's written for 0.2.5.
 Out, Tailwind, Intimidate, the lot. No more Youngsters with one Rattata.
 
 **Every Gym has a style.** Cheren plays **Balance**: bulky Pokémon that look after each other and
-trade well. Roxie, Burgh and Elesa each have their own as well, but you'll have to find those out
-yourself.
+trade well. The other seven each have their own as well, but you'll have to find those out
+yourself. Team Plasma, the Elite Four and Iris have new teams too.
 
 **The trainers drop clues.** After you beat them, the trainers on the way to a Gym say something
 about it. A Youngster half-remembers what his dad said. A Lass describes Cheren's "cute purple
@@ -21,14 +21,15 @@ the Gym include some that counter it, too.
 **The battle screen is ours.** Big buttons, works with touch, a controller or the keyboard. When
 you pick a move, each target shows how well it'll hit (×2, ×½…) and a **damage range** as a share
 of its HP, with a warning when it could knock it out. It counts abilities, items, weather and
-screens. What the foe hasn't shown yet is guessed fairly: it never peeks at their hidden set.
+screens. Tap a foe to attack it, or hold to see its details. What the foe hasn't shown yet is guessed fairly: it never peeks at their hidden set.
 
 **Pick four.** Gym Leaders bring six. You both see each other's team, then each pick four. The
 first one you pick leads. They read your team, so bring something they can't plan for. There's a
 short tutorial if you've never played this way.
 
 **Mega Evolution.** Beat Elesa and you can Mega Evolve your own Pokémon. Give one its Mega Stone and
-the battle screen gets a Mega button. It comes with a flash.
+the battle screen gets a Mega button. It has its own 3D scene. If that's heavy for your device, set it to
+Lighter or Off in Options.
 
 **Catch both.** In a wild double, both your Pokémon can throw a ball, and you choose which one it
 goes to. Catch one and the battle carries on with the other.
@@ -47,7 +48,8 @@ When an ability kicks in, its name slides in as a tab from the side of its Poké
 
 **Affixes.** A Pokémon can carry small extras into battle. A prefix comes before its name, a suffix
 after: "Kissed by Zekrom Lillipup the Brawler". Kissed by Zekrom means its attacks may paralyse.
-The Brawler means its contact moves hit harder. There are 36 of them.
+The Brawler means its contact moves hit harder. There are 50 of them, and most have three grades. The
+legendary ones have a 3D aura in battle. They're all on the [affixes page](affixes.md).
 
 **Rarity** says how many it has:
 
@@ -70,7 +72,7 @@ turns out to be a Champion. After she leaves, a short deck of cards explains the
 see it once per save.
 
 **Changing them.** Wild Pokémon with an affix sometimes carry an item that changes affixes. They can
-add one, remove one or reroll.
+add one, remove one or reroll. The Startled Heart raises one by a grade, but you can't choose which.
 
 **Reading them.** The tier word sits on the HP box in its colour ("Lillipup Champion"). A foe's
 affixes stay hidden until they do something, and then the game says so. Tap an HP box (or press L)
@@ -78,6 +80,13 @@ for the list: for a foe it says how many you've seen ("1 shown of 4–6").
 
 **The summary card.** Your Pokémon's summary is new: a card in its tier colour with its animated
 battle sprite (tap it and it flips round and cries), its stats, moves, and a tab for its affixes.
+
+**It walks behind you.** The first Pokémon in your party follows you. Talk to it. It finds things as well.
+
+**Dress up.** Hats, glasses, guitars and more. Your Pokémon wears them into battle, and your friend sees
+them in co-op.
+
+**Already caught?** A ball shows next to a wild Pokémon's name if you've got one.
 
 **Max IVs.** Every Pokémon you catch, hatch or get has perfect IVs. No soft-resetting.
 
@@ -89,8 +98,9 @@ Mienfoo or Cleffa. Each one knows a proper set for Double Battles at level 5. Yo
 ## Progress
 
 **A level cap per badge.** Your levels stop at the next Gym Leader's highest: 17 before Cheren, then
-24, 30, 36 and 41 after each badge so far. Rare Candies stop there too. EXP you earn past the cap
-isn't lost: it's banked on the Pokémon and paid out when the cap goes up. So you can't over-level the
+24, 30, 36, 41, 46, 53 and 58 as you win badges, and 75 for the Elite Four. Rare Candies stop at the cap
+too. Once you've beaten the Champion there's no cap. EXP you earn past the cap isn't lost: it's banked
+on the Pokémon and paid out when the cap goes up. So you can't over-level the
 challenge, but grinding is never wasted. A Pokémon that's already above the cap battles at the cap.
 
 **Training items from the start.** Every Poké Mart sells vitamins, Power items, EV-lowering
@@ -103,7 +113,10 @@ status moves round there, Potions, held items.
 **Stat training.** Six little mini-games, one per stat. Play them to earn EVs. They get harder the
 stronger the stat already is. A Power item doubles the reward.
 
-**EV candies.** There's one flavour for each stat, in three sizes. They drop in the two dungeons.
+**EV candies and EXP candies.** EV candies have one flavour for each stat, in three sizes. Both drop in the
+two dungeons, and EXP candies never take you past your level cap.
+
+**Change your EVs for free.** Lower a stat, and raise it again as far as it once was.
 
 **Mega Stones.** Any wild Pokémon you knock out has a 2% chance to leave one behind.
 
@@ -126,12 +139,15 @@ Pokémon drop **loot** when they faint, and the rarer they are, the better it is
 - **The Rift Grotto**, a crystal cave by the gate to Virbank City. Something strange lives at the end
   of that one.
 
-Each ends in a boss fight, and after that you can try to catch the boss. They're tough. They're
-also where you level up before Cheren.
+Each ends in a boss fight, and the boss is two levels above your level cap. Beat it for a Fragment, which
+puts that boss's affix on a Pokémon of yours. They're also where you level up before Cheren.
+
+**There's a nurse in each one.** Beat her once in a double battle, and she heals your Pokémon every time
+you talk to her.
 
 **They're worth going back to.** Some of the wild Pokémon in there are strong ones: a little above your
-best Pokémon, and always with an affix. The trainers stand at your level cap, and they come back
-after every badge.
+best Pokémon, and always with an affix. Both dungeons open again with every new badge, with a new set
+of Rolls each time.
 
 **Sunlight, shadows, clouds and moving water.** The clouds change with the season. Pick Off, Subtle or
 Strong in the settings. It's Subtle on computers and off on phones for now.
@@ -152,6 +168,7 @@ Two players, each with their own game and save, in the same world.
 - **Floccesy Woods is one player at a time.** Your friend waits outside.
 - **On the same Wi-Fi, no server needed.** One of you hosts, the other taps the game in "Games
   nearby". Or join by address. A phone and a Mac can play together.
+- **You both need the same version.** 0.3.0 can't play with older ones.
 - **Drop out and come back.** A lost connection rejoins by itself, and keeps your place for two
   minutes.
 
@@ -175,14 +192,22 @@ One of you hosts.
 - **Six save slots**, with Black Kyurem behind them.
 - **A phone that works.** Touch controls, big buttons, our own keyboard for names, the touch
   screen slides in when you need it. Tap anywhere to move text on. Controllers work too.
+- **New menus.** All of them, in the style of Black 2 itself, and bigger on phones. There's a page to change
+  your keys and buttons too.
 - **Full-screen 3D.** The picture fills your screen, whatever its shape, and you see more of the
   world, not a stretched DS.
 - **Fast forward** that keeps the music at normal speed.
 
+## Discord
+
+Connect your Discord account from the X menu. It's optional.
+
+- **Gifts.** There's a welcome gift for everyone who connects. You take it from the X menu.
+- **Show your team** on [our server](https://discord.gg/HnuRVJq9V) with `/team`.
+- **Disconnect whenever you like,** and your account's data is deleted. [Privacy](https://studiosoul.web.app/privacy)
+
 ## Not in this release yet
 
-- **The last four Gyms and the Elite Four.** That's what we're working on next.
-- **The Pocket Dimension.** An island of your own that your Pokémon live on. You can try it: turn it on
-  when you start a new game. It's marked WIP and off by default, because I'm not happy with it yet.
+- **Custom 3D battlegrounds.** Coming soon. Battles in rooms we've built ourselves, starting with a disco.
 - **iPhone and iPad.** Planned, through AltStore.
 - **Co-op over the internet** without one of you hosting.

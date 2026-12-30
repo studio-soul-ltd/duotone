@@ -9,10 +9,15 @@ An affix is a **prefix** or a **suffix**. A prefix goes before the Pokémon's na
 "Kissed by Zekrom Lillipup the Brawler". Kissed by Zekrom means its attacks may paralyse. The
 Brawler means its contact moves hit harder.
 
-There are 36: 18 prefixes and 18 suffixes. A Pokémon never has more than four of each.
+There are 50: 25 prefixes and 25 suffixes. A Pokémon never has more than four of each.
 
 Some affixes are commoner than others. Each one below is **common**, **uncommon** or **rare**. A
 Trained Pokémon only ever gets common and uncommon ones.
+
+## Grades
+
+Most affixes have three grades. The higher the grade, the more it does, and the rarer the Pokémon, the better
+the odds of a high one. Two have only the one: Wished by Jirachi and the Unshaken.
 
 ## Rarity
 
@@ -54,7 +59,8 @@ rarer it is.
 
 Wild Pokémon with an affix sometimes carry an item that changes affixes. Knock one out, anywhere, and
 it may leave it behind. The rarer the Pokémon, the better the chance. Some add an affix, some remove
-one, some reroll. The game shows you what it'll do before you use it.
+one, some reroll. The **Startled Heart** raises one by a grade, but you can't choose which. The **Fragments** from
+the dungeon bosses put Dialga's or Palkia's affix on a Pokémon of yours. The game shows you what it'll do before you use it.
 
 ## Don't want them?
 
@@ -66,46 +72,60 @@ locked for that save.
 
 | Prefix | How common | What it does |
 |---|---|---|
-| Touched by Dialga | Rare | When it comes out, both foes' Speed falls. |
-| Blessed by Palkia | Rare | Its moves that hit more than one target aren't weakened. |
-| Marked by Giratina | Rare | Its attacks ignore the target's raised Defense, Sp. Def and evasion. |
+| Touched by Dialga | Rare | When it comes out, foes' Speed falls. |
+| Blessed by Palkia | Rare | Its moves that hit more than one target are weakened less. |
+| Marked by Giratina | Rare | Its attacks ignore part of the target's defences and its raised stats. Most hit through Protect for less damage. |
 | Kissed by Reshiram | Common | Its attacks may burn the target. |
 | Kissed by Zekrom | Common | Its attacks may paralyse the target. |
 | Chilled by Kyurem | Common | Its attacks may lower the target's Speed. |
 | Watched by Cresselia | Common | It heals a little at the end of each turn. |
-| Guarded by Cobalion | Uncommon | The first super effective hit it takes in a battle does half damage. |
+| Guarded by Cobalion | Uncommon | The first super effective hit it takes in a battle hurts less. |
 | Spurred by Terrakion | Uncommon | Its Attack rises when an ally faints. |
-| Graced by Virizion | Common | It may cure its own status at the end of each turn. |
-| Carried by Tornadus | Uncommon | Its Speed rises the first time it's hit in a battle. |
-| Struck by Thundurus | Uncommon | Its first attack in a battle moves first. |
-| Rooted by Landorus | Common | It can't be forced out, it never flinches, and Ground moves hurt it a little less. |
+| Graced by Virizion | Common | It heals a little when its moves work, more with status moves, and may cure its own status at the end of each turn. |
+| Carried by Tornadus | Uncommon | Its Speed rises when it's hit, a few times a battle at most. |
+| Struck by Thundurus | Uncommon | It moves first with its first attacks in a battle. |
+| Rooted by Landorus | Common | It can't be forced out, it never flinches, and Ground moves hurt it less. |
 | Wished by Jirachi | Uncommon | Once a battle, it survives a hit from full HP with 1 HP. |
-| Fed by Ho-Oh | Common | When it faints, its partner heals a quarter of its HP. |
+| Fed by Ho-Oh | Common | When it faints, its partner heals. |
 | Sung by Meloetta | Common | Its sound-based attacks are stronger. |
 | Lit by Victini | Uncommon | Its attacks land critical hits more easily. |
 | Dreamt by Darkrai | Rare | Its attacks may make the target drowsy. |
+| Bound by Regigigas | Uncommon | Its attacks are stronger when it moves after its target. |
+| Veiled by Latias | Common | Special attacks hurt it less. |
+| Rinsed by Manaphy | Common | It may undo its lowered stats at the end of each turn. |
+| Kindled by Entei | Uncommon | Its attacks are stronger at half HP or below, or while it or its target has a status. A burn doesn't weaken them. |
+| Chased by Raikou | Uncommon | Its Speed rises when it knocks out a foe, a few times a battle at most. |
+| Cleansed by Suicune | Uncommon | When it comes out, its partner heals some HP and may be cured of its status. |
+| Taught by Mew | Common | It knows a move its species can't learn. |
 
 ## Suffixes
 
 | Suffix | How common | What it does |
 |---|---|---|
 | the *Type* Veteran | Common | One of its own types, like "the Fire Veteran". Its moves of that type are stronger, and it takes less damage from them. |
-| the Sentinel | Common | It takes less damage from moves that hit more than one target. |
+| the Sentinel | Common | Moves that hit more than one target hurt it less. |
 | the Duelist | Common | Its moves are stronger when only one foe is left. |
-| the Bodyguard | Common | Its partner's attacks are a little stronger. |
+| the Bodyguard | Common | Its partner's attacks are stronger. |
 | the Medic | Common | Its partner heals a little at the end of each turn. |
 | the Brawler | Common | Its moves that make contact are stronger. |
-| the Marksman | Common | Its moves that don't make contact are more accurate and land critical hits more easily. |
+| the Marksman | Common | Its moves that don't make contact are more accurate and may land critical hits more easily. |
 | the Unshaken | Uncommon | It never flinches, and Intimidate doesn't affect it. |
-| the Swift | Common | Its Speed is a little higher. |
-| the Stout | Common | Its Defense and Sp. Def are a little higher. |
-| the Survivor | Uncommon | Below half its HP, its Defense and Sp. Def go up. |
-| the Avenger | Uncommon | Its next move after its partner faints is much stronger. |
-| the Scrapper | Uncommon | The first time a foe lowers its stats, its Attack rises. |
+| the Swift | Common | Its Speed is higher. |
+| the Stout | Common | Its Defense and Sp. Def are higher. |
+| the Survivor | Uncommon | At half its HP or below, its Defense and Sp. Def go up. |
+| the Avenger | Uncommon | Its next move after its partner faints is stronger. |
+| the Scrapper | Uncommon | Its Attack rises when a foe lowers its stats, a few times a battle at most. |
 | the Hoarder | Uncommon | The first Berry it eats in a battle works twice, and its Berries heal more and soften hits more. |
-| the Trickster | Rare | Its first two status moves in a battle move first. |
+| the Trickster | Rare | It moves first with its first status moves in a battle. |
 | the Opener | Uncommon | Its moves are stronger on its first turn out. |
 | the Finisher | Uncommon | Its moves are stronger against targets below half HP. |
 | the Weathered | Common | Weather doesn't hurt it, and its moves are stronger in any weather. |
+| the Shieldbearer | Uncommon | Its partner takes less damage from attacks. |
+| the Herald | Uncommon | When it comes out, its partner's next attack is stronger. |
+| the Relay | Common | When it switches out, the one coming in heals some HP. |
+| the Stubborn | Common | Its not very effective moves are stronger. |
+| the Leveller | Common | Its attacks are stronger against a target with raised stats. |
+| the Unburdened | Common | Its attacks are stronger while it holds nothing. |
+| the Prodigy | Rare | Its stats, except HP, are closer to its last form's. |
 
 The exact numbers may change between versions while I balance them. The idea of each one won't.

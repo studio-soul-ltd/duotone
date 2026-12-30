@@ -1,8 +1,8 @@
 <div align="center">
 
-<a href="https://youtu.be/QrOLebFtHzk"><img src=".github/readme/banner.png" alt="Duotone: Pokémon Black 2, remixed. Double battles, co-op, new Gyms. Free on Android, Windows and Mac. With Elesa's new look, art credited to @the_fakemon_channel" width="100%"></a>
+<a href="https://youtu.be/BJQGGCa9N-Y"><img src=".github/readme/banner.png" alt="Duotone: Pokémon Black 2, remixed. Double battles, co-op, new Gyms. Free on Android, Windows and Mac. With Elesa's new look, art credited to @the_fakemon_channel" width="100%"></a>
 
-**[▶ Watch the trailer](https://youtu.be/QrOLebFtHzk)**
+**[▶ Watch the trailer](https://youtu.be/BJQGGCa9N-Y)**
 
 ### Dreaming in Unova · VGC-Style Battles · Co-Op · Something for Everyone
 
@@ -33,13 +33,13 @@ beat it, and you can play the whole thing with a friend.
 <p align="center"><sub>New Gym Leader art by <a href="https://www.youtube.com/@Thefakemonchannel">The Fakemon Channel</a> (<a href="https://www.instagram.com/the_fakemon_channel/">@the_fakemon_channel</a>), coming to the game soon.<br>Gen 6 and Mega sprites by the Smogon Sprite Project artists, credited in the game.</sub></p>
 
 <p align="center">
-  <img src=".github/readme/cards/card-battles.png" width="49%" alt="Battles: Every trainer battle is a VGC double. Every Gym has a style. Trainers drop clues. Pick 4 against Gym Leaders. Our own engine, smarter foes, damage ranges. Mega Evolution.">
-  <img src=".github/readme/cards/card-pokemon.png" width="49%" alt="Pokémon: Wild Pokémon roll a rarity, up to Legendary. Up to 8 affixes: your Pokémon are the gear. Items that add, remove or reroll an affix. Gen 1 to 6, Fairy type, max IVs. A second partner from Bianca.">
+  <img src=".github/readme/cards/card-battles.png" width="49%" alt="Battles: Every trainer battle is a VGC double. Every Gym has a style. Trainers drop clues. Pick 4 against Gym Leaders. Smarter foes and real damage ranges. Mega Evolution in its own 3D scene.">
+  <img src=".github/readme/cards/card-pokemon.png" width="49%" alt="Pokémon: Wild Pokémon roll a rarity, up to Legendary. Up to 8 affixes: your Pokémon are the gear. Items that add, remove or reroll an affix. Gen 1 to 6, Fairy type, max IVs. Your Pokémon follows you. Dress it up.">
   <img src=".github/readme/cards/card-progress.png" width="49%" alt="Progress: A level cap per badge, extra EXP banked. Training items from the start. Every trainer gives an item. Shaking grass from the first route. Mega Stones from wild Pokémon.">
-  <img src=".github/readme/cards/card-world.png" width="49%" alt="World: Two dungeons before Cheren. Loot and a boss in each. Their trainers return after every badge. Sunlight, shadows and clouds. Clouds change with the season.">
+  <img src=".github/readme/cards/card-world.png" width="49%" alt="World: The whole road to the Champion. Two dungeons before Cheren. They open again with every badge. A nurse in each one heals your team. Sunlight, shadows and clouds.">
   <img src=".github/readme/cards/card-coop.png" width="49%" alt="Co-op: Two players, two saves, one world. Fight together, or against each other. Room code online, or the same Wi-Fi. Phone and PC play together.">
   <img src=".github/readme/cards/card-qol.png" width="49%" alt="Quality of life: Every menu redrawn. Touch, controller or keyboard. Instant text, fast forward. Presets: skip the intro, turn the extras off.">
-  <img src=".github/readme/cards/card-coming.png" width="49%" alt="Coming: The last 4 Gyms. The Elite Four. iPhone and iPad through AltStore.">
+  <img src=".github/readme/cards/card-coming.png" width="49%" alt="Coming soon: Custom 3D battlegrounds. iPhone and iPad through AltStore.">
 </p>
 
 
@@ -48,29 +48,23 @@ beat it, and you can play the whole thing with a friend.
 This is Duotone! A free remix / retelling of Black 2.
 
 It's small on purpose as I'm trying to focus on adding new content every Gym or so. So far we've got
-co-op, the new battle engine with its smarter trainers, and obviously the affixes. The first four Gyms are
-done, from Cheren to Elesa, and there are two dungeons on the way.
+co-op, the new battle engine with its smarter trainers, and obviously the affixes. All eight Gyms are
+done now, with Victory Road, the Elite Four and Iris after them, and there are two dungeons on the way.
 
 I aim to get new content in every few weeks, similar to the Path of Exile model.
 
 Not monetising this at all.
 
-### New in 0.2.6 and 0.2.7
+### New in 0.3.0
 
-- **A Pokémon you catch is yours, even if you then lose.** It used to be gone if you blacked out or ran after the catch.
-- **EXP candies.** Wild Pokémon in dungeons drop them, and they never take you past your level cap.
-- **Change your EVs for free.** Lower a stat, and raise it again as far as it once was.
-- **You can see what an affix adds.** The stats screen shows the bonus in pink.
-- **Snow looks like snow,** with soft blue shadows and glittering air.
+- **The whole road to the Champion.** Clay, Skyla, Drayden and Marlon, then Victory Road, the Elite Four and Iris.
+- **New menus and battle screens,** in the style of Black 2 itself. They're bigger on phones.
+- **Mega Evolution has its own 3D scene.**
+- **Your Pokémon walks behind you,** and you can dress it up. It wears it into battle too.
+- **Affixes have grades,** and the legendary ones have 3D auras in battle.
+- **Connect your Discord** for a welcome gift, and show your team on our server with `/team`. It's optional.
 
-<p align="center">
-  <img src=".github/readme/features/0.2.6/candies.webp" width="49%" alt="EXP candies: using a Medium Candy from the Bag, then Tepig evolving into Pignite">
-  <img src=".github/readme/features/0.2.6/evs.webp" width="49%" alt="The new Stats page: Attack goes down to no EVs and back up to 252">
-  <img src=".github/readme/features/0.2.6/affixes.webp" width="49%" alt="The stats screen shows Speed in pink, with 9 added by the Swift">
-  <img src=".github/readme/features/0.2.6/snow.webp" width="49%" alt="Snow at Floccesy Ranch and in Floccesy Town, with soft blue shadows and glittering air">
-</p>
-
-**Before that, in 0.2.5:** Burgh's and Elesa's Gyms and the road to them, Mega Evolution for your own Pokémon, sunlight and shadows, and Mega Stones to find.
+Playing co-op? You both need 0.3.0.
 
 Everything that changed is in the [release notes](https://github.com/studio-soul-ltd/duotone/releases/latest).
 
@@ -95,7 +89,7 @@ pick a target, so you're never guessing.
 Gyms in my remix will each have a VGC archetype. Trainers on your way to them will drop clues on
 what they are and how to beat them, in character of course.
 
-Four Gyms are done so far: Cheren, Roxie, Burgh and Elesa.
+All eight are done: Cheren, Roxie, Burgh, Elesa, Clay, Skyla, Drayden and Marlon.
 
 A Youngster half-remembers what his dad said to him. A Lass talks about Cheren having a "cute purple kitty". Work it out and the Gym gets a lot easier.
 
@@ -109,12 +103,14 @@ Some are Trained, some Gifted, a few Champion, and one in a thousand is Legendar
 
 A foe's affixes stay hidden until it shows them to you in battle.
 
+Most affixes have three grades, and the higher the grade, the more it does.
+
 Not happy with a roll? Wild Pokémon with an affix sometimes carry an item that adds, removes or
-rerolls one.
+rerolls one. The Startled Heart raises one by a grade, but you can't choose which.
 
 <p align="center"><img src=".github/readme/cards/card-affixes.png" alt="A name with two affixes reads like Touched by Dialga Riolu the Swift. Everyday: the Swift, Kissed by Zekrom, the Medic. Rare: Touched by Dialga, Dreamt by Darkrai, the Trickster." width="100%"></p>
 
-<p align="center"><img src=".github/readme/cards/card-rarities.png" alt="Rarities: Basic, Trained, Gifted, Champion, Legendary." width="60%"></p>
+<p align="center"><img src=".github/readme/cards/card-rarities.png" alt="Rarities: Plain, Trained, Gifted, Champion, Legendary." width="60%"></p>
 
 <p align="center"><img src=".github/readme/media/rare_glow.gif" alt="A Legendary-tier Riolu appearing with an amber shower of light" width="100%"></p>
 
@@ -138,8 +134,9 @@ and problem solving! But I won't spoil any more.
 
 Floccesy Woods and the Rift Grotto. No spoilers.
 
-They're worth going back to. The trainers in there stand at your level cap, and they return after
-every badge.
+Stuck? There's a nurse in each. Beat her once and she'll heal your Pokémon every time you talk to her.
+
+They're worth going back to. Both open again with every new badge, trainers, boss and all.
 
 <p align="center"><img src=".github/readme/media/trainer_leaves.gif" alt="A trainer leaving through a ring of light after losing" width="100%"></p>
 
@@ -162,8 +159,10 @@ Max IVs for everything, a level cap, and a support Pokémon from Bianca to make 
 
 ### What's next
 
-The rest of the road: the last four Gyms and the Elite Four. An iPhone and iPad version, through
-AltStore, is planned too.
+**Custom 3D battlegrounds, coming soon.** Battles in rooms we've built ourselves. The first one is a disco,
+and you can see it in [the trailer](https://youtu.be/BJQGGCa9N-Y).
+
+An iPhone and iPad version, through AltStore, is planned too.
 
 <img src=".github/readme/divider.svg" alt="" width="100%">
 

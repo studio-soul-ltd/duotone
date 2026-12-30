@@ -31,8 +31,10 @@ fill your bag before the first Gym.
 - **Some are strong.** About one in three normal encounters is a strong one: a little above your best
   Pokémon, and always with an affix. The card at the top
   shows the levels when you walk in.
-- **The trainers keep up with you.** They stand at your level cap. Beat them and they leave, but they
-  come back after every badge.
+- **They keep up with you.** The trainers stand at your level cap. Beat them and they leave, but both
+  dungeons open again with every new badge, with a new set of Rolls each time.
+- **There's a nurse in each.** Beat her once in a double battle, and she heals your Pokémon every time you
+  talk to her.
 - **Good catches.** The rare ones in each place are worth catching. Some of them help against what
   waits at the end.
 
@@ -58,6 +60,8 @@ woods and the cave drop different things.
 **EV candies** drop in both. There's one flavour for each stat, in three sizes, and the bigger ones
 come from the rarer Pokémon.
 
+**EXP candies** drop as well. They never take you past your level cap.
+
 There are items lying around too. Look in the corners.
 
 ## Shaking grass and dust clouds
@@ -69,10 +73,11 @@ with a proper moveset. Treat them like a trainer battle, not a wild one.
 
 ## The boss
 
-Each dungeon ends in a **boss fight**. It's tough. Bring a full team and a plan. Win, and you get
-a chance to catch the boss.
+Each dungeon ends in a **boss fight**. It's tough, and the boss is two levels above your level cap. Bring a
+full team and a plan.
 
-If you turned the Pocket Dimension on when you started, each boss leaves something behind for it.
+You can't catch the bosses any more. Win, and you get a **Fragment of Time** or a **Fragment of Space**. Use it
+to put that boss's affix on a Pokémon of yours. If you caught one in an older version, you keep it.
 
 ## In co-op
 

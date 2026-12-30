@@ -30,7 +30,7 @@ GREEN = (127, 217, 154)
 # Each rarity's colour and shape, as the menus have them (Playwright's: dot, triangle, square, pentagon, hexagon):
 # the width of every line of dots, top to bottom.
 RARITY = [
-    ("BASIC", (176, 174, 200), [6] * 2 + [10] * 6 + [6] * 2),
+    ("PLAIN", (176, 174, 200), [6] * 2 + [10] * 6 + [6] * 2),
     ("TRAINED", (64, 192, 96), [1, 1, 3, 3, 5, 5, 7, 7, 9, 9, 11, 11, 13, 13, 15]),
     ("GIFTED", (88, 168, 255), [13] * 13),
     ("CHAMPION", (255, 120, 144), [1, 3, 5, 7, 9, 11, 13, 15, 15, 13, 13, 13, 11, 11, 11]),
@@ -157,22 +157,22 @@ class Card:
 
 FEATURES = {
     "battles": ("BATTLES", ["Every trainer battle is a VGC double", "Every Gym has a style. Trainers drop clues",
-                            "Pick 4 against Gym Leaders", "Our own engine, smarter foes, damage ranges",
-                            "Mega Evolution"]),
+                            "Pick 4 against Gym Leaders", "Smarter foes and real damage ranges",
+                            "Mega Evolution in its own 3D scene"]),
     "pokemon": ("POKÉMON", ["Wild Pokémon roll a rarity, up to Legendary", "Up to 8 affixes: your Pokémon are the gear",
                             "Items that add, remove or reroll an affix", "Gen 1 to 6, Fairy type, max IVs",
-                            "A second partner from Bianca"]),
+                            "Your Pokémon follows you. Dress it up"]),
     "progress": ("PROGRESS", ["A level cap per badge, extra EXP banked", "Training items from the start",
                               "Every trainer gives an item", "Shaking grass from the first route",
                               "Mega Stones from wild Pokémon"]),
-    "world": ("WORLD", ["Two dungeons before Cheren", "Loot and a boss in each",
-                        "Their trainers return after every badge", "Sunlight, shadows and clouds",
-                        "Clouds change with the season"]),
+    "world": ("WORLD", ["The whole road to the Champion", "Two dungeons before Cheren",
+                        "They open again with every badge", "A nurse in each one heals your team",
+                        "Sunlight, shadows and clouds"]),
     "coop": ("CO-OP", ["Two players, two saves, one world", "Fight together, or against each other",
                        "Room code online, or the same Wi-Fi", "Phone and PC play together"]),
     "qol": ("QUALITY OF LIFE", ["Every menu redrawn", "Touch, controller or keyboard", "Instant text, fast forward",
                                 "Presets: skip the intro, turn the extras off"]),
-    "coming": ("COMING", ["The last 4 Gyms", "The Elite Four", "iPhone and iPad through AltStore"]),
+    "coming": ("COMING SOON", ["Custom 3D battlegrounds", "iPhone and iPad through AltStore"]),
 }  # fmt: skip
 
 
@@ -197,10 +197,10 @@ def affixes():
         c.text(x, 21, s, ink, mix(ink, (0, 0, 0), 0.65))
         x += c.width(s)
     sides = [
-        ("EVERYDAY", BLUE, [("the Swift", "Its Speed is a little higher."), ("Kissed by Zekrom", "Its attacks may paralyze the target."),
+        ("EVERYDAY", BLUE, [("the Swift", "Its Speed is higher."), ("Kissed by Zekrom", "Its attacks may paralyze the target."),
                             ("the Medic", "Its partner heals a little each turn.")]),
-        ("RARE", PINK, [("Touched by Dialga", "When it comes out, both foes' Speed falls."), ("Dreamt by Darkrai", "Its attacks may make the target drowsy."),
-                        ("the Trickster", "Its first two status moves go first.")]),
+        ("RARE", PINK, [("Touched by Dialga", "When it comes out, foes' Speed falls."), ("Dreamt by Darkrai", "Its attacks may make the target drowsy."),
+                        ("the Trickster", "Its first status moves go first.")]),
     ]  # fmt: skip
     for k, (head, colour, rows) in enumerate(sides):
         x0 = 12 + 344 * k
