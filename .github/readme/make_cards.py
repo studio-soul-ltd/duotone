@@ -172,7 +172,6 @@ FEATURES = {
                        "Room code online, or the same Wi-Fi", "Phone and PC play together"]),
     "qol": ("QUALITY OF LIFE", ["Every menu redrawn", "Touch, controller or keyboard", "Instant text, fast forward",
                                 "Presets: skip the intro, turn the extras off"]),
-    "coming": ("COMING SOON", ["Custom 3D battlegrounds", "iPhone and iPad through AltStore"]),
 }  # fmt: skip
 
 

@@ -7,7 +7,8 @@
   },
   "bmpwin": {
     "_doc": "u16 magic 0x7FB2 (gone once freed), u8 frame (0-3 main engine BG, 4-7 sub engine), u8 x, y, w, h in tiles. The frame tiles sit one tile around it. Message window: (1, 1, 30, 4) at the top or (1, 19, 30, 4) at the bottom; Yes/No (24, 10, 7, 4); choice list (12, 1, 19, 6); Mart list (12, 1, 19, 16).",
-    "magic": "0x7FB2"
+    "magic": "0x7FB2",
+    "first_tile": "u16 +0xA: the first of the w x h tiles it owns; an open window's map entry at column c, row r = palette << 12 | (first_tile + r * w + c). Only its own tiles in its place mean it is open (the next scene may draw its picture there)"
   },
   "strbuf": "u16 capacity, u16 length, u32 magic 0xB6F8D2EC, u16 text. Field messages: capacity 0x500 (expanded text and its template side by side); Juniper intro 0x640; battle 0x300. Codes: 0xFFFE newline, 0xF000 tag count params: BE01 new page (waits for A), BE00 scroll, FF00 p colour (0 normal, else blue), BD01 seen before an article.",
   "printer": {

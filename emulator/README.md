@@ -14,7 +14,7 @@ Our melonDS: a fork of melonDS 1.1 (https://github.com/studio-soul-ltd/melonDS, 
 - Clicking the overlay works as the touch screen.
 - **Higher resolution:** `make controls` switches melonDS to its OpenGL view and OpenGL 3D renderer at
   4× the DS resolution (change `GL_SCALE` in `tools/configure_melonds.py`, or Config → Video settings).
-- **Battle panel** (`BattlePanel.cpp`, `BattleRead.cpp`): in battle, a panel on the right of the screen follows the game's
+- **Battle panel** (`BattlePanel*.cpp`, `BattleRead.cpp`): in battle, a panel on the right of the screen follows the game's
   menus and presses the game's own buttons (click or keys **1–4**):
   - **Fight / Bag / Pokémon / Run**. Bag and Pokémon open the game's touch screens, so the panel shows
     the bottom-screen overlay for them and hides it again afterwards.
@@ -63,7 +63,7 @@ melonDS is GPL-3.0. The source of our build is the fork https://github.com/studi
 
 Changed files (the fork's changes over melonDS 1.1): `src/frontend/ScreenLayout.cpp` (overlay placement and touch mapping),
 `qt_sdl/Window.cpp` (swap in top-only mode toggles the overlay instead of switching to bottom-only),
-`qt_sdl/EmuThread.cpp` (X press signal, calls the battle panel each frame), `qt_sdl/AppShell.{h,cpp}` and `qt_sdl/BattlePanel.{h,cpp}` (new),
+`qt_sdl/EmuThread.cpp` (X press signal, calls the battle panel each frame), `qt_sdl/AppShell.{h,cpp}` and `qt_sdl/BattlePanel.h` + `BattlePanel*.cpp` (new),
 `qt_sdl/Screen.cpp` (draws the panel, routes clicks to it), `qt_sdl/Window.cpp` (1–9 keys),
 `qt_sdl/TextUI.{h,cpp}` (new), `GPU2D.h` / `GPU2D_Soft.cpp` (hidden layers and `HideRects`, parts of a BG layer not drawn).
 
@@ -108,6 +108,26 @@ NDK 27 and CMake 3.22 (Qt 6.8 fails with CMake 4) and a JDK 17 or 21 for Gradle.
   `qt_sdl/android/SDL2/SDL.h`, sound through Qt Multimedia), no AAC (DSi only), no menu bar, full
   screen in landscape.
 
+
+## Linux build
+
+`make emulator` on Linux runs `emulator/linux/build.sh`: the developer's build only, for test windows on a
+Linux farm machine (`farm/README.md` "Adding a Linux machine"). First run 2026-12-24
+(a Fedora 44 container, gcc, Qt 6.11): the fork builds unchanged, at the pin; its CMake files already have
+melonDS's own Linux part, and link `engine/target/release/libduo_engine_c.a` there. The script first lists
+every missing tool and library.
+
+- **Fedora packages:** `cmake ninja-build gcc-c++ pkgconf git qt6-qtbase-devel
+  qt6-qtbase-private-devel qt6-qtmultimedia-devel qt6-qtsvg-devel SDL2-devel libarchive-devel
+  libzstd-devel enet-devel faad2-devel libX11-devel mesa-libEGL-devel wayland-devel
+  extra-cmake-modules`, all from Fedora's own repositories. To run test windows also `weston` and
+  `mesa-dri-drivers`, and for recordings (`record_start`) RPM Fusion's `ffmpeg`: Fedora's own
+  `ffmpeg-free` has no libx264, and a recording then ends at once ("record_stop: not recording").
+- **Result:** `<clone>/build/melonDS`, a plain program using the system's Qt (`common.melonds_exe`).
+- **A clone of its own:** `DUOTONE_MELONDS_SRC=~/Duotone-agents/NAME-melonds make emulator`. Compile
+  errors in the fork's own files are fixed on a fork branch, never in place.
+- **Test windows** draw on an unseen screen that `tools/debug/hidden_display.py` starts for them:
+  docs/DEBUGGING.md "The unseen screen on Linux".
 
 ## Windows build
 

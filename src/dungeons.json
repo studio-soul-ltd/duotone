@@ -6,7 +6,7 @@
     "held_many": "You found {count} {item}s!\nThey're held for this run.",
     "won": "Everything you found here\nis yours to keep now!",
     "owed": "Your Bag is full: the rest waits\nfor you until there's room.",
-    "drop_held": "{name} dropped {item}!\nIt's held for this run.",
+    "drop_held": "{name} dropped {item}!\nIt's held until you beat the boss!",
     "card_rolled": "This run's effects:",
     "card_fixed": "This place has an effect of its own. Dungeons ahead have effects like it, and more.",
     "card_none": "No effects yet.",

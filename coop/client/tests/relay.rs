@@ -3,9 +3,13 @@
 //! Rust note: files in `tests/` are *integration tests*. Each one is compiled as its own small
 //! program that uses our crates from the outside, exactly like the emulator would.
 
+use coop_client::speed::HostSpeed;
 use coop_client::Client;
-use coop_protocol::{Facing, Gait, PlayerState};
-use std::net::TcpListener;
+use coop_protocol::{
+    write_message, Facing, FastForward, Gait, Message, PlayerState, RoomRequest, RoomSettings, RoomWord,
+};
+use std::io::{BufRead, BufReader};
+use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -417,6 +421,109 @@ fn the_c_structs_have_the_layout_the_header_says() {
     assert_eq!(offset_of!(CoopFollower, height), 16);
     assert_eq!(offset_of!(CoopFollower, acts), 24);
     assert_eq!(offset_of!(CoopFollower, name), 56);
+    //   CoopSpeed: fps 0, on 2, padding = 4
+    use coop_client::ffi::CoopSpeed;
+    assert_eq!(size_of::<CoopSpeed>(), 4);
+    assert_eq!(offset_of!(CoopSpeed, on), 2);
+}
+
+// --- the room's fast forward (client/src/speed.rs) ------------------------------------------------
+
+#[test]
+fn a_guests_game_runs_as_the_hosts() {
+    let address = start_relay(2);
+    let nate = Client::connect(&address, "Nate").unwrap();
+    let rosa = Client::join(&address, "Rosa", nate.room()).unwrap();
+    for (on, fps) in [(false, 240), (true, 240), (true, 1000), (false, 180)] {
+        wait_for("the host's fast forward", || {
+            assert_eq!(nate.speed_frame(on, fps), None, "the host's own counts");
+            // (whatever Rosa's own window is at)
+            rosa.speed_frame(!on, 120) == Some(HostSpeed { on, fps: Some(fps) })
+        });
+    }
+    // none of it reached the battles
+    assert_eq!((nate.next_engine(), rosa.next_engine()), (None, None));
+}
+
+/// A changed or broken game: a guest that says a speed, and sends settings.
+#[test]
+fn a_guest_cant_set_the_rooms_fast_forward() {
+    let address = start_relay(3);
+    let host = Client::connect(&address, "Host").unwrap();
+    let guest = Client::join(&address, "Guest", host.room()).unwrap();
+    let mut stream = older_guest(&address, host.room());
+    wait_for("everyone", || guest.peers().len() == 2 && host.peers().len() == 2);
+    let hosts = Some(HostSpeed { on: false, fps: Some(240) });
+    wait_for("the host's speed", || {
+        host.speed_frame(false, 240);
+        guest.speed_frame(false, 120) == hosts
+    });
+    // (it even claims to be the host, player 0)
+    write_message(&mut stream, &RoomWord::FastForward(FastForward { fps: 60 }).message(0)).unwrap();
+    let settings = RoomSettings { fast_forward: true, ..RoomSettings::default() };
+    write_message(&mut stream, &Message::Settings { player_id: 0, settings }).unwrap();
+    // the relay keeps the order, so once this is here the rest was too
+    write_message(&mut stream, &Message::EngineBattle { player_id: 0, battle: 7, body: "a piece".into() })
+        .unwrap();
+    for game in [&host, &guest] {
+        wait_for("what came after it", || game.next_engine().is_some_and(|m| m.battle == 7));
+        assert!(!game.settings().fast_forward);
+    }
+    assert_eq!(host.speed_frame(false, 240), None);
+    assert_eq!(guest.speed_frame(false, 120), hosts);
+}
+
+/// A 0.3.0 game is a client that never calls `speed_frame`: what it hears and says is all in the settings.
+#[test]
+fn a_game_of_0_3_0_as_the_guest_follows_the_switch() {
+    let address = start_relay(2);
+    let new = Client::connect(&address, "New").unwrap();
+    let old = Client::join(&address, "Old", new.room()).unwrap();
+    wait_for("the old game", || !new.peers().is_empty());
+    new.speed_frame(true, 240);
+    wait_for("the old game to run fast", || old.settings().fast_forward);
+    new.speed_frame(false, 240);
+    wait_for("the old game to run at the game's speed", || !old.settings().fast_forward);
+    // The host's other settings stay as they were
+    assert_eq!(old.settings(), RoomSettings::default());
+}
+
+#[test]
+fn a_game_of_0_3_0_as_the_host_is_followed_at_our_own_speed() {
+    let address = start_relay(2);
+    let old = Client::connect(&address, "Old").unwrap();
+    let new = Client::join(&address, "New", old.room()).unwrap();
+    assert_eq!(new.speed_frame(true, 240), Some(HostSpeed { on: false, fps: None }));
+    old.send_settings(RoomSettings { fast_forward: true, ..RoomSettings::default() }).unwrap();
+    wait_for("the host's switch", || new.speed_frame(false, 240) == Some(HostSpeed { on: true, fps: None }));
+}
+
+/// The bytes a 0.3.0 game gets when the host picks a speed: a piece of battle 0, which its battle engine
+/// drops (`Link::receive` in engine/host/src/link.rs), through a relay that knows nothing of it.
+#[test]
+fn an_older_game_hears_only_a_piece_of_no_battle() {
+    let address = start_relay(2);
+    let new = Client::connect(&address, "New").unwrap();
+    let stream = older_guest(&address, new.room());
+    wait_for("the old game", || !new.peers().is_empty());
+    new.speed_frame(true, 120);
+    // Rust note: `lines()` gives the raw text, before any parsing.
+    let line =
+        BufReader::new(stream).lines().map(Result::unwrap).find(|l| l.contains("engine_battle")).unwrap();
+    assert!(line.contains(r#""player_id":0,"battle":0,"#), "{line}");
+}
+
+/// A guest that is only a connection: the test reads and writes its messages itself.
+fn older_guest(address: &str, room: &str) -> TcpStream {
+    let hello = Message::Hello {
+        version: 24,
+        name: "Old".into(),
+        room: RoomRequest::Join { code: room.to_string() },
+    };
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    write_message(&mut stream, &hello).unwrap();
+    stream
 }
 
 // --- the players' follower Pokemon (client/src/follower.rs) --------------------------------------

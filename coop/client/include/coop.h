@@ -52,6 +52,11 @@ typedef struct CoopPeer
    into `error` (may be NULL; `error_cap` bytes). */
 CoopClient* coop_connect(const char* address, const char* name, const char* room, char* error, size_t error_cap);
 
+/* The system's own error behind the last coop_connect that failed on this thread ("Network is
+   unreachable (os error 51)"), for the log: `error` above is the player's text and may leave it
+   out. Empty when that text was all there is. Call it on the thread that called coop_connect. */
+void coop_connect_system_error(char* out, size_t cap);
+
 /* The room: its code (NUL-terminated into `out`, `cap` bytes), whether we're its host, and its
    settings (the host's; each 0/1, wild_roller 0 host / 1 partner / 2 either). Only the host can
    change them (1 if sent). If the room closed (its host left), coop_closed_reason gives why (1). */
@@ -67,6 +72,18 @@ int coop_is_host(const CoopClient* client);
 int coop_settings(const CoopClient* client, CoopSettings* out);
 int coop_send_settings(const CoopClient* client, const CoopSettings* settings);
 int coop_closed_reason(const CoopClient* client, char* out, size_t cap);
+
+/* The room's fast forward (src/speed.rs): both games run fast together, at the host's speed. Once a frame, also
+   in battles and menus: `own` = what this window has or wants. A guest: 1, and `hosts` = what it must run at
+   (fps 0: the host's older game doesn't say how fast, only on or off). The host, or no client: 0, `hosts`
+   untouched, and the others are told when its own changed. fps = frames a second, 60-1000 (1000 = as fast as
+   it can). */
+typedef struct CoopSpeed
+{
+    uint16_t fps;
+    uint8_t on;
+} CoopSpeed;
+int coop_speed_frame(const CoopClient* client, const CoopSpeed* own, CoopSpeed* hosts);
 
 /* Coming back (protocol 14): when the connection drops, the client rejoins its room by itself
    with the relay's token and gets its number (and host role) back; meanwhile

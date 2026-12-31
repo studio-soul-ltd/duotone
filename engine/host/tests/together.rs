@@ -1096,3 +1096,28 @@ fn two_teams_full_of_affixes_reach_the_guest_with_their_numbers() {
     let log = host.take_log().join("\n");
     assert!(!log.contains("too big"), "{} bytes\n{log}", guests_view.len());
 }
+
+/// A wild battle together with these plans, against Pokémon too fast to run from at the first try:
+/// our side's choices and the lines of the log.
+fn run_together(host_plan: Vec<usize>, guest_plan: Vec<usize>) -> (Vec<String>, String) {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut host = shared(&engine, &data, SETUP_WILD, RemoteKind::Together);
+    let mut guest = Guest::new();
+    let wild = || vec![patrat(12, 100), lillipup(13, 100)];
+    let mut hg = Game::together(vec![tepig(0, 20)], wild(), vec![snivy(6, 20)], host_plan);
+    let mut gg = Game::together(vec![snivy(0, 20)], wild(), vec![tepig(6, 20)], guest_plan);
+    run(&mut host, &mut hg, &mut guest, &mut gg, |_, _, _, _| {});
+    (our_choices(&host), host.take_log().join("\n"))
+}
+
+#[test]
+fn one_players_run_leaves_the_others_choice() {
+    // each game clears only its own places after a Run: the other player's move stays
+    let (choices, log) = run_together(vec![RUN; 9], vec![0; 9]);
+    assert_eq!(choices[0], "escape;move 0,1", "the host runs, the guest attacks: {log}");
+    let (choices, log) = run_together(vec![0; 9], vec![RUN; 9]);
+    assert_eq!(choices[0], "move 0,1;escape", "the guest runs, the host attacks: {log}");
+    let (choices, log) = run_together(vec![RUN; 9], vec![RUN; 9]);
+    assert_eq!(choices[0], "escape;escape", "{log}");
+}

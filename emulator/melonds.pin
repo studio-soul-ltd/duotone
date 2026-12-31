@@ -6,4 +6,4 @@ BRANCH=duotone-emulator-main
 # upstream melonDS 1.1
 BASE=b86390e4428bf38ce4c1ce0e9ca446d6d25955e8
 # the commit of our fork that Duotone builds
-REV=c9a9f380e03cd2c5bd4a86b67979beafad4a65a4
+REV=0d4ff3ffe5ae25d11f940ab0c3e3bdd2c08008d8

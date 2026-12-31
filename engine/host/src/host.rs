@@ -24,6 +24,7 @@
 //! (or the first four), and the relay puts both parties in pick order with only the four shown
 //! (`ARRANGE_CMD`) before command 1, so the game sends out the right leads (`host/pick.rs`).
 
+mod choice;
 mod kind;
 mod loot;
 mod pick;
@@ -55,6 +56,8 @@ use duo_engine::run_effects::Roll;
 use duo_engine::{Battle, Engine, Format, Kind, Player as SetupPlayer, Setup};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use choice::{ESCAPE, PASS, answer_at, fallbacks, odd_answers, runs_in};
 
 use crate::lookup::{FormData, Lookup};
 use crate::rewards::{self, Earner, Rewards};
@@ -107,7 +110,10 @@ fn ran_away() -> Request {
         rewards: Vec::new(),
     }
 }
-/// BattleActionParam kinds (bits 0–3).
+/// BattleActionParam kinds (bits 0–3). `ACTION_NONE`: the Pokémon does nothing this turn. The game
+/// clears the places after a Run to it (a forced action stays), and its server skips them: a failed
+/// run costs them their turn (docs/BATTLE_ENGINE.md "A failed run").
+pub const ACTION_NONE: u32 = 0;
 pub const ACTION_FIGHT: u32 = 1;
 /// An item from the Bag: bits 4–6 the party member it's used on (the game's party order),
 /// 7–22 the item, 23–30 its parameter (an Ether: the move slot). Seen: Potion on member 0
@@ -549,7 +555,7 @@ pub struct Host<'e> {
     /// (crate::runs), else empty.
     run: Option<RunOn>,
     run_roll: Roll,
-    /// This battle is the run's (its zone one of the run's rooms, not a VS battle: crate::runs),
+    /// This battle is the player's own run's (its zone one of the run's rooms, not a VS battle: crate::runs),
     /// so its loot drops are held for the run ([`Host::take_run_finds`]) instead of going to the
     /// Bag: the run loot (Duotone's docs/DUNGEON_REVAMP.md seam 3, "Built: run-loot").
     run_holds: bool,
@@ -559,6 +565,9 @@ pub struct Host<'e> {
     run_lines: usize,
     /// (player, place 1..) a move called back in the last chunk (U-turn): not fainted.
     last_recalled: Vec<(String, u32)>,
+    /// The engine refused our Run this turn ([`Host::choose`]): the next lines sent start with the
+    /// message of a failed one.
+    run_refused: bool,
     /// Who takes part (client, side, places).
     seats: Vec<Seat>,
     /// Per seat, the places (0-based, the player's own) the engine wants a Pokémon sent into:
@@ -717,6 +726,7 @@ impl<'e> Host<'e> {
             run_finds: Vec::new(),
             run_lines: 0,
             last_recalled: Vec::new(),
+            run_refused: false,
             seats,
             pending,
             ours: Vec::new(),
@@ -1450,8 +1460,9 @@ impl<'e> Host<'e> {
             self.run_roll = run.roll.clone();
             self.log.push(format!("run: dungeon {}, its effects: {}", run.dungeon, self.run_roll.names()));
         }
-        // ... and its loot is the run's, whether or not the roll has come yet
-        self.run_holds = self.run.as_ref().is_some_and(|r| !self.versus() && r.applies(snap.zone));
+        // ... and its loot is the run's, whether or not the roll has come yet (the player's own run's:
+        // a co-op helper has none, so theirs goes into the Bag)
+        self.run_holds = self.run.as_ref().is_some_and(|r| r.own && !self.versus() && r.applies(snap.zone));
         // the party tier (relay v6; none from an older relay): the wild Pokémon's odds row
         self.party_tier = snap.party_tier.unwrap_or_default();
         if self.wild() && !self.versus() && !self.affixes_off {
@@ -1818,8 +1829,10 @@ impl<'e> Host<'e> {
                 sides: engine_sides,
                 run_effects: self.run_roll.clone(),
             };
-            // a shared battle: a player who is away may `pass` (their Pokémon idle)
-            let started = self.engine.start_with(&setup, pick, self.remote.is_some());
+            // a shared battle: a player who is away may `pass` (their Pokémon idle); a wild one: the
+            // places after a Run do (`ACTION_NONE`)
+            let may_pass = self.remote.is_some() || self.wild();
+            let started = self.engine.start_with(&setup, pick, may_pass);
             match started {
                 Ok(battle) => {
                     let mut team_names: Vec<Vec<String>> = vec![Vec::new(); parties.len()];
@@ -2052,7 +2065,7 @@ impl<'e> Host<'e> {
             let request = self.request("me");
             let ours = self.engine_choice("me", &acts, request.as_ref(), true)?;
             if let Some(tr) = &self.tr {
-                self.log.extend(unknown_picks(tr, "me", &acts));
+                self.log.extend(odd_answers(tr, "me", &acts));
             }
             self.choose("me", &ours, true)?;
         }
@@ -2065,6 +2078,9 @@ impl<'e> Host<'e> {
             let mut acts = actions(&snap.answers[ally].data);
             self.refuse_run_items(&mut acts)?;
             let theirs = self.engine_choice("ally", &acts, request.as_ref(), false)?;
+            if let Some(tr) = &self.tr {
+                self.log.extend(odd_answers(tr, "ally", &acts));
+            }
             if self.choose("ally", &theirs, false).is_err() {
                 self.choose("ally", "randomall", false)?;
             }
@@ -2076,34 +2092,29 @@ impl<'e> Host<'e> {
         self.advance()
     }
 
-    /// Sends a choice; a refused one (the game's menu offered something the engine's rules
-    /// don't allow) falls back to the first move, as play_battler.py did, then to a random one.
-    /// Returns the choice that was taken.
+    /// Sends a choice; a refused one (the game's menu offered something the engine's rules don't
+    /// allow) falls back to the first of [`fallbacks`] the engine takes. A Run that gets lost that
+    /// way is shown as a failed one. Returns the choice that was taken.
     fn choose(&mut self, player: &str, choice: &str, fallback: bool) -> Result<String> {
         self.changes += 1; // (a decision thought ahead is for the battle before this)
         let battle = self.battle.as_mut().context("no battle")?;
-        match battle.choose(player, choice) {
+        let refused = match battle.choose(player, choice) {
             Ok(()) => {
                 self.choices.push(format!("{player}: {choice}"));
                 self.log.push(format!("{player} chooses {choice}"));
-                Ok(choice.to_owned())
+                return Ok(choice.to_owned());
             }
-            Err(e) if fallback => {
-                self.log
-                    .push(format!("the engine refused {player}'s {choice:?} ({e:#}); trying the first move"));
-                let places = choice.split(';').count();
-                for alt in ["move 0", "move 0,1", "move 0,2", "move 1", "move 1,1", "randomall"] {
-                    let alt = if alt == "randomall" { alt.to_owned() } else { vec![alt; places].join(";") };
-                    if battle.choose(player, &alt).is_ok() {
-                        self.choices.push(format!("{player}: {alt}"));
-                        self.log.push(format!("{player} chooses {alt} (fallback)"));
-                        return Ok(alt);
-                    }
-                }
-                Err(e.context(format!("{player}: no choice was taken")))
-            }
-            Err(e) => Err(e.context(format!("{player}: {choice}"))),
-        }
+            Err(e) if fallback => e,
+            Err(e) => return Err(e.context(format!("{player}: {choice}"))),
+        };
+        self.log.push(format!("the engine refused {player}'s {choice:?} ({refused:#}); trying another"));
+        let Some(taken) = fallbacks(choice).into_iter().find(|alt| battle.choose(player, alt).is_ok()) else {
+            return Err(refused.context(format!("{player}: no choice was taken")));
+        };
+        self.choices.push(format!("{player}: {taken}"));
+        self.log.push(format!("{player} chooses {taken} (fallback)"));
+        self.run_refused |= runs_in(choice) && !runs_in(&taken); // (each player of a battle together chooses)
+        Ok(taken)
     }
 
     /// Our client's actions (BattleActionParam, one per Pokémon out) in the engine's words.
@@ -2149,14 +2160,22 @@ impl<'e> Host<'e> {
                     // says so anyway falls back to the first move
                     "move 0".to_owned()
                 }
-                ACTION_RUN => "escape".to_owned(),
+                ACTION_RUN => ESCAPE.to_owned(),
+                // (only a Run leaves a place without an action, and nobody runs from a trainer)
+                ACTION_NONE if self.wild() => PASS.to_owned(),
                 ACTION_SHIFT => "shift".to_owned(),
                 ACTION_ITEM => self.item_choice(tr, act, me, team_map)?,
                 _ => {
                     let mv = ((act >> 7) & 0xFFFF) as u16;
-                    let slot = mon.moves.iter().position(|&m| m == mv).unwrap_or(0);
-                    let mut text = format!("move {slot}");
                     let offer = offered.get(offer_offset + n);
+                    // a Pokémon locked into a move (Rollout, Outrage …) is offered only that one
+                    let locked = offer
+                        .and_then(|o| o.get("locked_into_move"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let known = mon.moves.iter().position(|&m| m == mv).unwrap_or(0);
+                    let slot = if locked { 0 } else { known };
+                    let mut text = format!("move {slot}");
                     let kind = offer
                         .and_then(|o| o.get("moves"))
                         .and_then(|m| m.get(slot))
@@ -2302,11 +2321,14 @@ impl<'e> Host<'e> {
         loop {
             let lines = self.battle_mut()?.new_log();
             self.note_lines(&lines);
+            // a run the engine refused: the players read "Couldn't get away!" as for one that failed
+            let refused = std::mem::take(&mut self.run_refused).then(|| "cannotescape|player:me".to_owned());
+            let lines: Vec<String> = refused.into_iter().chain(lines).collect();
             let lines = self.remote_lines(&lines);
-            let out = self.tr_mut()?.translate(&lines, true);
+            let mut out = self.tr_mut()?.translate(&lines, true);
             self.note_unmapped(&out);
             self.take_items(&out.bag_items);
-            self.give_items(&out.drops);
+            self.give_items(&mut out);
             self.play(&out.commands)?;
             self.remote_translate_guest(false)?; // a shared battle: the same lines for the guest's game
             if !self.decide(&out)? {
@@ -2793,34 +2815,6 @@ fn foe_number(tr: &Translator, me: &Player, pos: u32) -> i64 {
         .filter(|p| p.side != me.side)
         .find_map(|p| p.active.keys().next().copied())
         .map_or(1, i64::from)
-}
-
-/// The answer for the Pokémon at place `epos`, the `n`-th of ours on the field: one answer per place
-/// when every place has one (a fainted one's is 0).
-fn answer_at(me: &Player, acts: &[u32], n: usize, epos: u32) -> u32 {
-    if acts.len() == me.positions.len() {
-        acts.get(me.place(epos) as usize).copied()
-    } else {
-        acts.get(n.min(acts.len().saturating_sub(1))).copied()
-    }
-    .unwrap_or(ACTION_FIGHT)
-}
-
-/// A line for the log for each pick of a move the engine's Pokémon doesn't have: its first move
-/// is played ([`Host::engine_choice_in`]), so without it nobody could tell the pick was lost. No move
-/// picked (0) is asked for on purpose ([`Host::refuse_run_items`]).
-fn unknown_picks(tr: &Translator, who: &str, acts: &[u32]) -> Vec<String> {
-    let Some(me) = tr.player(who) else { return Vec::new() };
-    let line = |(n, (&epos, &index)): (usize, (&u32, &usize))| {
-        let act = answer_at(me, acts, n, epos);
-        let (mv, moves) = (((act >> 7) & 0xFFFF) as u16, &me.mons[index].moves);
-        (act & 15 == ACTION_FIGHT && mv != 0 && !moves.contains(&mv)).then(|| {
-            format!(
-                "{who} picked move number {mv}, which the engine doesn't have in {moves:?}: the first move is played"
-            )
-        })
-    };
-    me.active.iter().enumerate().filter_map(line).collect()
 }
 
 /// Who stands at a battle position: (player index, place 0-based).

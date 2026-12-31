@@ -227,7 +227,7 @@ fn a_run_s_no_medicine_is_in_the_link_s_state() {
         unsafe {
             let engine = duo_engine_load(data_dir().as_ptr());
             let link = duo_link_new(std::ptr::null());
-            duo_link_set_run(link, if run { 2 } else { 0 }, no_medicine.as_ptr(), no_medicine.len());
+            duo_link_set_run(link, if run { 2 } else { 0 }, no_medicine.as_ptr(), no_medicine.len(), 1);
             ds.start_battle();
             // (until the battle's first request: the host has read the battle's zone by then)
             for _ in 0..2000 {

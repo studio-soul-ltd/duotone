@@ -256,6 +256,13 @@ constexpr uint32_t CaughtMoreResultShift = 8;
 // sets it with the next place, clears it once the steps' first one has run)
 constexpr uint32_t CaughtMoreLater = 0x4000;
 constexpr uint32_t CaughtMoreLaterSince = 8;   // the first version that has it
+// BtlSetup +0xAE, a trainer battle: it broke and was given up in the middle (relay.cpp abandon()),
+// so it counts as not fought (src/code/field/broken_battle.cpp); never with the caught bits
+constexpr uint32_t BattleBroken = 0x1000;
+// BtlSetup +0xAE, a trainer battle: a scene's script started it (a Gym Leader, the story), not a
+// trainer's own; set as the battle is set up (src/code/coop/partner.cpp), kept beside BattleBroken,
+// else cleared at the engine's end
+constexpr uint32_t BattleOfScene = 0x800;
 // request 3's size bit 31: add the items instead of taking them (relays with LevelCapZone)
 constexpr uint32_t TakeItemGive = 0x80000000u;
 // request 3's size bit 30, with TakeItemGive: say so (ErrNoRoom) when the bag has no room. An app

@@ -378,6 +378,7 @@ def check_app(app: Path, run: bool) -> int:
             problems.append(f"made from a ROM: {root.relative_to(app)}")
     if app.suffix == ".app":
         problems += bundle_id_problems(app)
+        problems += local_network_problems(app)
         problems += mac_problems(app)
         nf = bundle / "THIRD_PARTY_NOTICES.txt"
         problems += notices_problems(
@@ -393,17 +394,29 @@ def check_app(app: Path, run: bool) -> int:
 BUNDLE_ID = "ltd.studiosoul.duotone"
 
 
-def bundle_id_problems(app: Path) -> list[str]:
-    """The .app's CFBundleIdentifier is BUNDLE_ID (an upstream merge could put melonDS's back)."""
+def info_plist(app: Path, key: str) -> tuple[str | None, str]:
+    """The .app's Info.plist text at `key` (None: not there), and what plutil said if it isn't."""
     # plutil, not plistlib: melonDS's Info.plist has <key> inside an <array>, which plistlib refuses
     r = subprocess.run(
-        ["plutil", "-extract", "CFBundleIdentifier", "raw", str(app / "Contents" / "Info.plist")],
+        ["plutil", "-extract", key, "raw", str(app / "Contents" / "Info.plist")],
         capture_output=True,
         text=True,
         check=False,
     )
-    found = r.stdout.strip() if r.returncode == 0 else f"none ({(r.stderr or r.stdout).strip()[:200]})"
-    return [] if found == BUNDLE_ID else [f"bundle id {found}, not {BUNDLE_ID}"]
+    return (r.stdout.strip(), "") if r.returncode == 0 else (None, (r.stderr or r.stdout).strip()[:200])
+
+
+def bundle_id_problems(app: Path) -> list[str]:
+    """The .app's CFBundleIdentifier is BUNDLE_ID (an upstream merge could put melonDS's back)."""
+    found, why = info_plist(app, "CFBundleIdentifier")
+    return [] if found == BUNDLE_ID else [f"bundle id {found or f'none ({why})'}, not {BUNDLE_ID}"]
+
+
+def local_network_problems(app: Path) -> list[str]:
+    """The .app says why it uses the local network: macOS shows it when it asks the player (docs/COOP.md
+    "The Mac's Local Network setting"; an upstream merge could drop it)."""
+    found, _ = info_plist(app, "NSLocalNetworkUsageDescription")
+    return [] if found else ["no NSLocalNetworkUsageDescription: macOS asks without saying it's for co-op"]
 
 
 # Mach-O magics (64-bit, 32-bit, universal)

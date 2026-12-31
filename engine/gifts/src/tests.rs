@@ -59,6 +59,9 @@ fn a_gift_newer_than_this_build_is_left_with_the_service() {
         step(&gift, State::New, &[], &[], true)
     };
     assert_eq!(read(&[(718, 99); 7], ""), Step::Take);
+    for currency_item in [690, 691, 692, 693, 694, 695, 696, 697, 698, 722] {
+        assert_eq!(read(&[(currency_item, 1)], ""), Step::Take, "{currency_item}");
+    }
     assert_eq!(read(&[], "welcome-eevee"), Step::Take);
     // 114 and 427: numbers no item has
     for item in [0, 114, 427, 60_000, 65_536 + 718] {

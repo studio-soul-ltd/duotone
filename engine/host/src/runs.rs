@@ -27,6 +27,9 @@ pub struct RunOn {
     pub dungeon: u16,
     /// What its Rolls put on the run so far, stacked (empty before the first Roll point).
     pub roll: Roll,
+    /// The player's own run, not the co-op partner's they are beside without one: the partner's
+    /// effects count in their battles too, but their finds are their own (the Bag, not held).
+    pub own: bool,
 }
 
 impl RunOn {
@@ -119,9 +122,9 @@ mod tests {
         assert_eq!(loot_boost(&roll(&["treasure_sense"])), Some((3, 2)));
         assert_eq!(loot_boost(&roll(&["rally"])), None);
         // the Rift Grotto (dungeon 2) is zone 221, the woods 220
-        let run = RunOn { dungeon: 2, roll: Roll::default() };
+        let run = RunOn { dungeon: 2, roll: Roll::default(), own: true };
         assert!(run.applies(Some(221)));
         assert!(!run.applies(Some(220)) && !run.applies(None));
-        assert!(!RunOn { dungeon: 99, roll: Roll::default() }.applies(Some(221)));
+        assert!(!RunOn { dungeon: 99, roll: Roll::default(), own: true }.applies(Some(221)));
     }
 }

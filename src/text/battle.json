@@ -1116,6 +1116,11 @@
   "fairy_lock": {
    "line": 236,
    "text": "No one will be able to run away\nduring the next turn!"
+  },
+  "drop_held": {
+   "line": 237,
+   "text": "It's held until\nyou beat the boss!",
+   "_why": "after a drop's message (loot_drop, currency_drop, loot_drop_several) in a dungeon run's battle: the run holds it, it isn't in the Bag; engine/host/src/translate.rs say_held"
   }
  }
 }

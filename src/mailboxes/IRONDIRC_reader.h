@@ -11,10 +11,11 @@ namespace IronMailbox::Dirc
 {
 constexpr char Magic[] = "IRONDIRC";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x43524944;   // the magic as two little-endian words
-constexpr uint32_t Version = 4;
-constexpr uint32_t Size = 0x2A8;
+constexpr uint32_t Version = 5;
+constexpr uint32_t Size = 0x2B4;
 constexpr uint32_t SizeV2 = 0x2A4;   // a version 2 mailbox
 constexpr uint32_t SizeV3 = 0x2A8;   // a version 3 mailbox
+constexpr uint32_t SizeV4 = 0x2A8;   // a version 4 mailbox
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONDIRC"
 constexpr uint32_t MagicCount = 2;
@@ -80,6 +81,12 @@ constexpr uint32_t OffBallFoes = 0x2A4;   // with the bag: bit p = the foe at ba
 constexpr uint32_t OffCaughtFoes = 0x2A5;   // bit p = the foe at battle position p was caught while another fights on (src/code/ai/catch_music.cpp, at its "Gotcha!"; kept to the battle's end): the game keeps it in its place at 0 HP, no HP box there
 constexpr uint32_t OffPad3 = 0x2A6;   // 0
 constexpr uint32_t Pad3Count = 2;
+constexpr uint32_t OffNextAsk = 0x2A8;   // +1 for each "Use the next Pokemon?" (a wild single, ours fainted, another can fight)
+constexpr uint32_t OffNextAnswer = 0x2AC;   // = nextAsk once nextPick holds the choice
+constexpr uint32_t OffNextWaiting = 0x2B0;   // 1 = waiting for the answer
+constexpr uint32_t OffNextPick = 0x2B1;   // 0 = use the next Pokemon, 1 = run (the game's own numbers)
+constexpr uint32_t OffPad4 = 0x2B2;   // 0
+constexpr uint32_t Pad4Count = 2;
 
 // A Pokemon on the field: its BattleMon*, battle position, side (0 ours, 1 the foe's).
 namespace DirectFieldMon

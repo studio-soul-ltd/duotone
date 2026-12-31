@@ -593,16 +593,34 @@ pub struct Translator {
     pub loot: Option<loot::LootRoller>,
 }
 
+/// Does this command say that a Pokémon dropped `item` (one of it or several)?
+fn says_drop_of(item: u16, (id, args): &Command) -> bool {
+    *id == SET_MESSAGE
+        && args.get(2) == Some(&u32::from(item))
+        && (loot::SAID.iter().any(|key| args[0] == engine8::our_set(key))
+            || args[0] == engine8::our_set(loot::SEVERAL))
+}
+
+/// This turn's drops of `item` are held for the run, not in the Bag: each message that says one is
+/// followed by one that says so (`drop_held`).
+pub(crate) fn say_held(commands: &mut Vec<Command>, item: u16) {
+    let held = (MESSAGE_STANDARD, vec![engine8::our_std("drop_held")]);
+    // (from the end, so that the places still to come don't move)
+    for at in (0..commands.len()).rev() {
+        if says_drop_of(item, &commands[at]) {
+            commands.insert(at + 1, held.clone());
+        }
+    }
+}
+
 /// One of `item` found no room in the Bag: the last message that says it was dropped says so. A drop
 /// of one becomes "no room" (`drop_no_room`); one of several says one fewer, and "no room" follows
 /// it, once however many are left over. `may_be_several`: a drop of this item may be more than one
 /// ([`loot::LootRoller::may_be_several`]). `false`: no message says the item was dropped.
 pub(crate) fn say_no_room(commands: &mut Vec<Command>, item: u16, may_be_several: bool) -> bool {
-    let (one, several) = (loot::SAID.map(engine8::our_set), engine8::our_set(loot::SEVERAL));
+    let several = engine8::our_set(loot::SEVERAL);
     let (dropped, no_room) = (engine8::our_set(loot::LOOT_DROP), engine8::our_set("drop_no_room"));
-    let of_the_item = |(id, args): &Command| *id == SET_MESSAGE && args.get(2) == Some(&u32::from(item));
-    let says_it = |c: &Command| of_the_item(c) && (one.contains(&c.1[0]) || c.1[0] == several);
-    let Some(at) = commands.iter().rposition(says_it) else { return false };
+    let Some(at) = commands.iter().rposition(|c| says_drop_of(item, c)) else { return false };
     let (says, pokemon) = (commands[at].1[0], commands[at].1[1]);
     let line = (SET_MESSAGE, vec![no_room, pokemon, u32::from(item)]);
     // (two single drops of an item by one Pokemon look the same here: those are said one by one)

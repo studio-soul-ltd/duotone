@@ -126,6 +126,8 @@ pub enum Act {
     Item(u16, u32, u32),
     /// A triple battle's Shift (a side Pokémon to the centre).
     Shift,
+    /// No action at all (the word 0): what the game leaves in the places after a Run.
+    Nothing,
 }
 
 /// The relay and the clients, pretended.
@@ -418,6 +420,7 @@ impl Game {
                             Act::Switch(plate) => 3 | (p as u32) << 4 | plate << 7,
                             Act::Run => 4,
                             Act::Shift => 5,
+                            Act::Nothing => 0,
                             Act::Item(item, plate, param) => {
                                 2 | plate << 4 | u32::from(item) << 7 | param << 23
                             }

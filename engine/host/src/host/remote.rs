@@ -36,7 +36,7 @@ use super::{
     BattleKind, CLIENTS_ALLY, CLIENTS_TWO, END_COPY_CLIENTS, END_MON_EXP, END_MON_FORM, END_MON_HP,
     END_MON_ITEM, END_MON_PP, END_MONEY_DOUBLE, END_REWARDS, EndMon, EndReward, Host, HostData, HostSetup,
     MONS_CMD, MONS_CMD_SINCE, Purpose, RESULT_CAUGHT, RESULT_LOST, RESULT_RAN, RESULT_WON, REWARD_BANK,
-    REWARD_EVS, RULE_DOUBLE, Read, Request, SWITCH_NOBODY, Snapshot, actions, seats, unknown_picks,
+    REWARD_EVS, RULE_DOUBLE, Read, Request, SWITCH_NOBODY, Snapshot, actions, odd_answers, seats,
 };
 use crate::level_sync::{LevelSync, PlayerCap, Rule};
 use crate::rewards::Rewards;
@@ -1278,8 +1278,8 @@ impl<'e> Host<'e> {
         self.mega = [false; 3];
         let tr = self.tr.as_ref().context("no translator")?;
         let gtr = self.remote.as_ref().and_then(|r| r.tr.as_ref()).context("no guest view")?;
-        self.log.extend(unknown_picks(tr, "me", &ours));
-        self.log.extend(unknown_picks(gtr, if self.together() { "ally" } else { "foe" }, &guest_acts));
+        self.log.extend(odd_answers(tr, "me", &ours));
+        self.log.extend(odd_answers(gtr, if self.together() { "ally" } else { "foe" }, &guest_acts));
         if self.together() {
             let request = self.request("me");
             let host_active = tr.player("me").map_or(0, |p| p.active.len());

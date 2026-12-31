@@ -1,4 +1,4 @@
-Duotone v0.1.0: third-party notices
+Duotone v0.3.1: third-party notices
 Platform: Mac (Apple Silicon) (aarch64-apple-darwin)
 
 Duotone is a free fan project, not affiliated with or endorsed by Nintendo, Game Freak,
@@ -8,9 +8,9 @@ builds the game from your own copy on your device.
 
 SOURCE CODE (GNU GPL version 3)
   The complete corresponding source code of this build is at
-  https://github.com/studio-soul-ltd/duotone (tag v0.1.0: the Rust library linked into it and
+  https://github.com/studio-soul-ltd/duotone (tag v0.3.1: the Rust library linked into it and
   the build scripts) and at
-  https://github.com/studio-soul-ltd/melonDS/tree/c9a9f380e03cd2c5bd4a86b67979beafad4a65a4
+  https://github.com/studio-soul-ltd/melonDS/tree/0d4ff3ffe5ae25d11f940ab0c3e3bdd2c08008d8
   (melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). We keep it
   there for at least three years after this release and for as long as we offer this build; if
   it is ever missing, ask us (the contact on the download page) and we will send it.

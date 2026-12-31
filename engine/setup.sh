@@ -19,7 +19,7 @@
 set -e
 URL=https://github.com/studio-soul-ltd/battler.git
 BRANCH=duotone
-REV=8c5cf12a06c1b25cb4909504ec038465428b0467
+REV=c60f609cdf590f536c3267274a849807299870cf
 DIR="$(cd "$(dirname "$0")/.." && pwd)/third_party/battler"
 # Windows (Git Bash): battler's web app, js-clients/, holds a file named "???.png", which
 # Windows can't hold, and git then refuses the whole checkout. There we clone without checking

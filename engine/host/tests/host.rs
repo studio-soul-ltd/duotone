@@ -242,6 +242,208 @@ fn running_away_from_a_wild_pokemon() {
     assert_eq!(our_choices(&h)[0], "escape");
 }
 
+/// The lines of the log's turn `n` (from its `turn|turn:n` to the next one).
+fn turn_lines(log: &[String], n: usize) -> Vec<String> {
+    let start = format!("turn|turn:{n}");
+    let after = log.iter().skip_while(|l| l.trim() != start).skip(1);
+    after.take_while(|l| !l.trim().starts_with("turn|turn:")).map(|l| l.trim().to_owned()).collect()
+}
+
+/// Who used a move in these lines ("Tepig,me,1").
+fn movers(lines: &[String]) -> Vec<&str> {
+    lines.iter().filter_map(|l| l.strip_prefix("move|mon:")?.split('|').next()).collect()
+}
+
+/// A wild Pokémon far too fast to run from at the first try, and that never hurts anybody.
+fn fast_growler(id: u8) -> GameMon {
+    mon(id, 504, 45, 100, 50, &[GROWL])
+}
+
+/// A wild battle from this seed with `plan` as our answers: our choices, the log, the commands the
+/// game played and the result.
+fn wild_against_growlers(
+    seed: u64,
+    rule: u32,
+    ours: &[GameMon],
+    plan: &[Vec<Act>],
+) -> (Vec<String>, Vec<String>, Vec<Command>, u32) {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut setup = HostSetup::new(SETUP_WILD, rule, CLIENTS_TWO);
+    setup.seed = Some(seed);
+    let mut h = Host::new(&engine, &data, setup).unwrap();
+    let places = plan[0].len();
+    let foes = (0..places as u8).map(|k| fast_growler(12 + k)).collect();
+    let mut game = Game::new(ours.to_vec(), foes, places, plan.to_vec());
+    let (result, _) = game.run(&mut h);
+    (our_choices(&h), h.take_log(), shown(&h), result)
+}
+
+/// [`wild_against_growlers`] from the first seed whose first run fails (about one in seven gets
+/// away at once): our choices, the log, the result.
+fn first_run_fails(rule: u32, ours: &[GameMon], plan: &[Vec<Act>]) -> (Vec<String>, Vec<String>, u32) {
+    let failed = |log: &[String]| {
+        log.iter()
+            .map(|l| l.trim())
+            .find(|l| l.contains("escape") && l.contains("|player:me"))
+            .is_some_and(|l| l.starts_with("cannot"))
+    };
+    for seed in 1..20 {
+        let (choices, log, _, result) = wild_against_growlers(seed, rule, ours, plan);
+        if failed(&log) {
+            return (choices, log, result);
+        }
+    }
+    panic!("no run failed at the first try in 19 battles");
+}
+
+/// The turns in which a run failed.
+fn failed_runs(log: &[String]) -> Vec<usize> {
+    (1..60).filter(|&n| turn_lines(log, n).iter().any(|l| l.starts_with("cannotescape"))).collect()
+}
+
+#[test]
+fn a_failed_run_in_a_double_costs_the_whole_side_its_turn() {
+    // Reported on 0.3.0 (card dudd1po1): the game leaves the places after a Run without an action
+    // (0), and the engine played that as the second Pokémon's first move, at our own first one.
+    let plan = vec![vec![Act::Run, Act::Nothing]; 40];
+    let (choices, log, result) = first_run_fails(RULE_DOUBLE, &[tepig(0, 5), snivy(1, 5)], &plan);
+    let text = log.join("\n");
+    assert!(choices.iter().all(|c| c == "escape;pass"), "{choices:?}\n{text}");
+    let failed = failed_runs(&log);
+    assert!(!failed.is_empty(), "a run failed: {text}");
+    for n in failed {
+        let lines = turn_lines(&log, n);
+        assert!(movers(&lines).iter().all(|m| m.contains(",foe,")), "turn {n}: {lines:?}");
+    }
+    assert_eq!(result, RESULT_RAN, "a later run got away: {text}");
+}
+
+#[test]
+fn a_failed_run_in_a_triple_costs_the_whole_side_its_turn() {
+    let plan = vec![vec![Act::Run, Act::Nothing, Act::Nothing]; 40];
+    let ours = vec![tepig(0, 5), snivy(1, 5), patrat(2, 5)];
+    let (choices, log, result) = first_run_fails(RULE_TRIPLE, &ours, &plan);
+    let text = log.join("\n");
+    assert!(choices.iter().all(|c| c == "escape;pass;pass"), "{choices:?}\n{text}");
+    assert!(!failed_runs(&log).is_empty(), "a run failed: {text}");
+    assert!(!text.contains("move|mon:Snivy,me") && !text.contains("move|mon:Patrat,me"), "{text}");
+    assert_eq!(result, RESULT_RAN, "{text}");
+}
+
+#[test]
+fn a_run_on_the_second_pokemon_leaves_the_firsts_action() {
+    // (the game asks the second first when the first has a forced action, which it keeps)
+    let plan = vec![vec![Act::Fight(0, 1), Act::Run]; 40];
+    let (choices, log, _) = first_run_fails(RULE_DOUBLE, &[tepig(0, 5), snivy(1, 5)], &plan);
+    let text = log.join("\n");
+    assert_eq!(choices[0], "move 0,1;escape", "{text}");
+    let first = *failed_runs(&log).first().expect("a run failed");
+    let lines = turn_lines(&log, first);
+    let ours: Vec<_> = movers(&lines).into_iter().filter(|m| m.contains(",me,")).collect();
+    assert_eq!(ours, ["Tepig,me,1"], "{lines:?}");
+}
+
+#[test]
+fn a_run_after_the_first_pokemon_fainted() {
+    const MEMENTO: u16 = 262;
+    let mut plan = vec![vec![Act::Fight(0, 1), Act::Fight(1, 1)]];
+    plan.extend(vec![vec![Act::Nothing, Act::Run]; 40]);
+    let ours = vec![mon(0, 498, 65, 5, 66, &[MEMENTO]), tepig(1, 5)];
+    let (choices, log, result) = first_run_fails(RULE_DOUBLE, &ours, &plan);
+    let text = log.join("\n");
+    assert!(choices[1..].iter().all(|c| c == "escape"), "{choices:?}\n{text}");
+    assert!(!text.contains("refused"), "{text}");
+    assert_eq!(result, RESULT_RAN, "{text}");
+}
+
+/// A Pokémon with Rollout in its second place: from the next turn on it is locked into it.
+fn roller(id: u8) -> GameMon {
+    const ROLLOUT: u16 = 205;
+    mon(id, 504, 45, 5, 50, &[TACKLE, ROLLOUT])
+}
+
+#[test]
+fn a_locked_pokemon_leaves_its_teammates_choice() {
+    // the engine offers a locked Pokémon one move only: its place in the four was refused, and
+    // the whole side used its first moves instead
+    let mut plan = vec![vec![Act::Fight(1, 1), Act::Fight(1, 1)]; 3];
+    plan.extend(vec![vec![Act::Run, Act::Fight(1, 1)]; 40]);
+    let (choices, log, _) = first_run_fails(RULE_DOUBLE, &[tepig(0, 5), roller(1)], &plan);
+    let text = log.join("\n");
+    assert!(choices[1].starts_with("move 1;move 0"), "Growl stays: {choices:?}\n{text}");
+    assert!(!text.contains("refused"), "{text}");
+}
+
+#[test]
+fn a_run_keeps_a_locked_second_pokemons_move() {
+    // the game leaves a forced action alone when it clears the places after a Run
+    let mut plan = vec![vec![Act::Fight(1, 1), Act::Fight(1, 1)]];
+    plan.extend(vec![vec![Act::Run, Act::Fight(1, 1)]; 40]);
+    let (choices, log, _) = first_run_fails(RULE_DOUBLE, &[tepig(0, 5), roller(1)], &plan);
+    let text = log.join("\n");
+    assert_eq!(choices[1], "escape;move 0", "{choices:?}\n{text}");
+    assert!(!text.contains("refused"), "{text}");
+}
+
+#[test]
+fn a_run_the_engine_refuses_is_a_failed_run() {
+    // our second Pokémon rooted itself (Ingrain): the engine lets nobody run, the game's menu
+    // offers Run on the first all the same
+    const INGRAIN: u16 = 275;
+    let mut plan = vec![vec![Act::Fight(1, 1), Act::Fight(0, 1)]];
+    plan.extend(vec![vec![Act::Run, Act::Nothing]; 3]);
+    let ours = vec![tepig(0, 5), mon(1, 495, 45, 5, 65, &[INGRAIN])];
+    let (choices, log, played, _) = wild_against_growlers(7, RULE_DOUBLE, &ours, &plan);
+    let text = log.join("\n");
+    assert_eq!(choices[1..4], ["pass;pass"; 3], "{text}");
+    let told = played
+        .iter()
+        .filter(|c| **c == (MESSAGE_STANDARD, vec![duo_engine_host::translate::STD_CANT_ESCAPE]))
+        .count();
+    assert!(told >= 3, "\"Couldn't get away!\" each time: {}", scq::show(&played));
+}
+
+#[test]
+fn a_refused_run_beside_a_refused_move_gives_the_runner_no_move() {
+    // rooted by its Ingrain's last PP, the second Pokémon picks it again: the Run and the pick are
+    // both refused, and so are its first moves (no PP). Only its third can be used
+    const INGRAIN: u16 = 275;
+    let mut plan = vec![vec![Act::Fight(1, 1), Act::Fight(0, 1)]];
+    plan.extend(vec![vec![Act::Run, Act::Fight(0, 1)]; 3]);
+    let mut rooted = mon(1, 495, 45, 5, 65, &[INGRAIN, TACKLE, GROWL]);
+    rooted.moves[0].1 = 1;
+    rooted.moves[1].1 = 0;
+    let (choices, log, _, _) = wild_against_growlers(7, RULE_DOUBLE, &[tepig(0, 5), rooted], &plan);
+    let text = log.join("\n");
+    assert_eq!(choices[1..4], ["pass;random"; 3], "{text}");
+    let lines = turn_lines(&log, 2);
+    let ours: Vec<_> = movers(&lines).into_iter().filter(|m| m.contains(",me,")).collect();
+    assert_eq!(ours, ["Snivy,me,2"], "the runner does nothing: {lines:?}");
+}
+
+#[test]
+fn a_companion_acts_when_our_run_fails() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host_with(&engine, &data, SETUP_WILD, RULE_DOUBLE, CLIENTS_ALLY);
+    let clients = vec![
+        (vec![tepig(0, 5)], vec![0]),
+        (vec![fast_growler(12), fast_growler(13)], vec![1, 3]),
+        (vec![snivy(6, 5)], vec![2]),
+    ];
+    let mut game = Game::double_of(clients, vec![vec![Act::Run]; 40]);
+    let (result, _) = game.run(&mut h);
+    let log = h.take_log();
+    let text = log.join("\n");
+    assert!(our_choices(&h).iter().all(|c| c == "escape"), "{text}");
+    let first = *failed_runs(&log).first().expect("a run failed");
+    let lines = turn_lines(&log, first);
+    let ours: Vec<_> = movers(&lines).into_iter().filter(|m| !m.contains(",foe,")).collect();
+    assert_eq!(ours, ["Snivy,ally,2"], "{lines:?}");
+    assert_eq!(result, RESULT_RAN, "{text}");
+}
+
 #[test]
 fn mega_evolution_when_the_panel_asks() {
     let engine = Engine::load_default().unwrap();
@@ -910,6 +1112,123 @@ fn a_potion_and_a_revive_in_the_party() {
     assert!(all[revive + 2].1[1] > 0);
     assert_eq!(all[revive + 3], (SET_MESSAGE, vec![3, 2]));
     assert!(game.mons[0][2].hp > 0, "the clients saw it come back");
+}
+
+// --- A Revive in a double battle (player report 20261230-212001-987nr9: Cheren, pick four) -----
+//
+// On 0.3.0 the revived one stayed off the field; it returns to its own place at once, as in the game
+// (docs/BATTLE_ENGINE.md "The game's own Revive in a double").
+
+/// A double where our place 0 faints on turn 1 with nobody left to come in, and our place 1
+/// revives it on turn 2. After that `later`, one entry a turn.
+fn revived_in_its_own_place(foes: Vec<GameMon>, later: Vec<Vec<Act>>) -> Game {
+    const MEMENTO: u16 = 262; // (its user faints: the same turn every time)
+    const SPLASH: u16 = 150;
+    let mut fainting = patrat(0, 50);
+    fainting.moves = vec![(MEMENTO, 10), (TACKLE, 35)];
+    let mut other = garchomp(1, 50);
+    other.moves = vec![(TACKLE, 35), (SPLASH, 40)];
+    let mut plan = vec![vec![Act::Fight(0, 1), Act::Fight(1, 2)], vec![Act::Item(REVIVE, 0, 0)]];
+    plan.extend(later);
+    Game::new(vec![fainting, other], foes, 2, plan)
+}
+
+/// A foe that can hardly hurt anybody and takes long to beat.
+fn slow_foe(id: u8) -> GameMon {
+    const SPLASH: u16 = 150;
+    let mut m = mon(id, 504, 45, 50, 300, &[SPLASH]);
+    m.moves = vec![(SPLASH, 40)];
+    m
+}
+
+#[test]
+fn a_pokemon_revived_in_its_own_place_in_a_double_fights_again() {
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let fight = vec![Act::Fight(1, 1), Act::Fight(0, 1)]; // (place 0 uses Tackle, place 1 too)
+    let mut game = revived_in_its_own_place(vec![slow_foe(12), slow_foe(13)], vec![fight; 3]);
+    while game.turn < 5 {
+        assert!(game.step_once(&mut h).is_none(), "the battle ended early\n{}", h.take_log().join("\n"));
+    }
+    let ours = our_choices(&h);
+    assert_eq!(ours[1], "item revive,-1", "{ours:?}");
+    assert!(game.mons[0][0].hp > 0, "the clients saw it come back");
+    // the game asks for its move from now on, so the engine has to take one: two choices a turn
+    assert!(
+        ours[2..].iter().any(|c| c.contains(';')),
+        "it never acts again: {ours:?}\n{}",
+        h.take_log().join("\n")
+    );
+}
+
+#[test]
+fn the_battle_goes_on_when_only_the_revived_pokemon_is_left() {
+    // turn 3: the other one faints too. The revived one has to be out, or come in: else we have
+    // nobody on the field, nobody is asked for, and the battle can't be won or lost any more
+    const MEMENTO: u16 = 262;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let mut game = revived_in_its_own_place(
+        vec![slow_foe(12), slow_foe(13)],
+        vec![vec![Act::Fight(1, 1), Act::Fight(1, 1)], vec![Act::Fight(1, 1)], vec![Act::Fight(1, 1)]],
+    );
+    game.mons[0][1].moves[1] = (MEMENTO, 10); // (turn 1: at the foe's other place)
+    game.plan[0][1] = Act::Fight(0, 3);
+    while game.turn < 5 {
+        assert!(game.step_once(&mut h).is_none(), "the battle ended early\n{}", h.take_log().join("\n"));
+    }
+    let ours = our_choices(&h);
+    assert!(
+        ours.len() > 3,
+        "we choose nothing after our other Pokemon fainted: {ours:?}\n{}",
+        h.take_log().join("\n")
+    );
+}
+
+#[test]
+fn a_foe_with_nobody_to_aim_at_never_ends_the_battle_as_ran_away() {
+    // the report's end: nobody of ours on the field, and a foe whose only move left with PP needs
+    // a target: "no move was valid during random selection", the host gave up (Detach), and
+    // relay.cpp's abandon() told the game "ran away", which its scripts count as not lost
+    const MEMENTO: u16 = 262;
+    const HEAL_PULSE: u16 = 505;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let mut aimer = slow_foe(12);
+    aimer.moves = vec![(HEAL_PULSE, 10), (PROTECT, 3)]; // (the report's Audino, 10 PP there)
+    let mut game =
+        revived_in_its_own_place(vec![aimer, slow_foe(13)], vec![vec![Act::Fight(1, 1), Act::Fight(1, 3)]]);
+    game.mons[0][1].moves[1] = (MEMENTO, 10);
+    game.plan[0][1] = Act::Fight(0, 3);
+    let (result, _) = game.run(&mut h); // (step_once panics on a Detach, with the reason)
+    assert!([RESULT_WON, RESULT_LOST].contains(&result), "result {result}");
+}
+
+#[test]
+fn a_foe_whose_only_move_needs_its_fainted_partner_fights_on() {
+    // the same give-up without a Revive: Helping Hand is aimed at a partner, and there is none
+    const MEMENTO: u16 = 262;
+    const HELPING_HAND: u16 = 270;
+    let engine = Engine::load_default().unwrap();
+    let data = HostData::new(&engine).unwrap();
+    let mut h = host(&engine, &data, SETUP_TRAINER, RULE_DOUBLE);
+    let mut helper = slow_foe(12);
+    helper.moves = vec![(HELPING_HAND, 20)];
+    let mut fainting = slow_foe(13);
+    fainting.moves = vec![(MEMENTO, 10)];
+    let mut first = garchomp(0, 50);
+    first.moves = vec![(PROTECT, 10)];
+    let mut second = garchomp(1, 50);
+    second.moves = vec![(PROTECT, 10)];
+    let mut game =
+        Game::new(vec![first, second], vec![helper, fainting], 2, vec![vec![Act::Fight(0, 0); 2]; 5]);
+    while game.turn < 5 {
+        assert!(game.step_once(&mut h).is_none(), "the battle ended early\n{}", h.take_log().join("\n"));
+    }
+    assert_eq!(game.mons[1][1].hp, 0, "its partner fainted");
 }
 
 #[test]
@@ -2391,7 +2710,11 @@ fn dungeon_battle_in(zone: Option<u16>, run: Option<u16>) -> DungeonBattle {
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
     let mut h = host(&engine, &data, SETUP_WILD, RULE_DOUBLE);
-    h.set_run(run.map(|dungeon| duo_engine_host::runs::RunOn { dungeon, roll: Default::default() }));
+    h.set_run(run.map(|dungeon| duo_engine_host::runs::RunOn {
+        dungeon,
+        roll: Default::default(),
+        own: true,
+    }));
     let foes = vec![patrat(12, 3), patrat(13, 3)];
     let plan = vec![vec![Act::Fight(2, 1), Act::Fight(0, 3)]; 6];
     let mut game = Game::new(vec![tepig(0, 60), cottonee(1, 60)], foes, 2, plan);
@@ -2607,7 +2930,7 @@ fn no_medicine_battle(item: u16) -> (Host<'static>, Game) {
     let roll = duo_engine::run_effects::Roll {
         slots: vec![duo_engine::run_effects::table().by_key("no_medicine").unwrap().0],
     };
-    h.set_run(Some(duo_engine_host::runs::RunOn { dungeon: 2, roll }));
+    h.set_run(Some(duo_engine_host::runs::RunOn { dungeon: 2, roll, own: true }));
     let mut lead = tepig(0, 12);
     lead.hp = 10;
     let mut game = Game::new(

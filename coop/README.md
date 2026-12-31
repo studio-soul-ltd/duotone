@@ -13,7 +13,7 @@ plan for the whole feature is in [docs/COOP.md](../docs/COOP.md).
 | Folder | What it is | Start reading at |
 |---|---|---|
 | `protocol/` | The messages, and how they're written on the network (one JSON object per line): positions, chats, parties, battle starts, whether a game is busy (with, protocol 18, its dungeon claim and, protocol 20, whose Pokemon is choosing a move in a battle together, and, protocol 21, whether the player is in a lesson such as Pick four's tutorial), pings, and (protocol 15) the pieces of a battle on the Host's battle engine and VS challenges | `src/lib.rs` |
-| `relay/` | The server both games connect to; it passes each player's messages to the others in their room, keeps a dropped player's place for 2 minutes, and hangs up on players too slow to keep up | `src/lib.rs`, then `src/main.rs` |
+| `relay/` | The server both games connect to; it passes each player's messages to the others in their room, keeps a dropped player's place for 2 minutes, and hangs up on players too slow to keep up | `src/lib.rs` (rooms and connections), then `src/passing.rs` (what it does with each message) and `src/main.rs` |
 | `client/` | The library the emulator uses: connect, send your position (zone, tile, height, facing, model), read everyone else's; and, for playing on one Wi-Fi with no server, hosting the relay inside the game and finding games nearby | `src/lib.rs`, then `src/lan.rs`, `src/ffi.rs` (the C API) and `include/coop.h` |
 
 Every file explains itself as it goes, with **"Rust note:"** comments wherever a Rust feature
@@ -22,7 +22,10 @@ appears for the first time. Reading order for learning: `protocol/src/lib.rs` �
 network) → `client/src/lan.rs` (hosting on this device, finding games on the Wi-Fi) →
 `client/src/together.rs` (battles together only on the battle engine, Engine 12) →
 `client/src/dungeon.rs` (one player per dungeon: claims, "seen" numbers and why a race never lets
-both in, protocol 18) →
+both in, protocol 18) → `client/src/run.rs` (one dungeon run for two players: saying what *is*
+instead of what happened, so a lost connection catches up by itself) → `protocol/src/follower.rs` and
+`client/src/follower.rs` (the same idea for a Pokemon that walks along, and what a relay checks before it passes something on) → `client/src/news.rs` (the keeper it shares with
+`protocol/src/outfits.rs` and `client/src/outfits.rs`, what the Pokemon wear: a generic type and a trait of our own) →
 `client/src/ffi.rs` → `client/tests/relay.rs` → `client/tests/lan.rs`.
 
 ## Trying it
@@ -149,21 +152,36 @@ answers) without the relay looking inside; `coop_send_vs_ask` / `coop_take_vs_as
 added `panel` to the `engine` message (`coop_peer_engine_panel`: that game takes battle panel
 numbers from the host's engine). It is the first bump that keeps older games in: the field has
 `#[serde(default)]`, so a protocol 15 message without it still reads, and the relay takes any
-version `protocol_compatible` allows (`OLDEST_PROTOCOL_VERSION` to `PROTOCOL_VERSION`). Test:
+version `protocol_compatible` allows (`OLDEST_PROTOCOL_VERSION` to `PROTOCOL_VERSION`; since 0.3.0 only 24: below). Test:
 `engine_battle_pieces_arrive_in_order_and_whole` (client/tests/relay.rs). Protocol 17 (Engine 9)
 added `affixes` to `engine` the same way (`coop_peer_engine_affixes`: that game takes the host's
 tier words, the affixes shown and the wild rolls). Protocol 22 added `level_cap` and
 `level_cap_off` to `engine` the same way: our level cap now, as the game publishes it (IRONCOOP v12),
 sent again when it changes (`coop_send_engine_on(client, on, cap, off)`, `coop_peer_level_cap`), so a
 battle together's host can sync the guest's Pokémon above it before the first command (docs/COOP.md
-"The partner's level cap"); an older game says nothing (0: "not said"). Protocol 18
+"The partner's level cap"); a ROM that says none is 0, "not said". Protocol 18
 added an optional `dungeon` claim to `busy` (`coop_dungeon_frame`, `client/src/dungeon.rs`; docs/COOP.md
-"Dungeons: one player at a time"): only one player of a room may be inside a dungeon; older games
-leave the field out and are judged by the zone they're on; test `only_one_game_gets_into_a_dungeon`. Protocol 19
+"Dungeons: one player at a time"): only one player of a room may be inside a dungeon; a game
+that never sent one is judged by the zone it's on; test `only_one_game_gets_into_a_dungeon`.
+Two games that both have dungeon runs may share one: `engine` says `runs`, and `run_sync` says which run
+is on (`coop_run_frame`, `client/src/run.rs`; docs/COOP.md "Dungeon runs for
+two"). A game sends it only to a partner who said `runs`. Protocol 23 reshaped it (three Rolls, was one).
+No new version for `guest_party` in `battle_start`: which version of the
+partner's party the host's game built the battle with (docs/COOP.md "The party a battle together uses"), 0 =
+not said; test `a_battle_start_without_the_partys_version_reads_as_not_said`. Protocol 23 also has `follower`, the friend's
+follower Pokemon (`coop_follower_frame`, `coop_peer_follower`; docs/COOP.md "The follower Pokémon of two players"), again only for games that said `followers`; and `outfits`, what the friend's
+Pokemon wear (`coop_outfits_frame`, `coop_peer_outfits`; docs/COOP.md "The outfits of two players"), for games that said `outfits`. Protocol 19
 removed the link battle's messages and made `battle_start` a start on the engine only (one `trainer`):
-a bump that removes or reshapes a message lets no older game in, so `OLDEST_PROTOCOL_VERSION` = 19
-(test `a_game_older_than_19_is_refused_and_a_19_game_says_panel_and_affixes`). A whole battle together
+a bump that removes or reshapes a message players' games send lets no older game in, so `OLDEST_PROTOCOL_VERSION` = 19
+at the time. **Protocol 24 changes no message but lets no older game in either:** 0.2.x would leave affix grades out
+of a battle, so both players need 0.3.0. `refusal` (protocol/src/lib.rs) has the words a turned-away player reads, `why_refused` what
+our game puts before an older relay's (docs/COOP.md "0.3.0: both players need it"; test `a_game_from_before_0_3_0_is_told_to_update`). A whole battle together
 over this relay runs in `engine/host/tests/together.rs`.
+
+**A message for the room without a new version:** a "room word" (`protocol/src/room_word.rs`) travels in `engine_battle` as
+battle 0, which the relay passes on unread and an older game drops. The room's fast forward is the first
+(`coop_speed_frame`, `client/src/speed.rs`: the host tells its speed, a guest follows it; docs/COOP.md "One fast forward for
+the room"; tests in `speed.rs` and `client/tests/relay.rs`).
 
 The struct layouts in `coop.h` and `client/src/ffi.rs` must match; a test
 (`the_c_structs_have_the_layout_the_header_says`) checks the sizes and offsets.

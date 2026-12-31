@@ -658,8 +658,9 @@ void duo_link_partner_event(DuoLink* link, int event);
 void duo_link_set_mega(DuoLink* link, uint32_t place, int on, int panel_only);
 /* The dungeon run that is on, for the battles from the next one on: dungeon = record 4's dungeon id
  * (0 = no run), codes / count its Rolls (record 4's numbers, four a Roll). A battle in the dungeon's rooms plays
- * with them all (never a VS battle). Hand it in whenever it changes. */
-void duo_link_set_run(DuoLink* link, uint16_t dungeon, const uint16_t* codes, size_t count);
+ * with them all (never a VS battle). own 0: the co-op partner's run, which the player is beside without
+ * one of their own; its battles hold no loot (the drops go into the Bag). Hand it in whenever it changes. */
+void duo_link_set_run(DuoLink* link, uint16_t dungeon, const uint16_t* codes, size_t count, int own);
 /* A run's loot drops (Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"): a battle in the run's
  * rooms holds its drops for the run instead of the Bag. Up to `max` of them since the last call
  * into `out`, oldest first; returns how many (the rest wait). The app carries each to the game's

@@ -604,17 +604,25 @@ pub unsafe extern "C" fn duo_link_take_run_finds(
 
 /// The dungeon run that is on, for the link's battles from the next one on: `dungeon` = record 4's
 /// dungeon id (0 = no run is on), `codes` / `count` its Rolls (record 4's numbers, four a Roll). A battle
-/// in the dungeon's rooms then plays with them all (not a VS battle). Hand it in whenever it changes.
+/// in the dungeon's rooms then plays with them all (not a VS battle). `own` = 0: the co-op partner's run,
+/// which the player is beside without one of their own; its battles hold no loot for it (the drops go into
+/// the Bag). Hand it in whenever it changes.
 ///
 /// # Safety
 /// `link` is null or alive; `codes` is null or points at `count` readable `u16`s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn duo_link_set_run(link: *mut DuoLink, dungeon: u16, codes: *const u16, count: usize) {
+pub unsafe extern "C" fn duo_link_set_run(
+    link: *mut DuoLink,
+    dungeon: u16,
+    codes: *const u16,
+    count: usize,
+    own: c_int,
+) {
     // SAFETY: the caller's promises.
     let Some(l) = (unsafe { link.as_mut() }) else { return };
     // SAFETY: the caller's promise.
     let roll = unsafe { crate::runs::roll_at(codes, count) };
-    l.link.set_run((dungeon != 0).then_some(RunOn { dungeon, roll }));
+    l.link.set_run((dungeon != 0).then_some(RunOn { dungeon, roll, own: own != 0 }));
 }
 
 /// The battle's Pokémon rarity and affixes as the player may see them (JSON array of {id, rarity

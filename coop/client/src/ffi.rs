@@ -40,7 +40,9 @@ use coop_protocol::{
     RunSync, LAN_PORT, MAX_ACTS, MAX_FOLLOWER_NAME, MAX_OUTFITS, MAX_PARTY, MAX_ROLLS, OUTFIT_BYTES,
     PARTY_POKEMON_BYTES,
 };
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CStr};
+use std::net::SocketAddrV4;
 use std::ptr;
 
 /// A player's state as C sees it (see `PlayerState` for what each field means).
@@ -157,11 +159,44 @@ pub unsafe extern "C" fn coop_connect(
     match result {
         Ok(client) => Box::into_raw(Box::new(client)),
         Err(e) => {
+            let said = why_not_joined(asked, &e);
+            let system = left_out(&said, &e);
+            SYSTEM_ERROR.with(|kept| *kept.borrow_mut() = system);
             // SAFETY: documented as NULL or `error_cap` writable bytes.
-            unsafe { copy_c_string(&why_not_joined(asked, &e), error, error_cap) };
+            unsafe { copy_c_string(&said, error, error_cap) };
             ptr::null_mut()
         }
     }
+}
+
+thread_local! {
+    /// The system's error behind this thread's last failed `coop_connect`, for the event log.
+    ///
+    /// Rust note: `thread_local!` gives every thread a value of its own (like C's `errno`), so two
+    /// games joining at once can't read each other's. `RefCell` lets us change it in place.
+    static SYSTEM_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The system's own words for `error` ("Network is unreachable (os error 51)"), or empty when the
+/// player's text `said` is already all there is (the relay's own reason).
+fn left_out(said: &str, error: &std::io::Error) -> String {
+    let own = error.to_string();
+    if own == said {
+        String::new()
+    } else {
+        own
+    }
+}
+
+/// The system's error behind the last `coop_connect` that failed **on this thread**, copied into
+/// `out`: for the log, as the player's text leaves it out. Empty when that text was all there is.
+///
+/// # Safety
+/// `out` must be NULL or point to `cap` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn coop_connect_system_error(out: *mut c_char, cap: usize) {
+    // SAFETY: documented as NULL or `cap` writable bytes.
+    SYSTEM_ERROR.with(|kept| unsafe { copy_c_string(&kept.borrow(), out, cap) });
 }
 
 /// Why we couldn't join, for the player. What the relay (or our own check) said is already a
@@ -169,12 +204,32 @@ pub unsafe extern "C" fn coop_connect(
 /// where nobody answered, with the kind of error behind it.
 fn why_not_joined(address: &str, error: &std::io::Error) -> String {
     use std::io::ErrorKind;
+    if may_be_local_network_setting(cfg!(target_os = "macos"), address, error.kind()) {
+        return CHECK_LOCAL_NETWORK.to_string();
+    }
     // only the system's errors carry a number; a connection that took too long is the standard
     // library's own error, without one
     if error.raw_os_error().is_some() || error.kind() == ErrorKind::TimedOut {
         return format!("no game or relay answers at {address} ({})", error.kind());
     }
     error.to_string()
+}
+
+/// Said after the emulator's "Couldn't join: ". A thing to check, not the cause: macOS doesn't say
+/// why it refused.
+const CHECK_LOCAL_NETWORK: &str = "can't reach that game. Check that Duotone is allowed in \
+    System Settings > Privacy & Security > Local Network.";
+
+/// Whether a failed join looks like a Mac that hasn't allowed Duotone on the local network (macOS 15
+/// and later ask the player; docs/COOP.md "The Mac's Local Network setting"): no way to an address
+/// on the same network. `mac` is a parameter so that the tests cover both answers on any system.
+fn may_be_local_network_setting(mac: bool, address: &str, kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind;
+    // Rust note: `matches!` is true when the value fits one of the patterns.
+    let no_way = matches!(kind, ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable);
+    // "ip:port" of a home network; a relay's name doesn't parse, and the setting isn't about it.
+    // Rust note: `is_ok_and` = it parsed, and the check on the value holds.
+    mac && no_way && address.parse::<SocketAddrV4>().is_ok_and(|a| lan::is_home_network(*a.ip()))
 }
 
 /// Sends our state. Returns 1 if it was sent, 0 if not (no client, or the connection is gone).
@@ -364,6 +419,38 @@ pub struct CoopSettings {
     pub wild_roller: u8,
     pub trainers_together: u8,
     pub fast_forward: u8,
+}
+
+/// A game's fast forward (see `speed.rs`). Same fields as `CoopSpeed` in include/coop.h.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CoopSpeed {
+    /// Frames a second while it is on; from the host, 0 = its game doesn't say.
+    pub fps: u16,
+    /// 0 or 1.
+    pub on: u8,
+}
+
+/// The room's fast forward (`Client::speed_frame`), once a frame, also in battles and menus. Returns 1 with
+/// the host's in `hosts` for a guest; 0, `hosts` left alone, for the host and without a client.
+///
+/// # Safety
+/// `client` as for `coop_send_state` (null is allowed); `own` and `hosts` must be NULL or point to theirs.
+#[no_mangle]
+pub unsafe extern "C" fn coop_speed_frame(
+    client: *const Client,
+    own: *const CoopSpeed,
+    hosts: *mut CoopSpeed,
+) -> c_int {
+    // SAFETY: as documented above.
+    let (Some(client), Some(own), Some(hosts)) =
+        (unsafe { client.as_ref() }, unsafe { own.as_ref() }, unsafe { hosts.as_mut() })
+    else {
+        return 0;
+    };
+    let Some(speed) = client.speed_frame(own.on != 0, own.fps) else { return 0 };
+    *hosts = CoopSpeed { fps: speed.fps.unwrap_or(0), on: speed.on as u8 };
+    1
 }
 
 /// Tells the other player we can't join their battle together number `battle`. 1 if sent.
@@ -1611,6 +1698,74 @@ mod tests {
             why_not_joined("1.2.3.4:7777", &late),
             "no game or relay answers at 1.2.3.4:7777 (timed out)"
         );
+    }
+
+    #[test]
+    fn a_mac_that_finds_no_way_to_a_lan_address_names_the_setting_to_check() {
+        use std::io::ErrorKind::{ConnectionRefused, HostUnreachable, NetworkUnreachable, TimedOut};
+        for kind in [NetworkUnreachable, HostUnreachable] {
+            for lan in ["192.168.1.20:7777", "10.0.0.9:7777", "172.16.0.2:7777", "169.254.7.7:7777"] {
+                assert!(may_be_local_network_setting(true, lan, kind), "{lan} {kind}");
+                assert!(!may_be_local_network_setting(false, lan, kind), "not a Mac: {lan} {kind}");
+            }
+            // (a Tailscale address, made from its numbers: the public export refuses one in writing)
+            let tailscale = std::net::SocketAddr::from(([100, 101, 102, 103], 7777)).to_string();
+            for other in ["127.0.0.1:7777", &tailscale, "1.2.3.4:7777", "relay.example:7777"] {
+                assert!(!may_be_local_network_setting(true, other, kind), "{other} {kind}");
+            }
+        }
+        for kind in [ConnectionRefused, TimedOut] {
+            assert!(!may_be_local_network_setting(true, "192.168.1.20:7777", kind), "{kind}");
+        }
+    }
+
+    #[test]
+    fn no_way_to_a_lan_address_says_what_this_system_can_do_about_it() {
+        let system = std::io::Error::from_raw_os_error(if cfg!(windows) {
+            10051
+        } else if cfg!(target_os = "macos") {
+            51
+        } else {
+            101
+        });
+        assert_eq!(system.kind(), std::io::ErrorKind::NetworkUnreachable);
+        let said = why_not_joined("192.168.1.20:7777", &system);
+        if cfg!(target_os = "macos") {
+            assert_eq!(said, CHECK_LOCAL_NETWORK);
+        } else {
+            assert_eq!(said, "no game or relay answers at 192.168.1.20:7777 (network unreachable)");
+        }
+        // the emulator's buffer for it (IronCoop.cpp: 160 bytes with the closing zero)
+        assert!(CHECK_LOCAL_NETWORK.len() < 160);
+    }
+
+    #[test]
+    fn the_log_gets_the_system_error_the_player_does_not_read() {
+        let system = std::io::Error::from_raw_os_error(if cfg!(windows) { 10065 } else { 65 });
+        let logged = left_out(CHECK_LOCAL_NETWORK, &system);
+        assert!(logged.contains("os error"), "{logged}");
+        let full = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "that room is full");
+        assert_eq!(left_out(&why_not_joined("127.0.0.1:7777", &full), &full), "");
+    }
+
+    #[test]
+    fn a_failed_join_keeps_the_system_error_for_its_own_thread() {
+        let read = || {
+            let mut out = [0 as c_char; 160];
+            // SAFETY: `out` is 160 writable bytes, and NUL-terminated after the call.
+            unsafe {
+                coop_connect_system_error(out.as_mut_ptr(), out.len());
+                CStr::from_ptr(out.as_ptr()).to_str().unwrap().to_string()
+            }
+        };
+        // nobody listens on port 1
+        // SAFETY: NUL-terminated strings, no room, no buffer for the player's text.
+        let client = unsafe {
+            coop_connect(c"127.0.0.1:1".as_ptr(), c"Nate".as_ptr(), ptr::null(), ptr::null_mut(), 0)
+        };
+        assert!(client.is_null());
+        assert!(!read().is_empty());
+        assert_eq!(std::thread::spawn(read).join().unwrap(), "", "another thread has its own");
     }
 
     #[test]

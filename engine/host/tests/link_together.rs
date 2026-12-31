@@ -1046,7 +1046,7 @@ fn only_the_refused_battle_is_called_off() {
 #[test]
 fn a_guest_s_bag_follows_the_run_both_players_are_in() {
     let (engine, data) = loaded();
-    let no_medicine = || RunOn { dungeon: 2, roll: Roll::from_codes(&[0x2002, 0, 0, 0]) };
+    let no_medicine = || RunOn { dungeon: 2, roll: Roll::from_codes(&[0x2002, 0, 0, 0]), own: true };
     for (run, kind, refuses) in [(true, 0, true), (false, 0, false), (true, 1, false)] {
         let mut pair = Pair::together(EngineState::Ready(&engine, &data), 4, vec![1, 0]);
         pair.guest.set_shared(shared(false, kind));

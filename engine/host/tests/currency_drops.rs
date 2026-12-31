@@ -3,7 +3,7 @@
 //! wild battle against the Pretend game each; what a table drops is tested in loot.rs itself.
 //! Needs `make engine-setup` (the battle data).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use duo_engine::Engine;
@@ -37,8 +37,13 @@ const MASTER_BALL: u16 = 1;
 
 /// The number of one of our set messages (src/text/battle.json).
 fn line(key: &str) -> u32 {
+    line_in("set", key)
+}
+
+/// A message's line in this file of the game's battle text ("set": about a Pokémon, "std": the rest).
+fn line_in(file: &str, key: &str) -> u32 {
     let v: serde_json::Value = serde_json::from_str(include_str!("../../../src/text/battle.json")).unwrap();
-    v["set"][key]["line"].as_u64().unwrap() as u32
+    v[file][key]["line"].as_u64().unwrap() as u32
 }
 
 /// A set of this rarity (0 = plain) that changes no battle here: the Unshaken alone, not a rolled
@@ -83,18 +88,25 @@ struct Outcome {
     all_held: Vec<(u16, u32)>,
     /// What was said of EXP candies, in order: (the message's key, the item, how many it says).
     exp_said: Vec<(&'static str, u16, u32)>,
+    /// The drops followed by "It's held until you beat the boss!", in order: (the item, how many it says).
+    held_said: Vec<(u16, u32)>,
     log: String,
 }
 
 /// Plays `game` (a single battle) with this battle seed, `run` = the dungeon whose run is on.
 fn play(game: Game, seed: u64, run: Option<u16>) -> Outcome {
-    play_as(RULE_SINGLE, game, seed, run.map(|dungeon| RunOn { dungeon, roll: Default::default() }))
+    play_as(
+        RULE_SINGLE,
+        game,
+        seed,
+        run.map(|dungeon| RunOn { dungeon, roll: Default::default(), own: true }),
+    )
 }
 
 /// Floccesy Woods' run with Treasure Sense.
 fn treasure_sense() -> RunOn {
     let sense = run_effects::table().by_key("treasure_sense").unwrap().0;
-    RunOn { dungeon: 1, roll: Roll { slots: vec![sense] } }
+    RunOn { dungeon: 1, roll: Roll { slots: vec![sense] }, own: true }
 }
 
 /// [`play`] by this rule (single, double), in this run.
@@ -129,8 +141,23 @@ fn play_as(rule: u32, mut game: Game, seed: u64, run: Option<RunOn>) -> Outcome 
         let item = c.1[2] as u16;
         exp_candies::exp_of(item).map(|_| (key, item, c.1.get(3).copied().unwrap_or(1)))
     };
+    let commands = shown(&h);
+    let held_line = (MESSAGE_STANDARD, vec![line_in("std", "drop_held")]);
+    let drops = ["currency_drop", "loot_drop", "loot_drop_several"].map(line);
+    // Rust note: `windows(2)` gives each command together with the next one.
+    let held_said: Vec<(u16, u32)> = commands
+        .windows(2)
+        .filter(|two| two[0].0 == SET_MESSAGE && drops.contains(&two[0].1[0]) && two[1] == held_line)
+        .map(|two| (two[0].1[2] as u16, two[0].1.get(3).copied().unwrap_or(1)))
+        .collect();
+    assert_eq!(
+        commands.iter().filter(|c| **c == held_line).count(),
+        held_said.len(),
+        "only ever after a drop"
+    );
     Outcome {
         result,
+        held_said,
         all_given: game.given.clone(),
         all_held: held.clone(),
         exp_said: shown(&h).iter().filter_map(exp_said).collect(),
@@ -152,6 +179,19 @@ fn mega_stones() -> &'static BTreeSet<u16> {
         let rows = own_items::rows(own_items::DATA).unwrap();
         rows.into_iter().filter(|(_, item)| item.get("mega").is_some()).map(|(id, _)| id).collect()
     })
+}
+
+/// What was said to be held is what was, item by item and as many of each (a drop has its own
+/// message, a held line sums the turn's).
+fn assert_said_as_held(o: &Outcome) {
+    let sums = |list: &[(u16, u32)]| {
+        let mut of_each = BTreeMap::<u16, u32>::new();
+        for &(item, count) in list {
+            *of_each.entry(item).or_default() += count;
+        }
+        of_each
+    };
+    assert_eq!(sums(&o.held_said), sums(&o.all_held), "{}", o.log);
 }
 
 /// Every server command the host sent.
@@ -260,6 +300,12 @@ fn a_dungeon_drops_one_to_three_exp_candies_and_says_how_many() {
         let run = play(game(WOODS, wild_patrat(0)), seed, Some(1));
         assert_eq!((run.exp_said, run.all_held), (o.exp_said, vec![(candy, count)]), "{}", run.log);
         assert!(run.all_given.is_empty());
+        assert_eq!(
+            (run.held_said, o.held_said),
+            (vec![(candy, count)], vec![]),
+            "once, however many\n{}",
+            run.log
+        );
     }
 }
 
@@ -326,6 +372,30 @@ fn in_a_dungeon_run_the_drop_is_held_for_the_run() {
     assert!(run.given.is_empty() && bag.held.is_empty());
     assert_eq!(run.held, bag.given, "held instead of put in the Bag\n{}", run.log);
     assert_eq!(run.held.len(), 1);
+    // ... and the player is told where each one is; in the Bag there is nothing to tell
+    assert_said_as_held(&run);
+    assert!(bag.held_said.is_empty());
+}
+
+#[test]
+fn beside_the_partners_run_the_drops_are_the_players_own() {
+    // a co-op helper, who has cleared this dungeon: the partner's run plays in their battles, but they
+    // have none that could hold a find
+    let battle = |own, bag_room| {
+        let mut g = game(WOODS, wild_patrat(LEGENDARY));
+        g.bag_room = bag_room;
+        play_as(RULE_SINGLE, g, 7, Some(RunOn { own, ..treasure_sense() }))
+    };
+    let (own, beside) = (battle(true, None), battle(false, None));
+    assert!(beside.log.contains("Treasure Sense"), "the run's effects\n{}", beside.log);
+    assert_eq!((&beside.said, &beside.exp_said), (&own.said, &own.exp_said), "the same drops");
+    assert!(!own.held.is_empty() && !own.held_said.is_empty(), "{}", own.log);
+    assert!(beside.all_held.is_empty() && beside.held_said.is_empty(), "nothing held\n{}", beside.log);
+    assert_eq!(beside.given, own.held, "in the Bag");
+    // ... and a full Bag is said, as outside a run
+    let full = battle(false, Some(0));
+    assert!(full.all_given.is_empty() && full.held_said.is_empty(), "{}", full.log);
+    assert!(own.said.iter().all(|drop| full.no_room.contains(drop)), "{}", full.log);
 }
 
 #[test]
@@ -435,6 +505,7 @@ fn a_run_holds_one_batch_of_finds_and_the_rest_goes_into_the_bag() {
     assert_eq!(o.held_lines, lines, "one batch, full\n{}", o.log);
     assert!(!o.given.is_empty(), "the rest in the Bag\n{}", o.log);
     assert_eq!(o.said.len(), o.held.len() + o.given.len(), "nothing said that isn't given\n{}", o.log);
+    assert_said_as_held(&o); // (not what went into the Bag)
     // a full Bag: what was held stays held, the rest is said to have no room
     let full = rich(seed, Some(0));
     assert_eq!((full.held, full.given.len()), (o.held, 0), "{}", full.log);

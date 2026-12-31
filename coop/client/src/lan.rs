@@ -87,6 +87,11 @@ pub fn is_tailscale(ip: Ipv4Addr) -> bool {
     a == 100 && (64..=127).contains(&b)
 }
 
+/// True for an address of a home network. Not this machine (127.x), Tailscale's or the internet's.
+pub fn is_home_network(ip: Ipv4Addr) -> bool {
+    ip.is_private() || ip.is_link_local()
+}
+
 /// Tailscale's own service address, the same on every Tailscale network (written as numbers).
 const TAILSCALE_SERVICE: Ipv4Addr = Ipv4Addr::new(100, 100, 100, 100);
 
@@ -408,8 +413,11 @@ fn note(heard: &Mutex<Heard>, datagram: &[u8], from: SocketAddr) {
     };
     let mut h = heard.lock().unwrap();
     let mut address = SocketAddr::new(from.ip(), port);
-    // The same game heard through 127.0.0.1 and through the Wi-Fi: keep the Wi-Fi address,
-    // which is the one to show (both work from this machine).
+    // The same game heard through 127.0.0.1 and through the Wi-Fi (it runs on this machine): once
+    // the Wi-Fi address was heard it stays, as the one to show. Until then it's 127.0.0.1, so which
+    // one a quick player joins depends on which packet came first. Both work, except on a Mac that
+    // hasn't allowed us on the local network: there only 127.0.0.1 does (docs/COOP.md "The Mac's
+    // Local Network setting").
     if let Some((old, _)) = h.games.get(&id) {
         if from.ip().is_loopback() && !old.address.ip().is_loopback() {
             address.set_ip(old.address.ip());
@@ -438,7 +446,18 @@ mod tests {
         assert!(is_tailscale(Ipv4Addr::new(100, 127, 255, 254)));
         assert!(!is_tailscale(Ipv4Addr::new(100, 128, 0, 1)));
         assert!(!is_tailscale(Ipv4Addr::new(100, 63, 0, 1)));
-        assert!(!is_tailscale(Ipv4Addr::new(192, 168, 30, 130)));
+        assert!(!is_tailscale(Ipv4Addr::new(192, 168, 1, 20)));
+    }
+
+    #[test]
+    fn home_network_range() {
+        for home in [[192, 168, 1, 20], [10, 0, 0, 9], [172, 16, 0, 2], [172, 31, 255, 254], [169, 254, 7, 7]]
+        {
+            assert!(is_home_network(Ipv4Addr::from(home)), "{home:?}");
+        }
+        for other in [[127, 0, 0, 1], [100, 101, 102, 103], [172, 32, 0, 1], [1, 2, 3, 4]] {
+            assert!(!is_home_network(Ipv4Addr::from(other)), "{other:?}");
+        }
     }
 
     use super::*;

@@ -7,9 +7,9 @@ Shaders written once and used in two places:
 - **Our melonDS** (since 2026-11-30, `IronFx.cpp/.h` in the patch): a file's *screen* hook as a
   post-process over the top screen, **only while an effect runs** (normal frames draw as before).
   First user: `mega_burst.glsl`, Mega Evolution's form change in battle (docs/BATTLE_ENGINE.md
-  "Mega Evolution's screen effect"); then `rarity_flash.glsl`, the rarity flashes ("Rarity
-  flashes"); then `trainer_leave.glsl` (a beaten trainer going home, on the map). All are built
-  into one program (each `duo_post` renamed; `duo_effect` 0 Mega / 1 rarity / 2–3 leave picks one). OpenGL only (PC and Android GLES 3); the software renderer
+  "Mega Evolution's screen effect"); then `trainer_leave.glsl` (a beaten trainer going home, on
+  the map). Both are built into one program (each `duo_post` renamed; `duo_effect` 0 Mega / 2–3
+  leave picks one). OpenGL only (PC and Android GLES 3); the software renderer
   skips it; Settings → Video "Battle effects" turns it off. Later: a per-object hook keyed on what
   the DS draws (a battle Pokémon's texture slot, docs/MAP_STUDIO.md "OpenGL view and shaders").
 - **Our melonDS's object stage** (since 2026-12-16, `IronObjects.cpp` and the GL renderer's
@@ -21,6 +21,11 @@ Shaders written once and used in two places:
   `duo_strength` 1, `duo_time` the emulated seconds. All three files go into one program, so a
   helper function needs a name of its own (or goes in `include/duo.glsl`, as `duo_noise` did). Keep an opaque
   object's alpha at 1: melonDS sorts polygons into opaque and translucent before the hook runs.
+- **Our melonDS's world pass** (since 2026-12-23, `IronWorld.cpp` and the GL renderer's
+  `GLWorldPass`): `world_look.glsl`'s `duo_world`, on every pixel of the field's finished picture
+  with its place in the world, behind the HUD and text, only when "World effects" is on. Its
+  numbers (`duo_<group>_<key>`) are `world_look.json`'s, by area, hour and weather:
+  docs/WORLD_EFFECTS.md. Map Studio doesn't run it.
 
 Every file is plain **GLSL ES 3.0 / WebGL2-compatible** code (it also compiles as desktop GLSL
 3.30). Don't write a `#version` line or precisions: the host adds them for its GPU.
@@ -33,10 +38,11 @@ Every file is plain **GLSL ES 3.0 / WebGL2-compatible** code (it also compiles a
 | `ds_default.glsl` | object + post | The DS colour, a two-band directional shade, optional fog, RGB555 rounding; dark outlines where the depth jumps (like the DS's edge marking) |
 | `rim_glow.glsl` | object | Edges facing away from the camera glow in `duo_color`, pulsing |
 | `colour_grade.glsl` | post | Warm evening grade, more saturation, vignette |
+| `world_look.glsl`, `world_look.json` | world | The map's light in the game: a grade by area, time of day and weather, cloud shadows, haze, glow, motes, daylight through the windows of rooms |
+| `room_lights.json` | world | Where those windows are, by hand: docs/WORLD_EFFECTS.md "Light in rooms" |
 | `wobble.glsl` | vertex + post | The world sways (vertex) and the screen ripples (post) |
 | `mega_burst.glsl` | post | Mega Evolution: dim + glow gathering, flash, shockwave with an RGB split, light rays, a colour pulse (melonDS drives it; Map Studio loops it every 2.5 s) |
-| `rarity_flash.glsl` | post | A rare Pokémon appearing in battle, up to four at once: Trained a green glint, Gifted a blue flash, Champion a pink burst, Legendary the screen dims in a shower of amber light (melonDS drives it with `duo_spots` / `duo_spot_info`; Map Studio shows the four tiers in a row, looping every 2 s) |
-| `trainer_leave.glsl` | post | A beaten trainer going home: "time" (Floccesy Woods) twists into a spinning clock ring and flashes away, "rift" (Rift Grotto) is pulled into a pink tear in space that snaps shut (melonDS effects 2 / 3, `duo_spot_info[0]` = sprite height, the delete moment, seed, length; Map Studio loops both, 2 s each; docs/MAP_STUDIO.md "Trainers who leave") |
+| `trainer_leave.glsl` | post | A beaten trainer going home: "time" (Floccesy Woods) twists into a spinning clock ring and flashes away, "rift" (Rift Grotto) is pulled into a pink tear in space that snaps shut (melonDS effects 2 / 3, `duo_leave` = sprite height, the delete moment, seed, length; Map Studio loops both, 2 s each; docs/MAP_STUDIO.md "Trainers who leave") |
 | `flyover_sky.glsl` | post | Map Studio flythroughs' sky: a time-of-day gradient (dawn / golden / day / dusk / cave), two drifting cloud decks, sun glow and light shafts, the distance fading into the horizon's colour so a map's edge never shows (`duo_effect` = the light, `duo_color` = fog start, fog full, wind, sun yaw; `duo_strength` = sun height) |
 | `unown_glow.glsl` | object | A swarming Unown as dark ink in the trailer's hue (the vertex colour: blue in front, violet at the sides, dim blue behind), never black, its small eye bright and pulsing, a coloured rim round it in the quad's empty texels (melonDS: the game's Unown quads, polygon ID 56, drawn in the translucent pass too) |
 | `essence_smoke.glsl` | object | The dark essence off a boss's dark copy as soft smoke, churning and fraying at the edges, a violet glow where it's thick (melonDS: the essence puffs, IDs 57-60) |
@@ -125,9 +131,8 @@ them apart.
 **Effects (`#ifdef DUO_HAS_FX`, melonDS only):** an effect that runs for a moment gets
 `float duo_progress` (0..1 through it) and `vec2 duo_focus` (its centre, uv, e.g. the Mega
 Pokémon). Map Studio doesn't define them, so wrap their use in that `#ifdef` and give the editor
-a stand-in (`mega_burst.glsl` loops on `duo_time`). The rarity flashes also get `vec4
-duo_spots[4]` (each one's place uv, progress (< 0 = none), seconds) and `vec4 duo_spot_info[4]`
-(tier 1-4, strength, seed, length in seconds). In melonDS's post stage `duo_resolution` =
+a stand-in (`mega_burst.glsl` loops on `duo_time`). A trainer leaving also gets `vec4
+duo_leave` (`trainer_leave.glsl` says what is in it). In melonDS's post stage `duo_resolution` =
 the top screen's size in window pixels (`x / y` = its shown shape: use it to keep circles
 round), `duo_color` = the effect's colour (a = 1 when it's a real one, e.g. the Pokémon's type),
 and `duo_time` = seconds since the effect started; there's no depth and no camera.

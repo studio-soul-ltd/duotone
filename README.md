@@ -125,7 +125,6 @@ Stuck? There's a nurse in each. Beat her once and she'll heal your Pokémon ever
 
 They're worth going back to. Both open again with every new badge, trainers, boss and all.
 
-
 ### Every menu redrawn
 
 Bag, PC, summary cards, and a map of every route. Use touch, a controller or a keyboard. It works on a

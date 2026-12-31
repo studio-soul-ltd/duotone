@@ -384,6 +384,13 @@ pub const CAUGHT_MORE_RESULT_SHIFT: u32 = 8;
 pub const CAUGHT_MORE_LATER: u32 = 0x4000;
 /// The first version with [`CAUGHT_MORE_LATER`].
 pub const CAUGHT_MORE_LATER_SINCE: u32 = 8;
+/// BtlSetup +0xAE, a trainer battle: it broke and was given up in the middle (relay.cpp abandon()),
+/// so it counts as not fought (src/code/field/broken_battle.cpp); never with the caught bits
+pub const BATTLE_BROKEN: u32 = 0x1000;
+/// BtlSetup +0xAE, a trainer battle: a scene's script started it (a Gym Leader, the story), not a
+/// trainer's own; set as the battle is set up (src/code/coop/partner.cpp), kept beside
+/// BattleBroken, else cleared at the engine's end
+pub const BATTLE_OF_SCENE: u32 = 0x800;
 /// request 3's size bit 31: add the items instead of taking them (relays with LevelCapZone)
 pub const TAKE_ITEM_GIVE: u32 = 0x8000_0000;
 /// request 3's size bit 30, with TakeItemGive: say so (ErrNoRoom) when the bag has no room. An app

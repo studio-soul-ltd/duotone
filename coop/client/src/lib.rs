@@ -38,6 +38,7 @@ pub mod news;
 pub mod outfits;
 mod playout;
 pub mod run;
+pub mod speed;
 pub mod together;
 
 pub use playout::Playout;
@@ -45,8 +46,8 @@ pub use together::{together_route, TogetherRoute};
 
 use coop_protocol::{
     from_hex, outfits_from_text, outfits_to_text, read_message, to_hex, why_refused, write_message,
-    BattleKind, Follower, Learning, Lesson, Message, PlayerState, RoomRequest, RoomSettings, RunSync,
-    HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE, SILENCE_TIMEOUT,
+    BattleKind, Follower, Learning, Lesson, Message, PlayerState, RoomRequest, RoomSettings, RoomWord,
+    RunSync, HEARTBEAT, MAX_PARTY, PARTY_POKEMON_BYTES, PROTOCOL_VERSION, RESUME_GRACE, SILENCE_TIMEOUT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader};
@@ -180,6 +181,8 @@ struct Shared {
     follower: follower::SharedFollower,
     /// What the players' Pokemon wear (`outfits.rs`): ours and the others'.
     outfits: outfits::SharedOutfits,
+    /// The room's fast forward (`speed.rs`).
+    speed: speed::RoomSpeed,
     /// What our last `engine` message said (on, level cap, level cap off), once one was sent: it is
     /// said again when our game turns out to have dungeon runs, followers or outfits.
     engine_sent: Option<(bool, u8, bool)>,
@@ -358,6 +361,28 @@ impl Client {
         let message = Message::Settings { player_id: self.player_id, settings };
         let mut writer = self.writer.lock().unwrap();
         write_message(&mut *writer, &message)
+    }
+
+    /// The room's fast forward (`speed.rs`), once a frame, also in battles and menus: `on` and `fps` = what our
+    /// window has or wants. A guest gets the host's, to run at. The host gets `None` (its own counts), and the
+    /// others are told when it changed.
+    pub fn speed_frame(&self, on: bool, fps: u16) -> Option<speed::HostSpeed> {
+        let settings = self.settings();
+        if !self.host {
+            let fps = self.shared.lock().unwrap().speed.hosts();
+            return Some(speed::HostSpeed { on: settings.fast_forward, fps });
+        }
+        let now = self.started.elapsed().as_millis() as u64;
+        let said = self.shared.lock().unwrap().speed.say(fps, now);
+        if let Some(speed) = said {
+            let mut writer = self.writer.lock().unwrap();
+            // a failed write is the connection going: once back, everyone hears it afresh
+            let _ = write_message(&mut *writer, &RoomWord::FastForward(speed).message(self.player_id));
+        }
+        if settings.fast_forward != on {
+            let _ = self.send_settings(RoomSettings { fast_forward: on, ..settings });
+        }
+        None
     }
 
     /// Why the room closed, if it did (the host left).
@@ -883,6 +908,7 @@ fn reader_thread(
             s.run.alone();
             s.follower.alone();
             s.outfits.alone();
+            s.speed.alone();
         }
         match rejoin(&comeback, &shared) {
             Some(new_reader) => {
@@ -978,6 +1004,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 s.run.left(player_id); // (until their `engine` says they read our run)
                 s.follower.left(player_id); // (the same)
                 s.outfits.left(player_id);
+                s.speed.joined(player_id);
             }
             Message::PeerLeft { player_id, away } => {
                 // Rust note: `position` finds the index of the first item that passes the test.
@@ -995,6 +1022,7 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 s.run.left(player_id);
                 s.follower.left(player_id);
                 s.outfits.left(player_id);
+                s.speed.left(player_id);
             }
             Message::State { player_id, state, time } => {
                 let now = started.elapsed().as_millis() as u64;
@@ -1103,6 +1131,12 @@ fn read_loop(reader: &mut BufReader<TcpStream>, shared: &Mutex<Shared>, started:
                 if s.peers.iter().any(|p| p.id == player_id) {
                     // (what is no wardrobe: nobody is dressed)
                     s.outfits.heard(player_id, outfits_from_text(&outfits).unwrap_or_default());
+                }
+            }
+            Message::EngineBattle { player_id, battle, body } if RoomWord::is_for(battle) => {
+                // Rust note: `if let` with a pattern inside: one of a later version is `None`, and ignored.
+                if let Some(RoomWord::FastForward(theirs)) = RoomWord::read(&body) {
+                    s.speed.heard(player_id, theirs);
                 }
             }
             Message::EngineBattle { player_id, battle, body } => {

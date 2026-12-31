@@ -711,6 +711,6 @@
       ]
     }
   ],
-  "build": "v0.1.0",
+  "build": "v0.3.1",
   "platform": "windows"
 }

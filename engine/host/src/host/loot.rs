@@ -10,7 +10,8 @@ use duo_engine::Battle;
 
 use super::{ACMD_SERVER_COMMANDS, Host, Purpose, Request};
 use crate::loot::{ExpCandies, LootRoller, MegaStones, Table, WildDrops};
-use crate::{runs, scq, translate};
+use crate::translate::{self, Output};
+use crate::{runs, scq};
 
 // Rust note: a module of its own, so that only the number used here is named: `include!` pastes the
 // whole reader of the runs' mailbox (made by codebuild from src/mailboxes/IRONRUNS.json).
@@ -69,11 +70,13 @@ impl Host<'_> {
 
     /// The drops of the turn about to be shown. A run's battle holds them for the run
     /// ([`Host::take_run_finds`]), a line per item and turn, at most the [`FIND_LINES`] of one batch
-    /// of the runs' mailbox: a later batch may reach the game after the run has ended. Everything
-    /// else goes into the Bag, as a find does that the run's loot has no line for. A relay that
-    /// can't add (no zone in its mailbox) never gets here ([`Host::loot_tables`]).
-    pub(super) fn give_items(&mut self, items: &[u16]) {
-        let mut sorted = items.to_vec();
+    /// of the runs' mailbox: a later batch may reach the game after the run has ended. A held item's
+    /// drop message is followed by one that says it's held ([`translate::say_held`]: without it the
+    /// player looks for it in the Bag). Everything else goes into the Bag, as a find does that the
+    /// run's loot has no line for. A relay that can't add (no zone in its mailbox) never gets here
+    /// ([`Host::loot_tables`]).
+    pub(super) fn give_items(&mut self, turn: &mut Output) {
+        let mut sorted = std::mem::take(&mut turn.drops);
         sorted.sort_unstable();
         for same in sorted.chunk_by(|a, b| a == b) {
             let (item, count) = (same[0], same.len());
@@ -81,6 +84,7 @@ impl Host<'_> {
                 self.log.push(format!("loot: item {item} x{count} held for the run"));
                 self.run_finds.push((item, count as u32));
                 self.run_lines += 1;
+                translate::say_held(&mut turn.commands, item);
                 continue;
             }
             self.log.push(format!("loot: item {item} x{count} into the bag"));

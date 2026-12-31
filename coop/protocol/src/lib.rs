@@ -27,9 +27,11 @@
 
 mod follower;
 mod outfits;
+mod room_word;
 
 pub use follower::{Follower, ACTS, MAX_ACTS, MAX_FOLLOWER_NAME};
 pub use outfits::{outfits_from_text, outfits_to_text, Outfit, MAX_OUTFITS, OUTFIT_BYTES};
+pub use room_word::{FastForward, RoomWord};
 
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Write};
@@ -664,7 +666,7 @@ pub enum Message {
     /// Both ways (v15): one piece of a battle on the Host's battle engine (number `battle`):
     /// the host's requests for the guest's game, the guest's answers. `body` is the engine's own
     /// JSON text (engine/host/src/wire.rs): we pass it on without looking inside, in order, at
-    /// most [`MAX_ENGINE_BODY`] bytes. The relay fills in the sender.
+    /// most [`MAX_ENGINE_BODY`] bytes. The relay fills in the sender. Battle 0 = a [`RoomWord`].
     EngineBattle { player_id: u8, battle: u32, body: String },
     /// Both ways (v15): "battle me!" (facing the other player + A, or the co-op page). `level50`
     /// = every Pokemon at level 50 (the default), else their own levels.
