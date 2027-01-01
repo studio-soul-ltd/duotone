@@ -11,7 +11,7 @@
 //! slices alive through the call (4).
 
 use super::renderer::{nearest_clamp, STRIDE};
-use crate::model::{CardShape, Mesh, Texture};
+use crate::model::{CardShape, Mesh, Texture, CARD_INDICES};
 use glow::HasContext as _;
 
 /// Vertices and triangles packed as the GPU reads them (12 floats a vertex, `u32` indices),
@@ -78,6 +78,15 @@ impl Packer {
             );
         }
         self.triangles(base, n, &mesh.indices)
+    }
+
+    /// Four corners in the order round a card: positions and picture coordinates.
+    pub(super) fn corners(&mut self, corners: [([f32; 3], [f32; 2]); 4]) {
+        let base = self.vertices;
+        for (p, uv) in corners {
+            self.vertex(p, [0.0; 3], uv, [1.0; 4]);
+        }
+        self.triangles(base, corners.len(), &CARD_INDICES);
     }
 
     /// A card.
@@ -183,6 +192,16 @@ pub(super) fn upload_rgba(gl: &glow::Context, w: i32, h: i32, data: &[u8]) -> Re
         nearest_clamp(gl);
         gl.bind_texture(glow::TEXTURE_2D, None);
         Ok(tex)
+    }
+}
+
+/// Binds (or unbinds) a 2D texture on `unit` (`glow::TEXTURE1`...), leaving unit 0 the active one.
+pub(super) fn bind_unit(gl: &glow::Context, unit: u32, texture: Option<glow::Texture>) {
+    // SAFETY: rules 1-2.
+    unsafe {
+        gl.active_texture(unit);
+        gl.bind_texture(glow::TEXTURE_2D, texture);
+        gl.active_texture(glow::TEXTURE0);
     }
 }
 

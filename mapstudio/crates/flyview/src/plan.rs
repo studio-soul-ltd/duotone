@@ -518,6 +518,7 @@ impl Plan {
                 [a.cos(), a.sin()]
             },
             hour_light: self.hour.map_or([1.0; 3], Daytime::on_the_lit),
+            ..DrawOptions::default()
         }
     }
 

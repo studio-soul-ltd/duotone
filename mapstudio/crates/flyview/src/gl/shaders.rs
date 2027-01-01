@@ -65,7 +65,7 @@ impl Dialect {
             // GLSL ES has no default float precision in fragment shaders: give one (highp: our
             // depth maths needs it; every GLES 3 GPU has highp in fragment shaders).
             Dialect::Es3 => {
-                "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+                "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n"
             }
         }
     }
@@ -259,6 +259,7 @@ uniform float duo_strength;    // per object: how strong the effect is (default 
 uniform int   duo_effect;      // per object: an effect number the shader may branch on (default 0)
 uniform vec4  duo_fog_color;   // rgb + a = fog on (1) / off (0)
 uniform vec2  duo_fog_range;   // fog starts / is full at these distances (world units)
+uniform vec4  duo_extra[14];   // numbers whose meaning the object shader's own file gives
 #define DUO_HOST_EDITOR 1
 "#;
 
@@ -346,7 +347,38 @@ uniform int duo_textured;
 uniform int duo_poly_mode;
 uniform int duo_lit;
 uniform vec3 duo_hour_light;   // the hour's light on lit materials (midday: 1)
-uniform int duo_pass;          // 0 opaque pass, 1 translucent pass, 2 x-ray (editor markers)
+uniform int duo_pass;          // 0 opaque pass, 1 translucent pass, 2 x-ray (editor markers), 3 what the sun sees
+uniform sampler2DShadow duo_shadow;  // how far the sun sees (scenes that ask for shadows: DrawOptions::sun)
+uniform int duo_shadow_on;
+uniform sampler2DShadow duo_guest_shadow;  // the same for cards that someone else draws (guests.rs)
+uniform int duo_guest_shadow_on;
+uniform mat4 duo_sun_view;     // world -> the sun's picture
+// How much of the sun gets past what `seen` holds, to p in its picture (0..1): over nine texels.
+float duo_past(sampler2DShadow seen, vec3 p) {
+    vec2 texel = 1.0 / vec2(textureSize(seen, 0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) lit += texture(seen, vec3(p.xy + vec2(x, y) * texel, p.z));
+    return lit / 9.0;
+}
+// How much of the sun reaches a spot whose face looks along `normal`: 0 in shadow, 1 in the sun.
+float duo_sunlit(vec3 world, vec3 normal) {
+    if (duo_shadow_on == 0) return 1.0;
+    vec3 p = (duo_sun_view * vec4(world + normal * 0.04, 1.0)).xyz;
+    if (any(greaterThan(abs(p), vec3(1.0)))) return 1.0;
+    p = p * 0.5 + 0.5;
+    float lit = duo_past(duo_shadow, p);
+    return duo_guest_shadow_on == 0 ? lit : min(lit, duo_past(duo_guest_shadow, p));
+}
+uniform sampler2D duo_mirror;  // what a floor mirrors (scenes that ask for it: DrawOptions::mirror)
+uniform int duo_mirror_on;
+uniform float duo_floor;       // nothing below this height is drawn (the mirror's picture)
+// What the mirroring floor shows at the spot p on it (the fog's colour when there is no mirror).
+vec3 duo_mirrored(vec3 p) {
+    if (duo_mirror_on == 0) return duo_fog_color.rgb;
+    vec4 at = duo_proj * duo_view * vec4(p, 1.0);
+    return texture(duo_mirror, at.xy / at.w * 0.5 + 0.5).rgb;
+}
 // The texture's colour at another place `uv` (white when untextured): a hook looking round its pixel.
 vec4 duo_texel_at(vec2 uv) { return duo_textured != 0 ? texture(duo_texture, uv) : vec4(1.0); }
 in vec3 v_normal;              // the model's own normal ((0,0,0) when it has none)
@@ -377,6 +409,13 @@ in vec2 v_uv;
 in vec4 v_color;
 layout(location = 0) out vec4 o_color;
 void main() {
+    if (duo_pass == 3) {
+        // only the depth counts
+        if (duo_textured != 0 && texture(duo_texture, v_uv).a < 0.5) discard;
+        o_color = vec4(1.0);
+        return;
+    }
+    if (v_world.y < duo_floor) discard;
     DuoFragment f;
     f.world = v_world;
     f.to_eye = normalize(duo_camera_pos - v_world);

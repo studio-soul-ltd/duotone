@@ -9,7 +9,7 @@ use anyhow::Result;
 use duo_engine::Battle;
 
 use super::{ACMD_SERVER_COMMANDS, Host, Purpose, Request};
-use crate::loot::{ExpCandies, LootRoller, MegaStones, Table, WildDrops};
+use crate::loot::{ExpCandies, LootRoller, MegaStones, RunFind, Table, Valuables, WildDrops};
 use crate::translate::{self, Output};
 use crate::{runs, scq};
 
@@ -19,7 +19,7 @@ use crate::{runs, scq};
 mod runs_mailbox {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/mailboxes/IRONRUNS.rs"));
 }
-use runs_mailbox::FIND_LINES;
+use runs_mailbox::{FIND_LINES, KEEP_PERCENT};
 
 impl Host<'_> {
     /// What this battle's wild Pokémon drop at the player's `level_cap`; `None` = nothing at all.
@@ -32,7 +32,8 @@ impl Host<'_> {
         Some(LootRoller::new(tables, level_cap, &self.data.names, seed))
     }
 
-    /// The dungeon's own loot, its EXP candies, the affix items and the Mega Stones. Nothing in a battle with
+    /// The dungeon's own loot, its EXP candies, the affix items, the Mega Stones and, with two Pokémon a side, the
+    /// valuables. Nothing in a battle with
     /// another player (Q2 of docs/handover/2026-12-19-affix-items-plan.md, provisional), in a save
     /// without affixes no affix items, and nothing when the relay can't add it to the Bag. The log
     /// says what multiplies the chances, and why.
@@ -65,13 +66,19 @@ impl Host<'_> {
         if let Some(stones) = MegaStones::builtin() {
             tables.push(stones.table(forced_chance("IRON_MEGA_STONE_TEST")));
         }
+        if self.doubles()
+            && let Some(valuables) = Valuables::builtin()
+        {
+            self.log.push(format!("valuables: chance x{times:.2}{sensed}"));
+            tables.push(valuables.table(times, forced_chance("IRON_VALUABLE_TEST")));
+        }
         tables
     }
 
-    /// The drops of the turn about to be shown. A run's battle holds them for the run
-    /// ([`Host::take_run_finds`]), a line per item and turn, at most the [`FIND_LINES`] of one batch
-    /// of the runs' mailbox: a later batch may reach the game after the run has ended. A held item's
-    /// drop message is followed by one that says it's held ([`translate::say_held`]: without it the
+    /// The drops of the turn about to be shown. A run's battle hands them to the run
+    /// ([`Host::take_run_finds`]), a line per item and turn, the player's at once or held
+    /// ([`crate::loot::LootRoller::kept`]), at most the [`FIND_LINES`] of one batch of the runs'
+    /// mailbox: a later batch may reach the game after the run has ended. A held item's drop message is followed by one that says it's held ([`translate::say_held`]: without it the
     /// player looks for it in the Bag). Everything else goes into the Bag, as a find does that the
     /// run's loot has no line for. A relay that can't add (no zone in its mailbox) never gets here
     /// ([`Host::loot_tables`]).
@@ -81,10 +88,15 @@ impl Host<'_> {
         for same in sorted.chunk_by(|a, b| a == b) {
             let (item, count) = (same[0], same.len());
             if self.run_holds && self.run_lines < FIND_LINES as usize {
-                self.log.push(format!("loot: item {item} x{count} held for the run"));
-                self.run_finds.push((item, count as u32));
+                let loot = self.tr.as_ref().and_then(|tr| tr.loot.as_ref());
+                let kept = loot.is_some_and(|l| l.kept(item, self.run_lines, KEEP_PERCENT));
+                let whose = if kept { "the player's at once" } else { "held for the run" };
+                self.log.push(format!("loot: item {item} x{count} {whose}"));
+                self.run_finds.push(RunFind { item, count: count as u32, kept });
                 self.run_lines += 1;
-                translate::say_held(&mut turn.commands, item);
+                if !kept {
+                    translate::say_held(&mut turn.commands, item);
+                }
                 continue;
             }
             self.log.push(format!("loot: item {item} x{count} into the bag"));
@@ -130,7 +142,7 @@ impl Host<'_> {
 
 /// Tests only: `IRON_CURRENCY_TEST=100` makes every wild Pokémon that may drop an affix item drop
 /// one at this many percent (tools/debug/currency_drop.py), `IRON_MEGA_STONE_TEST` a Mega Stone,
-/// `IRON_EXP_CANDY_TEST` (in a dungeon) EXP candies.
+/// `IRON_EXP_CANDY_TEST` (in a dungeon) EXP candies, `IRON_VALUABLE_TEST` (two a side) a valuable.
 fn forced_chance(variable: &str) -> Option<f64> {
     if cfg!(feature = "release") {
         return None; // (a cheat in the player build, as `forced_test_set`)

@@ -2,7 +2,8 @@
 //! front's **puppet** (docs/SPRITES.md "Files" and "Drawing a frame"; `tools/extract_sprite.py`
 //! `render()` is the Python twin this follows step for step).
 //!
-//! A species' front is five files besides its still, at `20 × species + k` in `a/0/0/4`:
+//! A species' front is five files besides its still, at `20 × species + k` in `a/0/0/4` (a
+//! trainer's has the same files in another archive and order: [`TRAINER`]):
 //!
 //! - `k = 2`, the **parts sheet**: an NCGR, LZ11, a 4-bit bitmap (row by row, not tiles);
 //! - `k = 5`, the **part animations** (NANR, LZ11): each a list of frames, a frame = a cell and
@@ -29,12 +30,35 @@
 use crate::battlers::{lz11, palette, section, ARCHIVE, FILES_PER_SPECIES, PALETTE};
 use ndsfs::NarcView;
 
-/// The files of a front's animation within a species' 20 (`docs/SPRITES.md`).
-const SHEET: usize = 2;
-const PART_ANIMS: usize = 5;
-const PUPPETS: usize = 6;
-const BODY_ANIMS: usize = 7;
-const CELLS: usize = 8;
+/// Where an archive keeps an animation's files: so many files for each picture, and which of them
+/// is which (`docs/SPRITES.md`).
+struct Files {
+    each: usize,
+    sheet: usize,
+    part_anims: usize,
+    puppets: usize,
+    body_anims: usize,
+    cells: usize,
+    palette: usize,
+}
+
+/// A species' front in [`ARCHIVE`].
+const POKEMON: Files = Files {
+    each: FILES_PER_SPECIES,
+    sheet: 2,
+    part_anims: 5,
+    puppets: 6,
+    body_anims: 7,
+    cells: 8,
+    palette: PALETTE,
+};
+
+/// The trainers' fronts' archive.
+const TRAINER_ARCHIVE: &str = "a/0/7/1";
+
+/// A trainer's front in [`TRAINER_ARCHIVE`] (file 0 is the still).
+const TRAINER: Files =
+    Files { each: 8, sheet: 1, part_anims: 3, puppets: 4, body_anims: 5, cells: 6, palette: 7 };
 
 /// The canvas a frame is drawn on before it is cut to the loop's box (pixels), and where the
 /// body's origin sits on it (the middle across, three quarters down: as `extract_sprite.py`).
@@ -300,18 +324,28 @@ impl Puppet {
     /// Species `species`'s front animation from the battle sprites' archive; `None` when its
     /// files aren't there or don't read (a caller may show the still instead).
     pub fn read(narc: &NarcView, species: u16) -> Option<Puppet> {
-        let base = species as usize * FILES_PER_SPECIES;
+        Puppet::from_files(narc, &POKEMON, species)
+    }
+
+    /// The front animation of trainer picture `number` from [`trainer_archive`]; `None` as for
+    /// [`Puppet::read`].
+    pub fn read_trainer(narc: &NarcView, number: u16) -> Option<Puppet> {
+        Puppet::from_files(narc, &TRAINER, number)
+    }
+
+    fn from_files(narc: &NarcView, files: &Files, number: u16) -> Option<Puppet> {
+        let base = number as usize * files.each;
         let file = |k: usize| narc.file(base + k).map(unpacked);
-        let (sheet_w, sheet_h, sheet) = sheet(&file(SHEET)?)?;
+        let (sheet_w, sheet_h, sheet) = sheet(&file(files.sheet)?)?;
         let mut p = Puppet {
             sheet,
             sheet_w,
             sheet_h,
-            colours: palette(&file(PALETTE)?)?,
-            cells: cells(&file(CELLS)?)?,
-            parts: animations(&file(PART_ANIMS)?)?,
-            puppets: puppets(&file(PUPPETS)?)?,
-            body: animations(&file(BODY_ANIMS)?)?.into_iter().next()?,
+            colours: palette(&file(files.palette)?)?,
+            cells: cells(&file(files.cells)?)?,
+            parts: animations(&file(files.part_anims)?)?,
+            puppets: puppets(&file(files.puppets)?)?,
+            body: animations(&file(files.body_anims)?)?.into_iter().next()?,
             frame_box: [0, 0, CANVAS, CANVAS],
         };
         p.frame_box = p.loop_box()?;
@@ -321,6 +355,11 @@ impl Puppet {
     /// Game frames in one loop of the body animation.
     pub fn loop_ticks(&self) -> u32 {
         self.body.iter().map(|p| p.ticks).sum::<u32>().max(1)
+    }
+
+    /// Where the body's origin (between the feet) is in every [`Puppet::frame`]: x, y.
+    pub fn origin(&self) -> [i32; 2] {
+        [ORIGIN.0 as i32 - self.frame_box[0] as i32, ORIGIN.1 as i32 - self.frame_box[1] as i32]
     }
 
     /// The box round every frame of the loop, padded ([`PAD`]; none below the feet); `None`
@@ -448,6 +487,11 @@ impl Puppet {
 /// The battle sprites' archive of a ROM, for [`Puppet::read`].
 pub fn archive<B: AsRef<[u8]>>(rom: &ndsfs::Rom<B>) -> Result<NarcView<'_>, String> {
     rom.narc_view(ARCHIVE).map_err(|e| format!("{ARCHIVE}: {e}"))
+}
+
+/// The trainers' battle pictures' archive of a ROM, for [`Puppet::read_trainer`].
+pub fn trainer_archive<B: AsRef<[u8]>>(rom: &ndsfs::Rom<B>) -> Result<NarcView<'_>, String> {
+    rom.narc_view(TRAINER_ARCHIVE).map_err(|e| format!("{TRAINER_ARCHIVE}: {e}"))
 }
 
 #[cfg(test)]

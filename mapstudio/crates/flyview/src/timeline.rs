@@ -46,7 +46,8 @@
 //!   ([`crate::plan`]); the camera rests on its last key.
 //! - `leave_out`: the zones' own people not in this scene, by zone and id (the events file's
 //!   NPC id, as `mapstudio --flythrough PLAN --people` lists them: `person zone 427 id 2 …`).
-//!   An id the zone doesn't have is refused ([`Timeline::leave_out_of`]).
+//!   An id the zone doesn't have is refused ([`Timeline::leave_out_of`]), unless the entry has
+//!   `"if_there": true` (somebody a build switch puts in: not every build has them).
 //! - `extras`: more people walking paths of tiles there and back, as in a flythrough plan
 //!   ([`crate::plan::Extra`]: `model`, `path`, `speed`, `offset`); only models with walking
 //!   pictures for every facing, on tiles people can walk ([`crate::opening::Opening::new`]).
@@ -306,6 +307,9 @@ pub struct NpcRef {
     pub zone: u32,
     /// The NPC's id in that zone's events file.
     pub id: u16,
+    /// Not every build has this person (a build switch puts them in): none with this id is fine.
+    #[serde(default)]
+    pub if_there: bool,
 }
 
 /// One timed move of an actor.

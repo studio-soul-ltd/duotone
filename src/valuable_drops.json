@@ -1,0 +1,19 @@
+{
+  "_doc": "The valuables (things to sell) wild Pokemon drop in double battles (Playwright, 2026-12-31): every wild Pokemon knocked out in a wild battle with two Pokemon a side, anywhere, rolls once at its rarity's `chance` in percent, beside the other tables. items: picked by weight; min = the lowest rarity that drops it; from_cap / to_cap = the level caps it drops at (left out: no limit), so the dear ones come later. What they sell for: Tiny Mushroom 250, Pearl 700, Stardust 1000, Big Mushroom 2500, Big Pearl 3750, Star Piece 4900, Nugget 5000. A run's Treasure Sense raises the chance as it does the place's loot. Never when caught or fled, never in a battle with another player. Playwright approved the list and the chances, 2027-01-01. Read by engine/host/src/loot.rs (Valuables), compiled into the app; docs/CURRENCY_ITEMS.md \"Drops\".",
+  "drops": {
+    "plain": {"chance": 8},
+    "trained": {"chance": 12},
+    "gifted": {"chance": 18},
+    "champion": {"chance": 30},
+    "legendary": {"chance": 50}
+  },
+  "items": [
+    {"item": "Tiny Mushroom", "weight": 8},
+    {"item": "Pearl", "weight": 6},
+    {"item": "Stardust", "weight": 4},
+    {"item": "Big Mushroom", "weight": 2, "from_cap": 24},
+    {"item": "Big Pearl", "weight": 2, "min": "trained", "from_cap": 24},
+    {"item": "Star Piece", "weight": 1, "min": "gifted", "from_cap": 36},
+    {"item": "Nugget", "weight": 1, "min": "gifted"}
+  ]
+}

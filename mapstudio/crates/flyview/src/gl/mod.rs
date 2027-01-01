@@ -6,6 +6,9 @@
 //!   (WebGL2 / GLES 3.0 or desktop GL 3.3 core) from the host prelude + `include/duo.glsl` + the
 //!   file.
 //! - `renderer.rs`: [`GlScene`], the GPU objects and the draw.
+//! - `guests.rs`: the shadows of cards that someone else draws, for the scenes that have some.
+//! - `mirror.rs`: what a floor mirrors, for the scenes that ask for it.
+//! - `shadow.rs`: the sun's shadows, for the scenes that ask for them.
 //! - this file: the camera ([`GlCamera::look_at`]) and [`Capture`], drawing a frame into an
 //!   off-screen picture and reading it back (the flythrough's frames, tests).
 //!
@@ -14,15 +17,20 @@
 //! core: docs/OPENING_SCENE_SPIKE.md). This crate never makes a context itself.
 
 mod cards;
+mod guests;
+mod mirror;
 // Rust note: a private module (`mod`, not `pub mod`): only the renderer and the card layer use it.
 pub mod renderer;
 pub mod shaders;
+mod shadow;
 mod upload;
 
 pub use cards::KEEP_FRAMES;
+pub use guests::{GuestCorner, Mask};
 pub use renderer::{
     Beyond, DrawOptions, GlCamera, GlScene, Layer, ModelInstance, ObjectParams, ShaderSet, Target, LAYERS,
 };
+pub use shadow::SunView;
 
 use crate::vec3::{cross, dot, norm, sub, V3};
 use glow::HasContext as _;

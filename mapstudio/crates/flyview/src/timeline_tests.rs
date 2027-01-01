@@ -301,6 +301,12 @@ fn the_zones_own_people_can_be_left_out() {
         changed(|v| v["leave_out"] = serde_json::json!([{"zone": 427, "id": 1}, {"zone": 427, "id": 1}]));
     let e = twice.unwrap().leave_out_of(&mut people).expect_err("named twice");
     assert!(e.contains("zone 427 id 1 is named twice"), "{e}");
+    // somebody only some builds have
+    let some = changed(|v| {
+        v["leave_out"] = serde_json::json!([{"zone": 427, "id": 1, "if_there": true}, {"zone": 427, "id": 96, "if_there": true}]);
+    });
+    some.unwrap().leave_out_of(&mut people).unwrap();
+    assert_eq!(people, vec![person(437, 2)], "the one who is there goes");
 }
 
 /// The project's own opening files read and pass every check that needs no town: nobody walks

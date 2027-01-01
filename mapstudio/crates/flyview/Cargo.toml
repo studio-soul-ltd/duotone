@@ -14,6 +14,8 @@ mapmodel = { workspace = true }
 glow = "0.17"
 serde = { workspace = true }
 serde_json = { workspace = true }
+# who stands at a battle place, by season, hour and weather: codebuild asks the same rule for the game
+crowdrule = { path = "../crowdrule", features = ["serde"] }
 # the Pocket Dimension's rules: the island's land (which tile holds what) is decided there once,
 # for the rules and this view alike (no dependencies of its own)
 duo-pocket = { path = "../../../engine/pocket" }

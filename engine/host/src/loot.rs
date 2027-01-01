@@ -11,6 +11,8 @@
 //! - **The EXP candies** ([`ExpCandies`]: src/exp_candy_drops.json, docs/ITEMS.md "The EXP
 //!   candies"), in dungeons, beside the place's loot: one chance for every rarity, and one to three
 //!   of the same size at a time, said with `loot_drop`, or `loot_drop_several` with how many.
+//! - **The valuables** ([`Valuables`]: src/valuable_drops.json, docs/CURRENCY_ITEMS.md "Drops"), in
+//!   wild battles with two Pokémon a side, everywhere: things to sell, said with `loot_drop`.
 //!
 //! All have the same shape ([`Loot`]): per rarity a number of `rolls`, each a `chance` in
 //! percent; each drop is an item picked by `weight` among the `items` whose `min` rarity the
@@ -19,6 +21,9 @@
 //! battle's start, the translator (translate.rs `on_faint`) rolls and says them, and the host has
 //! the relay put them in the Bag, or holds them for the dungeon run. The dice come from the
 //! battle's recorded seed, so the same battle (a debug report's) drops the same things.
+//!
+//! In a dungeon run each stack that drops is the player's at once or held for the boss
+//! ([`LootRoller::kept`]; docs/DUNGEON_REVAMP.md "Built: run-share"): a [`RunFind`].
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -90,6 +95,17 @@ impl Loot {
             items.push(LootItem { item, weight, min, caps });
         }
         Ok(Loot { drops, items })
+    }
+
+    /// The table and its boost for one battle. `forced` (tests): every rarity that may drop anything
+    /// drops at this many percent instead, whatever the boost.
+    fn rolled_at(&'static self, boost: f64, forced: Option<f64>) -> (Cow<'static, Loot>, f64) {
+        // Rust note: a `Cow` ("clone on write") is either borrowed or its own copy: only a test
+        // that changes the chances pays for one.
+        let Some(percent) = forced else { return (Cow::Borrowed(self), boost) };
+        let mut own = self.clone();
+        own.drops.iter_mut().filter(|d| d.0 > 0.0).for_each(|d| d.0 = percent);
+        (Cow::Owned(own), 1.0)
     }
 
     /// What there is of it at this level cap (0 = not known: no cap, 100).
@@ -180,19 +196,10 @@ impl WildDrops {
     }
 
     /// The table for one battle, with this boost ([`WildDrops::boost`], a run's Treasure Sense).
-    /// `forced` (tests): every rarity that may drop anything drops at this many percent instead.
+    /// `forced`: [`Loot::rolled_at`].
     pub fn table(&'static self, boost: f64, forced: Option<f64>) -> Table {
-        // Rust note: a `Cow` ("clone on write") is either borrowed or its own copy: only a test
-        // that changes the chances pays for one.
-        let (loot, boost) = match forced {
-            None => (Cow::Borrowed(&self.loot), boost),
-            Some(percent) => {
-                let mut own = self.loot.clone();
-                own.drops.iter_mut().filter(|d| d.0 > 0.0).for_each(|d| d.0 = percent);
-                (Cow::Owned(own), 1.0)
-            }
-        };
-        Table { loot, boost, salt: CURRENCY_SALT, said: CURRENCY_DROP, count: ONE }
+        let (loot, boost) = self.loot.rolled_at(boost, forced);
+        Table { loot, boost, salt: CURRENCY_SALT, said: CURRENCY_DROP, count: ONE, waits: false }
     }
 }
 
@@ -225,13 +232,10 @@ impl MegaStones {
         STONES.get_or_init(|| MegaStones::parse(text, own_items::DATA).ok()).as_ref()
     }
 
-    /// The table for one battle. `forced` (tests): this many percent instead.
+    /// The table for one battle. `forced`: [`Loot::rolled_at`].
     pub fn table(&'static self, forced: Option<f64>) -> Table {
-        let loot = match forced {
-            None => Cow::Borrowed(&self.0),
-            Some(percent) => Cow::Owned(Loot { drops: [(percent, 1); 5], items: self.0.items.clone() }),
-        };
-        Table { loot, boost: 1.0, salt: MEGA_STONE_SALT, said: LOOT_DROP, count: ONE }
+        let (loot, boost) = self.0.rolled_at(1.0, forced);
+        Table { loot, boost, salt: MEGA_STONE_SALT, said: LOOT_DROP, count: ONE, waits: true }
     }
 }
 
@@ -263,17 +267,48 @@ impl ExpCandies {
         CANDIES.get_or_init(|| ExpCandies::parse(text).ok()).as_ref()
     }
 
-    /// The table for one battle, with this boost (a run's Treasure Sense; 1 without). `forced`
-    /// (tests): this many percent instead.
+    /// The table for one battle, with this boost (a run's Treasure Sense; 1 without). `forced`:
+    /// [`Loot::rolled_at`].
     pub fn table(&'static self, boost: f64, forced: Option<f64>) -> Table {
-        let (loot, boost) = match forced {
-            None => (Cow::Borrowed(&self.loot), boost),
-            Some(percent) => {
-                (Cow::Owned(Loot { drops: [(percent, 1); 5], items: self.loot.items.clone() }), 1.0)
-            }
-        };
-        Table { loot, boost, salt: EXP_CANDY_SALT, said: LOOT_DROP, count: self.count.clone() }
+        let (loot, boost) = self.loot.rolled_at(boost, forced);
+        Table { loot, boost, salt: EXP_CANDY_SALT, said: LOOT_DROP, count: self.count.clone(), waits: false }
     }
+}
+
+/// The valuables' drops: things to sell, from the Pokémon of wild battles with two a side.
+#[derive(Debug, Clone)]
+pub struct Valuables(Loot);
+
+impl Valuables {
+    /// From src/valuable_drops.json's text.
+    pub fn parse(text: &str) -> Result<Valuables> {
+        let loot = Loot::from_json(&serde_json::from_str(text)?)?;
+        ensure!(loot.drops.iter().any(|d| d.0 > 0.0), "no rarity drops any");
+        Ok(Valuables(loot))
+    }
+
+    /// The compiled-in file, read once (`None`: as [`WildDrops::builtin`]).
+    pub fn builtin() -> Option<&'static Valuables> {
+        static VALUABLES: OnceLock<Option<Valuables>> = OnceLock::new();
+        let text = include_str!("../../../src/valuable_drops.json");
+        VALUABLES.get_or_init(|| Valuables::parse(text).ok()).as_ref()
+    }
+
+    /// The table for one battle, with this boost (a run's Treasure Sense; 1 without). `forced`:
+    /// [`Loot::rolled_at`].
+    pub fn table(&'static self, boost: f64, forced: Option<f64>) -> Table {
+        let (loot, boost) = self.0.rolled_at(boost, forced);
+        Table { loot, boost, salt: VALUABLE_SALT, said: LOOT_DROP, count: ONE, waits: false }
+    }
+}
+
+/// One stack a run's battle dropped, for the game (its run loot, or its Bag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunFind {
+    pub item: u16,
+    pub count: u32,
+    /// The player's at once ([`LootRoller::kept`]); else held until the boss is beaten.
+    pub kept: bool,
 }
 
 /// One item a drop: every table's but the EXP candies'.
@@ -295,6 +330,10 @@ const CURRENCY_SALT: u64 = 0x5A17_ED0B_9C3F_26E1;
 const MEGA_STONE_SALT: u64 = 0xC2B2_AE3D_27D4_EB4F;
 /// ... and for the EXP candies.
 const EXP_CANDY_SALT: u64 = 0x9FB2_1C65_1E98_DF25;
+/// ... for the valuables.
+const VALUABLE_SALT: u64 = 0xA24B_AED4_963E_E407;
+/// ... and [`LootRoller::kept`]'s.
+const KEPT_SALT: u64 = 0xD1B5_4A32_D192_ED03;
 /// Mixed in besides for how many of an item drop, so that no table's other dice move.
 const COUNT_SALT: u64 = 0x3C79_AC49_2BA7_B653;
 
@@ -318,12 +357,14 @@ pub struct Table {
     said: &'static str,
     /// How many of the item one drop is, each number as likely.
     count: RangeInclusive<u8>,
+    /// In a dungeon run always held for the boss ([`LootRoller::kept`]).
+    waits: bool,
 }
 
 impl Table {
     /// The place's own loot, with this boost (a run's Treasure Sense; 1 without).
     pub fn of_the_place(loot: &'static Loot, boost: f64) -> Table {
-        Table { loot: Cow::Borrowed(loot), boost, salt: 0, said: LOOT_DROP, count: ONE }
+        Table { loot: Cow::Borrowed(loot), boost, salt: 0, said: LOOT_DROP, count: ONE, waits: false }
     }
 
     /// The table with these items left out; the others' weights stay.
@@ -375,8 +416,21 @@ impl LootRoller {
 
     /// May a drop of this item be more than one? (its table's count: [`ExpCandies`])
     pub fn may_be_several(&self, item: u16) -> bool {
-        let is_it = |i: &LootItem| self.ids.get(&i.item) == Some(&item);
-        self.tables.iter().any(|t| *t.count.end() > 1 && t.loot.items.iter().any(is_it))
+        self.tables.iter().any(|t| *t.count.end() > 1 && self.has(t, item))
+    }
+
+    /// In a dungeon run: is the battle's `nth` stack, of this item, the player's at once, `percent`
+    /// times in a hundred? Else the run holds it, as it always does a Mega Stone.
+    pub fn kept(&self, item: u16, nth: usize, percent: u32) -> bool {
+        if self.tables.iter().any(|t| t.waits && self.has(t, item)) {
+            return false;
+        }
+        let nth = (nth as u64 + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+        Dice::new(self.seed ^ KEPT_SALT ^ nth).below(100) < u64::from(percent)
+    }
+
+    fn has(&self, table: &Table, item: u16) -> bool {
+        table.loot.items.iter().any(|i| self.ids.get(&i.item) == Some(&item))
     }
 
     /// What one defeated Pokémon (its ID in the battle, its rarity) drops.
@@ -445,8 +499,14 @@ mod tests {
         .unwrap();
         let names = Names::builtin().unwrap();
         for (cap, item) in [(17, "Potion"), (41, "PP Up"), (0, "PP Up")] {
-            let table =
-                Table { loot: Cow::Owned(loot.clone()), boost: 1.0, salt: 0, said: LOOT_DROP, count: ONE };
+            let table = Table {
+                loot: Cow::Owned(loot.clone()),
+                boost: 1.0,
+                salt: 0,
+                said: LOOT_DROP,
+                count: ONE,
+                waits: false,
+            };
             let roller = LootRoller::new(vec![table], cap, &names, 7);
             let dropped: Vec<_> = roller.drops(12, 0).iter().map(|d| d.item).collect();
             assert_eq!(dropped, [names.items.id(item).unwrap()], "cap {cap}");
@@ -515,6 +575,49 @@ mod tests {
         for count in 1..=3 {
             assert!((1850..2150).contains(&of(count)), "{count} at a time, about 2,000: {}", of(count));
         }
+    }
+
+    #[test]
+    fn every_valuable_drops_and_rarer_pokemon_drop_them_more_often() {
+        let table = Valuables::builtin().expect("src/valuable_drops.json reads").table(1.0, None);
+        let names = Names::builtin().unwrap();
+        let of = |cap: u32, rarity: u8| {
+            let mut seen = std::collections::BTreeMap::new();
+            for seed in 0..20_000u64 {
+                for d in LootRoller::new(vec![table.clone()], cap, &names, seed).drops(12, rarity) {
+                    assert_eq!((d.said, d.count), (LOOT_DROP, 1));
+                    *seen.entry(d.item).or_insert(0u32) += 1;
+                }
+            }
+            seen
+        };
+        let loot = &Valuables::builtin().unwrap().0;
+        assert_eq!(of(100, 4).len(), loot.items.len(), "each of them, known by its name");
+        let total = |rarity| of(100, rarity).values().sum::<u32>();
+        let totals: Vec<u32> = (0..5).map(total).collect();
+        assert!(totals.is_sorted_by(|a, b| a < b), "{totals:?}");
+        let star_piece = names.items.id("Star Piece").unwrap();
+        assert!(!of(17, 4).contains_key(&star_piece), "the dear ones come later");
+        assert!(Valuables::parse(r#"{"items": [{"item": "Pearl"}]}"#).is_err(), "no chance at all");
+    }
+
+    #[test]
+    fn a_run_lets_the_player_keep_seven_finds_in_ten_but_never_a_mega_stone() {
+        let names = Names::builtin().unwrap();
+        let tables = || {
+            vec![Valuables::builtin().unwrap().table(1.0, None), MegaStones::builtin().unwrap().table(None)]
+        };
+        let pearl = names.items.id("Pearl").unwrap();
+        let stone = names.items.id(&MegaStones::builtin().unwrap().0.items[0].item).unwrap();
+        let rollers: Vec<LootRoller> =
+            (0..2000u64).map(|seed| LootRoller::new(tables(), 100, &names, seed)).collect();
+        for nth in [0, 5] {
+            let kept = rollers.iter().filter(|r| r.kept(pearl, nth, 70)).count();
+            assert!((1300..1500).contains(&kept), "about 1,400 of 2,000: {kept}");
+        }
+        assert!(rollers.iter().all(|r| !r.kept(stone, 0, 70)), "always waits for the boss");
+        assert!(rollers.iter().any(|r| r.kept(pearl, 0, 70) != r.kept(pearl, 1, 70)), "each on its own");
+        assert!(rollers.iter().all(|r| r.kept(pearl, 0, 100) && !r.kept(pearl, 0, 0)));
     }
 
     #[test]
@@ -604,6 +707,8 @@ mod tests {
         let stones = Table { salt: MegaStones::builtin().unwrap().table(None).salt, ..affix_items.clone() };
         let candies = ExpCandies::builtin().unwrap().table(1.0, None);
         let candies = Table { salt: candies.salt, ..affix_items.clone() };
+        let valuables = Valuables::builtin().unwrap().table(1.0, None);
+        let valuables = Table { salt: valuables.salt, ..affix_items.clone() };
         let names = Names::builtin().unwrap();
         for (what, pair) in [
             ("place, affix items", [&place, &affix_items]),
@@ -612,6 +717,10 @@ mod tests {
             ("place, EXP candies", [&place, &candies]),
             ("affix items, EXP candies", [&affix_items, &candies]),
             ("Mega Stones, EXP candies", [&stones, &candies]),
+            ("place, valuables", [&place, &valuables]),
+            ("affix items, valuables", [&affix_items, &valuables]),
+            ("Mega Stones, valuables", [&stones, &valuables]),
+            ("EXP candies, valuables", [&candies, &valuables]),
         ] {
             let tables = pair.map(Table::clone).to_vec();
             let one_alone = (0..200u64)

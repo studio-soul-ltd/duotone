@@ -82,6 +82,10 @@ pub use room::*;
 // moves; docs/EMULATOR_BATTLE_UI.md "The place behind the team preview").
 pub mod place;
 pub use place::*;
+// A battle place (duo_battle_place_*: a piece of a town enlarged round a battle, drawn with the
+// battle's camera; docs/BATTLE_PLACES.md).
+pub mod battle_place;
+pub use battle_place::*;
 // The cart's ROM bytes lent to loaders on other threads (duo_rom_lease_*: ended before the cart
 // goes, waiting for any reader; docs/POCKET_DIMENSION.md "Built: the island screen").
 pub mod rom_lease;

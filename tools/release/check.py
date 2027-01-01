@@ -86,6 +86,11 @@ ROM_MADE = re.compile(
     re.IGNORECASE,
 )
 
+# What a feature for players looks for in its bundle (without it the feature is there and does nothing)
+BUNDLE_NEEDED = ["shaders/battle_place.glsl", "shaders/battle_place_object.glsl"]  # (docs/BATTLE_PLACES.md)
+# ... and a word of its own in the player's program: it is in this build, not only in a developer's
+PLAYER_STRINGS = {"3D battle backgrounds": "the Options' row (docs/BATTLE_PLACES.md)"}
+
 # Words only the developer's tools hold (IronControl.cpp's command names and our test-only labels):
 # none may be in the player's program
 DEV_STRINGS = [
@@ -149,6 +154,7 @@ def bundle_problems(files: list[str], dev_art: bool) -> list[str]:
             out.append(f"not allowed in the bundle: {f}")
     if "Duotone.bps" not in files:
         out.append("no Duotone.bps")
+    out += [f"missing from the bundle: {f}" for f in BUNDLE_NEEDED if f not in files]
     fonts = [f for f in files if re.match(r"assets/[\w-]+\.(ttf|otf)$", f)]
     if not fonts:
         out.append("no pixel font (assets/*.ttf)")
@@ -339,11 +345,21 @@ def tester_problems(program: bytes) -> list[str]:
     return ["the program is a tester's build (DUOTONE_TESTER isn't ON here)"]
 
 
+def holds(program: bytes, words: str) -> bool:
+    """Whether the program has these words, as C or as Qt keeps them."""
+    return words.encode() in program or words.encode("utf-16le") in program
+
+
 def program_problems(program: bytes) -> list[str]:
-    """The program itself: its version, whose build it is, and none of the developer's tools."""
+    """The program itself: its version, whose build it is, what players must have and none of the developer's tools."""
     return (
         version_problems(program)
         + tester_problems(program)
+        + [
+            f"not in the program: {s!r}, {what}"
+            for s, what in PLAYER_STRINGS.items()
+            if not holds(program, s)
+        ]
         + [f"developer tool in the program: {s.decode()!r}" for s in DEV_STRINGS if s in program]
     )
 
@@ -881,6 +897,8 @@ CAMERA_SIGN = b"IRONCAMR"
 SHEETS_SIGN = b"IRONTEAM"
 # The wardrobe's (src/code/save/save_block.cpp kIronWardrobeSign), for the same reason
 WARDROBE_SIGN = b"IRONWARD"
+# A battle place's crowd on the map (src/code/crowd/crowd.cpp kIronCrowdSign), for the same reason
+CROWD_SIGN = b"IRONCRWD"
 
 
 @dataclass(frozen=True)
@@ -926,6 +944,8 @@ def switch_signs() -> dict[str, SwitchSign]:
         "outfits": SwitchSign("patches/IronSave.dll", WARDROBE_SIGN),
         # the live boards' mailbox: no text layer
         "live_boards": SwitchSign("patches/IronField.dll", ironbord.MAGIC),
+        # the Overlook's daily trainers: no text layer
+        "daily_trainers": SwitchSign("patches/IronCoop.dll", CROWD_SIGN),
         # Mega Evolution's scene, its mailbox: no text layer
         "mega_scene": SwitchSign("patches/IronAI.dll", ironmega.MAGIC),
     }

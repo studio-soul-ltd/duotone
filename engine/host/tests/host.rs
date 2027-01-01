@@ -2684,15 +2684,21 @@ fn loot_line() -> u32 {
     v["set"]["loot_drop"]["line"].as_u64().unwrap() as u32
 }
 
-/// The items of these (item, count) lines, one entry each, without the affix items and the EXP
-/// candies: tables of their own (tests/currency_drops.rs).
+/// The items of these (item, count) lines, one entry each, without the affix items, the EXP
+/// candies and the valuables: tables of their own (tests/currency_drops.rs).
 fn place_loot(lines: &[(u16, u32)]) -> Vec<u16> {
     let all = lines.iter().flat_map(|&(i, n)| std::iter::repeat_n(i, n as usize));
-    all.filter(|&i| duo_engine::currency::job_of(i).is_none() && !exp_candy(i)).collect()
+    all.filter(|&i| duo_engine::currency::job_of(i).is_none() && !drops_anywhere(i)).collect()
 }
 
-fn exp_candy(item: u16) -> bool {
+/// An EXP candy, or a valuable (src/valuable_drops.json: a wild double drops them in any place).
+fn drops_anywhere(item: u16) -> bool {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../../src/valuable_drops.json")).unwrap();
+    let names = duo_engine::names::Names::builtin().unwrap();
+    let valuable = |i: &serde_json::Value| names.items.id(i["item"].as_str().unwrap()) == Some(item);
     duo_engine_host::exp_candies::exp_of(item).is_some()
+        || v["items"].as_array().unwrap().iter().any(valuable)
 }
 
 /// A wild double against two weak Patrat, at `zone`: (the game, the drop messages shown).
@@ -2702,10 +2708,10 @@ fn dungeon_battle(zone: Option<u16>) -> (Game, Vec<Command>, Vec<String>) {
 }
 
 /// A dungeon battle's outcome: the game, the drops asked of the relay, the drop messages shown,
-/// and the drops held for the run (item, count).
+/// and the drops handed to the run (item, count).
 type DungeonBattle = (Game, Vec<Command>, Vec<String>, Vec<(u16, u32)>);
 
-/// [`dungeon_battle`] with a run on (`run`: its dungeon): also the drops held for the run.
+/// [`dungeon_battle`] with a run on (`run`: its dungeon): also the drops handed to the run.
 fn dungeon_battle_in(zone: Option<u16>, run: Option<u16>) -> DungeonBattle {
     let engine = Engine::load_default().unwrap();
     let data = HostData::new(&engine).unwrap();
@@ -2722,10 +2728,11 @@ fn dungeon_battle_in(zone: Option<u16>, run: Option<u16>) -> DungeonBattle {
     let (result, _) = game.run(&mut h);
     let log = h.take_log();
     assert_eq!(result, RESULT_WON, "{}", log.join("\n"));
-    let says_loot =
-        |c: &Command| c.0 == SET_MESSAGE && c.1.first() == Some(&loot_line()) && !exp_candy(c.1[2] as u16);
+    let says_loot = |c: &Command| {
+        c.0 == SET_MESSAGE && c.1.first() == Some(&loot_line()) && !drops_anywhere(c.1[2] as u16)
+    };
     let drops = shown(&h).into_iter().filter(says_loot).collect();
-    let held = h.take_run_finds();
+    let held = h.take_run_finds().iter().map(|f| (f.item, f.count)).collect();
     (game, drops, log, held)
 }
 
@@ -2756,10 +2763,10 @@ fn a_dungeons_wild_pokemon_drop_loot_into_the_bag() {
 }
 
 #[test]
-fn a_runs_drops_are_held_for_the_run_not_put_in_the_bag() {
+fn a_runs_drops_are_handed_to_the_run_not_put_in_the_bag() {
     // Duotone's docs/DUNGEON_REVAMP.md seam 3, "Built: run-loot": the same battle with Floccesy
     // Woods' run on (dungeon 1, before its roll: an empty roll) says the same drops, but none
-    // goes to the Bag: the host holds them for the glue to carry to the game's run loot
+    // goes to the Bag: the glue carries them to the game
     let (_, plain, _) = dungeon_battle(Some(220));
     let (game, drops, log, held) = dungeon_battle_in(Some(220), Some(1));
     assert_eq!(drops, plain, "the same drops, said the same way");
@@ -2769,7 +2776,8 @@ fn a_runs_drops_are_held_for_the_run_not_put_in_the_bag() {
     said.sort_unstable();
     kept.sort_unstable();
     assert_eq!(said, kept, "{}", log.join("\n"));
-    assert!(log.iter().any(|l| l.contains("held for the run")), "{}", log.join("\n"));
+    let whose = |l: &String| l.contains("held for the run") || l.contains("the player's at once");
+    assert!(log.iter().any(whose), "{}", log.join("\n"));
     // another dungeon's run (the Rift Grotto's) doesn't hold the woods' drops
     let (game, _, _, held) = dungeon_battle_in(Some(220), Some(2));
     assert!(held.is_empty() && !place_loot(&game.given).is_empty(), "not the run's battle: to the Bag");
@@ -2779,7 +2787,7 @@ fn a_runs_drops_are_held_for_the_run_not_put_in_the_bag() {
 fn no_loot_outside_a_dungeon_or_from_an_older_relay() {
     for zone in [Some(128), None] {
         let (game, drops, _) = dungeon_battle(zone);
-        assert!(drops.is_empty() && game.given.is_empty(), "zone {zone:?}");
+        assert!(drops.is_empty() && place_loot(&game.given).is_empty(), "zone {zone:?}");
     }
 }
 

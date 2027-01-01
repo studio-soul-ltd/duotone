@@ -662,12 +662,13 @@ void duo_link_set_mega(DuoLink* link, uint32_t place, int on, int panel_only);
  * one of their own; its battles hold no loot (the drops go into the Bag). Hand it in whenever it changes. */
 void duo_link_set_run(DuoLink* link, uint16_t dungeon, const uint16_t* codes, size_t count, int own);
 /* A run's loot drops (Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"): a battle in the run's
- * rooms holds its drops for the run instead of the Bag. Up to `max` of them since the last call
- * into `out`, oldest first; returns how many (the rest wait). The app carries each to the game's
- * run loot (the IRONRUNS mailbox's finds). */
+ * rooms leaves its drops to the run. Up to `max` of them since the last call into `out`, oldest
+ * first; returns how many (the rest wait). The app carries each to the game (the IRONRUNS
+ * mailbox's finds): kept 1 = the player's at once, 0 = held until the boss is beaten. */
 typedef struct DuoRunFind {
     uint16_t item;
     uint16_t count;
+    uint32_t kept;
 } DuoRunFind;
 size_t duo_link_take_run_finds(DuoLink* link, DuoRunFind* out, size_t max);
 /* The battle panel's numbers / the Pokemon's rarity and affixes as the player may see them
@@ -1041,6 +1042,58 @@ int duo_place_view(DuoPlace* place, DuoPlaceView* out);
 void duo_place_gl_free(DuoPlace* place);
 void duo_place_gl_lost(DuoPlace* place);
 void duo_place_free(DuoPlace* place);
+
+/* ---- A battle place (engine/capi/src/battle_place.rs, docs/BATTLE_PLACES.md) ----
+ * A piece of a town read from the cart's ROM and enlarged round the two sides of a battle, drawn
+ * with the battle's own camera into the framebuffer that is bound. Lives as DuoPlace does:
+ * _load (name: "overlook"; NULL on a bad argument: duo_last_error), _status until it isn't 0
+ * (1 ready, -1 failed: _error, free with duo_string_free), _gl_init with the context current,
+ * _draw every frame, then _gl_free (the context current) or _gl_lost (it is gone), then _free.
+ * One thread at a time; the GL calls on the context's own. */
+typedef struct DuoBattlePlace DuoBattlePlace;
+typedef struct DuoBattlePlaceMoment {
+    int season;             /* 0 spring, 1 summer, 2 autumn, 3 winter */
+    int hour;               /* the DS clock's, 0-23 */
+    int weather;            /* 0 fair, 1 rain, 2 snow, 3 a sandstorm, 4 mist */
+    int trainers[3];        /* the pictures of the trainers who fight (a/0/7/1), who don't watch; -1 nobody */
+} DuoBattlePlaceMoment;
+typedef struct DuoBattlePlaceCamera {
+    float view[16], proj[16]; /* world -> camera -> clip space, column-major, battle units */
+    float eye[3];
+    float near_plane, far_plane;
+} DuoBattlePlaceCamera;
+/* The fighters, whom the app draws itself, for the shadows they throw into the place. */
+typedef struct DuoBattlePlaceCorner {
+    float at[3];            /* battle units */
+    float uv[2];            /* its place in the mask, 0..1 */
+} DuoBattlePlaceCorner;
+typedef struct DuoBattlePlaceFighters {
+    const DuoBattlePlaceCorner* cards; /* four corners each, in the order round it */
+    int card_count;
+    const float (*feet)[4]; /* x and z on the floor, half the soft shadow's width, how much is there (0..1) */
+    int feet_count;         /* the first DUO_BATTLE_PLACE_FEET count */
+    const uint8_t* mask;    /* where their pictures are solid: 255, else 0; NULL: as it was */
+    int mask_width, mask_height;
+} DuoBattlePlaceFighters;
+#define DUO_BATTLE_PLACE_FEET 8
+/* What its light does to a sprite: times tint, and the edges toward the sun catch rim. */
+typedef struct DuoBattlePlaceLight {
+    float tint[3], rim[3];
+    float beams[3];         /* the sunlight over the whole picture (linear) */
+    float from[3];          /* where the sun stands (length 1) */
+} DuoBattlePlaceLight;
+/* The place for a battle fought on this tile of the map, by name; NULL: none. Free with duo_string_free. */
+char* duo_battle_place_at(int zone, int x, int z);
+DuoBattlePlace* duo_battle_place_load(const DuoRomLease* rom, const char* name,
+                                      const DuoBattlePlaceMoment* moment, const char* shader_dir);
+int duo_battle_place_status(DuoBattlePlace* place);
+char* duo_battle_place_error(DuoBattlePlace* place);
+int duo_battle_place_gl_init(DuoBattlePlace* place, DuoGlLoader loader, void* user);
+int duo_battle_place_light(DuoBattlePlace* place, DuoBattlePlaceLight* light); /* once it is ready */
+int duo_battle_place_fighters(DuoBattlePlace* place, const DuoBattlePlaceFighters* fighters); /* before _draw */
+int duo_battle_place_draw(DuoBattlePlace* place, const DuoBattlePlaceCamera* camera, float seconds, int w, int h);
+void duo_battle_place_gl_free(DuoBattlePlace* place);
+void duo_battle_place_free(DuoBattlePlace* place);
 
 /* ---- The Pocket Dimension's store file (engine/capi/src/pocket.rs, engine/pocket-keep,
  * docs/POCKET_DIMENSION.md "Built: the store's own file") ----
@@ -1519,7 +1572,8 @@ DUO_LAYOUT(offsetof(DuoLinkState, run_refuses_items) == 128);
 DUO_LAYOUT(offsetof(DuoLinkState, mega_taken) == 129);
 DUO_LAYOUT(offsetof(DuoLinkState, called_off) == 130);
 DUO_LAYOUT(sizeof(DuoLinkState) == 132);
-DUO_LAYOUT(sizeof(DuoRunFind) == 4);
+DUO_LAYOUT(sizeof(DuoRunFind) == 8);
+DUO_LAYOUT(offsetof(DuoRunFind, kept) == 4);
 DUO_LAYOUT(offsetof(DuoLinkPreviewMon, egg) == 50);
 DUO_LAYOUT(sizeof(DuoLinkPreviewMon) == 52);
 DUO_LAYOUT(offsetof(DuoLinkPreview, ours) == 24);

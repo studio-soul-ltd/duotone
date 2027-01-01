@@ -60,6 +60,7 @@ use serde_json::Value;
 use choice::{ESCAPE, PASS, answer_at, fallbacks, odd_answers, runs_in};
 
 use crate::lookup::{FormData, Lookup};
+use crate::loot::RunFind;
 use crate::rewards::{self, Earner, Rewards};
 use crate::runs::{self, RunOn};
 use crate::scq::{self, Command};
@@ -556,12 +557,12 @@ pub struct Host<'e> {
     run: Option<RunOn>,
     run_roll: Roll,
     /// This battle is the player's own run's (its zone one of the run's rooms, not a VS battle: crate::runs),
-    /// so its loot drops are held for the run ([`Host::take_run_finds`]) instead of going to the
+    /// so its loot drops go to the run ([`Host::take_run_finds`]) instead of the relay's
     /// Bag: the run loot (Duotone's docs/DUNGEON_REVAMP.md seam 3, "Built: run-loot").
     run_holds: bool,
-    /// Loot drops held for the run, not yet taken by the glue ((item, count) a line).
-    run_finds: Vec<(u16, u32)>,
-    /// How many lines this battle has held so far (host/loot.rs: at most one batch's).
+    /// Loot drops for the run, not yet taken by the glue.
+    run_finds: Vec<RunFind>,
+    /// How many lines this battle has handed it so far (host/loot.rs: at most one batch's).
     run_lines: usize,
     /// (player, place 1..) a move called back in the last chunk (U-turn): not fainted.
     last_recalled: Vec<(String, u32)>,
@@ -780,10 +781,10 @@ impl<'e> Host<'e> {
         &self.run_roll
     }
 
-    /// The loot drops held for the run since the last call ((item, count) a line; none outside a
-    /// run). The glue carries them to the game, which holds them in the run loot (the game's
+    /// The run's loot drops since the last call (none outside a run). The glue carries them to the
+    /// game, which puts a kept one in the Bag and holds the others in the run loot (the game's
     /// record 4): one door with the item balls' finds (Duotone's src/code/dungeon/run.cpp).
-    pub fn take_run_finds(&mut self) -> Vec<(u16, u32)> {
+    pub fn take_run_finds(&mut self) -> Vec<RunFind> {
         std::mem::take(&mut self.run_finds)
     }
 

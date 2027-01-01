@@ -220,14 +220,15 @@ impl Timeline {
     }
 
     /// Takes the people named in `leave_out` out of `people` (a scene's, [`crate::scene::Scene`]);
-    /// refuses a zone and id that isn't among them, or one named twice (a slip in the file).
+    /// refuses a zone and id that isn't among them (but for an `if_there`), or one named twice
+    /// (a slip in the file).
     pub fn leave_out_of(&self, people: &mut Vec<Person>) -> Result<(), String> {
         let mut named = HashSet::new();
         for r in &self.leave_out {
-            if !named.insert(*r) {
+            if !named.insert((r.zone, r.id)) {
                 return Err(format!("leave_out: zone {} id {} is named twice", r.zone, r.id));
             }
-            if !people.iter().any(|p| p.zone == r.zone && p.id == r.id) {
+            if !r.if_there && !people.iter().any(|p| p.zone == r.zone && p.id == r.id) {
                 return Err(format!("leave_out: zone {} has no person with id {}", r.zone, r.id));
             }
         }

@@ -14,6 +14,7 @@ use duo_engine::party_tier::Tier;
 use duo_engine::run_effects::{self, Roll};
 use duo_engine_host::Guest;
 use duo_engine_host::host::*;
+use duo_engine_host::loot::RunFind;
 use duo_engine_host::runs::RunOn;
 use duo_engine_host::scq::{self, Command, id::*};
 use duo_engine_host::{candies, exp_candies};
@@ -74,17 +75,17 @@ struct Outcome {
     candies: Vec<u16>,
     /// The Mega Stones the relay put in the Bag.
     mega_stones: Vec<u16>,
-    /// Affix items held for the dungeon run.
-    held: Vec<u16>,
-    /// Every line held for the run, the place's loot too.
-    held_lines: usize,
+    /// Affix items handed to the dungeon run, the player's at once and held.
+    to_run: Vec<u16>,
     /// The messages `currency_drop` / `drop_no_room` shown for affix items: (Pokémon's ID, item).
     /// (The place's loot says `loot_drop`, but `drop_no_room` too when the Bag is full.)
     said: Vec<(u32, u16)>,
     no_room: Vec<(u32, u16)>,
     /// Every line the relay put in the Bag, (item, count) each.
     all_given: Vec<(u16, u32)>,
-    /// Every line held for the run.
+    /// Every line handed to the run, the place's loot too.
+    all_to_run: Vec<(u16, u32)>,
+    /// Those of them held until the boss is beaten.
     all_held: Vec<(u16, u32)>,
     /// What was said of EXP candies, in order: (the message's key, the item, how many it says).
     exp_said: Vec<(&'static str, u16, u32)>,
@@ -119,7 +120,9 @@ fn play_as(rule: u32, mut game: Game, seed: u64, run: Option<RunOn>) -> Outcome 
     h.set_take_items(true);
     h.set_run(run);
     let (result, _) = game.run(&mut h);
-    let held = h.take_run_finds();
+    let finds = h.take_run_finds();
+    let lines = |f: &RunFind| (f.item, f.count);
+    let all_to_run: Vec<(u16, u32)> = finds.iter().map(lines).collect();
     // Rust note: `repeat_n` turns (item, 2) into the item twice; `flat_map` joins the pieces.
     let affix_items = |list: &[(u16, u32)]| -> Vec<u16> {
         list.iter()
@@ -159,15 +162,15 @@ fn play_as(rule: u32, mut game: Game, seed: u64, run: Option<RunOn>) -> Outcome 
         result,
         held_said,
         all_given: game.given.clone(),
-        all_held: held.clone(),
+        all_held: finds.iter().filter(|f| !f.kept).map(lines).collect(),
         exp_said: shown(&h).iter().filter_map(exp_said).collect(),
         given: affix_items(&game.given),
         candies: game.given.iter().filter_map(|&(i, _)| Some(candies::candy_of(i)?.amount)).collect(),
         mega_stones: game.given.iter().map(|&(i, _)| i).filter(|i| mega_stones().contains(i)).collect(),
         said: messages("currency_drop"),
         no_room: messages("drop_no_room"),
-        held: affix_items(&held),
-        held_lines: held.len(),
+        to_run: affix_items(&all_to_run),
+        all_to_run,
         log: h.take_log().join("\n"),
     }
 }
@@ -210,7 +213,7 @@ fn a_knocked_out_pokemon_drops_an_affix_item_into_the_bag() {
     assert_eq!(o.result, RESULT_WON, "{}", o.log);
     assert_eq!(o.given.len(), 1, "{}", o.log);
     assert_eq!(o.said, [(12, o.given[0])], "said once, by name\n{}", o.log);
-    assert!(o.no_room.is_empty() && o.held.is_empty());
+    assert!(o.no_room.is_empty() && o.to_run.is_empty());
     // the same battle again: the same item (replays)
     assert_eq!(play(game(ROUTE, wild_patrat(LEGENDARY)), 7, None).given, o.given);
 }
@@ -296,14 +299,14 @@ fn a_dungeon_drops_one_to_three_exp_candies_and_says_how_many() {
         let o = play(game(WOODS, wild_patrat(0)), seed, None);
         assert_eq!(o.exp_said, [(key, candy, count)], "{}", o.log);
         assert_eq!(o.all_given, vec![(candy, 1); count as usize], "one by one\n{}", o.log);
-        // in a run: one line, held
+        // in a run: one line, the player's or held whole
         let run = play(game(WOODS, wild_patrat(0)), seed, Some(1));
-        assert_eq!((run.exp_said, run.all_held), (o.exp_said, vec![(candy, count)]), "{}", run.log);
+        assert_eq!((run.exp_said, run.all_to_run), (o.exp_said, vec![(candy, count)]), "{}", run.log);
         assert!(run.all_given.is_empty());
         assert_eq!(
             (run.held_said, o.held_said),
-            (vec![(candy, count)], vec![]),
-            "once, however many\n{}",
+            (run.all_held, vec![]),
+            "once, however many, and only when it's held\n{}",
             run.log
         );
     }
@@ -365,16 +368,65 @@ fn no_exp_candies_outside_a_dungeon() {
 }
 
 #[test]
-fn in_a_dungeon_run_the_drop_is_held_for_the_run() {
+fn in_a_dungeon_run_the_drop_is_the_runs() {
     let bag = play(game(WOODS, wild_patrat(LEGENDARY)), 7, None);
     let run = play(game(WOODS, wild_patrat(LEGENDARY)), 7, Some(1));
     assert_eq!(run.said, bag.said, "said the same way");
-    assert!(run.given.is_empty() && bag.held.is_empty());
-    assert_eq!(run.held, bag.given, "held instead of put in the Bag\n{}", run.log);
-    assert_eq!(run.held.len(), 1);
+    assert!(run.given.is_empty() && bag.to_run.is_empty());
+    assert_eq!(run.to_run, bag.given, "the run's instead of put in the Bag\n{}", run.log);
+    assert_eq!(run.to_run.len(), 1);
     // ... and the player is told where each one is; in the Bag there is nothing to tell
     assert_said_as_held(&run);
     assert!(bag.held_said.is_empty());
+}
+
+#[test]
+fn most_of_a_runs_drops_are_the_players_at_once_and_only_the_others_are_said_to_be_held() {
+    let runs: Vec<Outcome> =
+        (0..60).map(|seed| play(game(WOODS, wild_patrat(LEGENDARY)), seed, Some(1))).collect();
+    runs.iter().for_each(assert_said_as_held);
+    let lines: usize = runs.iter().map(|o| o.all_to_run.len()).sum();
+    let held: usize = runs.iter().map(|o| o.all_held.len()).sum();
+    let share = 100 - 100 * held / lines;
+    let percent = runs_mailbox::KEEP_PERCENT as usize;
+    assert!((percent - 15..=percent + 15).contains(&share), "{share} % of {lines} lines at once");
+    let again = play(game(WOODS, wild_patrat(LEGENDARY)), 7, Some(1));
+    assert_eq!(again.all_held, runs[7].all_held, "the battle's seed decides");
+}
+
+#[test]
+fn a_mega_stone_waits_for_the_boss() {
+    let stones = |lines: &[(u16, u32)]| lines.iter().filter(|(item, _)| mega_stones().contains(item)).count();
+    let won = (0..1000)
+        .map(|seed| play(game(WOODS, wild_patrat(0)), seed, Some(1)))
+        .find(|o| stones(&o.all_to_run) > 0)
+        .expect("one of 1,000 battles");
+    assert_eq!(stones(&won.all_held), stones(&won.all_to_run), "{}", won.log);
+}
+
+#[test]
+fn only_wild_double_battles_drop_valuables() {
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("../../../src/valuable_drops.json")).unwrap();
+    let names = duo_engine::names::Names::builtin().unwrap();
+    let id = |i: &serde_json::Value| names.items.id(i["item"].as_str().unwrap()).unwrap();
+    let sold: Vec<u16> = file["items"].as_array().unwrap().iter().map(id).collect();
+    let count = |rule, places: usize| {
+        let battle = |seed| {
+            let mut g = game(ROUTE, wild_patrat(LEGENDARY));
+            if places == 2 {
+                g.mons[0].push(mon(1, 498, 65, 60, 66, &[TACKLE]));
+                g.mons[1].push(GameMon { id: 13, ..wild_patrat(LEGENDARY) });
+                (g.places, g.order) = (2, vec![vec![0, 1], vec![0, 1]]);
+                g.plan = vec![vec![Act::Fight(0, 1), Act::Fight(0, 3)]; 8];
+            }
+            let o = play_as(rule, g, seed, None);
+            o.all_given.iter().filter(|(item, _)| sold.contains(item)).count()
+        };
+        (0..20).map(battle).sum::<usize>()
+    };
+    assert_eq!(count(RULE_SINGLE, 1), 0);
+    assert!(count(RULE_DOUBLE, 2) > 0, "half of the Legendary ones");
 }
 
 #[test]
@@ -389,9 +441,9 @@ fn beside_the_partners_run_the_drops_are_the_players_own() {
     let (own, beside) = (battle(true, None), battle(false, None));
     assert!(beside.log.contains("Treasure Sense"), "the run's effects\n{}", beside.log);
     assert_eq!((&beside.said, &beside.exp_said), (&own.said, &own.exp_said), "the same drops");
-    assert!(!own.held.is_empty() && !own.held_said.is_empty(), "{}", own.log);
-    assert!(beside.all_held.is_empty() && beside.held_said.is_empty(), "nothing held\n{}", beside.log);
-    assert_eq!(beside.given, own.held, "in the Bag");
+    assert!(!own.to_run.is_empty() && !own.held_said.is_empty(), "{}", own.log);
+    assert!(beside.all_to_run.is_empty() && beside.held_said.is_empty(), "nothing held\n{}", beside.log);
+    assert_eq!(beside.given, own.to_run, "in the Bag");
     // ... and a full Bag is said, as outside a run
     let full = battle(false, Some(0));
     assert!(full.all_given.is_empty() && full.held_said.is_empty(), "{}", full.log);
@@ -496,19 +548,19 @@ fn a_run_holds_one_batch_of_finds_and_the_rest_goes_into_the_bag() {
     // which kinds drop is the seed's and the tables' business: the first battle with too many
     let overflows = |&seed: &u64| {
         let o = rich(seed, None);
-        assert!(o.held_lines <= lines, "seed {seed}: more than one batch\n{}", o.log);
-        o.held_lines == lines && !o.given.is_empty()
+        assert!(o.all_to_run.len() <= lines, "seed {seed}: more than one batch\n{}", o.log);
+        o.all_to_run.len() == lines && !o.given.is_empty()
     };
     let seed = (0..200).find(overflows).expect("more kinds than one batch within 200 battles");
     let o = rich(seed, None);
     assert_eq!(o.result, RESULT_WON, "{}", o.log);
-    assert_eq!(o.held_lines, lines, "one batch, full\n{}", o.log);
+    assert_eq!(o.all_to_run.len(), lines, "one batch, full\n{}", o.log);
     assert!(!o.given.is_empty(), "the rest in the Bag\n{}", o.log);
-    assert_eq!(o.said.len(), o.held.len() + o.given.len(), "nothing said that isn't given\n{}", o.log);
+    assert_eq!(o.said.len(), o.to_run.len() + o.given.len(), "nothing said that isn't given\n{}", o.log);
     assert_said_as_held(&o); // (not what went into the Bag)
     // a full Bag: what was held stays held, the rest is said to have no room
     let full = rich(seed, Some(0));
-    assert_eq!((full.held, full.given.len()), (o.held, 0), "{}", full.log);
+    assert_eq!((full.to_run, full.given.len()), (o.to_run, 0), "{}", full.log);
     assert_eq!(full.no_room.len(), o.given.len(), "{}", full.log);
     assert_eq!(full.said.len() + full.no_room.len(), o.said.len());
 }

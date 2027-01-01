@@ -1,4 +1,4 @@
-Duotone v0.3.1: third-party notices
+Duotone v0.3.2: third-party notices
 Platform: Mac (Apple Silicon) (aarch64-apple-darwin)
 
 Duotone is a free fan project, not affiliated with or endorsed by Nintendo, Game Freak,
@@ -8,9 +8,9 @@ builds the game from your own copy on your device.
 
 SOURCE CODE (GNU GPL version 3)
   The complete corresponding source code of this build is at
-  https://github.com/studio-soul-ltd/duotone (tag v0.3.1: the Rust library linked into it and
+  https://github.com/studio-soul-ltd/duotone (tag v0.3.2: the Rust library linked into it and
   the build scripts) and at
-  https://github.com/studio-soul-ltd/melonDS/tree/0d4ff3ffe5ae25d11f940ab0c3e3bdd2c08008d8
+  https://github.com/studio-soul-ltd/melonDS/tree/cc7a51d0cfd26451f043f7e8f78b91122fedadd6
   (melonDS 1.1 with Duotone's changes, the commit named in emulator/melonds.pin). We keep it
   there for at least three years after this release and for as long as we offer this build; if
   it is ever missing, ask us (the contact on the download page) and we will send it.
@@ -357,6 +357,7 @@ Apache-2.0") are used under the first one named; the texts of all are included.
   crate: coop-relay 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: cpufeatures 0.3.1  [MIT OR Apache-2.0]  LICENSES/rust/cpufeatures-0.3.1/
   crate: crc32fast 1.5.6  [MIT OR Apache-2.0]  LICENSES/rust/crc32fast-1.5.6/
+  crate: crowdrule 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)
   crate: crypto-common 0.2.2  [MIT OR Apache-2.0]  LICENSES/rust/crypto-common-0.2.2/
   crate: digest 0.11.3  [MIT OR Apache-2.0]  LICENSES/rust/digest-0.11.3/
   crate: dsmodel 0.1.0  [GPL-3.0-or-later]  LICENSES/texts/GPL-3.0.txt (ours)

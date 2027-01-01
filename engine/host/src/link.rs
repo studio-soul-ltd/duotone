@@ -32,6 +32,7 @@ use duo_reader::mailbox::{Area, copies};
 use duo_reader::memory::{GameMemory, GameMemoryWrite};
 
 use crate::host::{ACMD_CHOOSE, CLIENTS_ALLY, Host, HostData, HostSetup, MonBytes, RemoteKind, RemoteSetup};
+use crate::loot::RunFind;
 use crate::mailbox::*;
 use crate::runs::RunOn;
 use crate::scq::AffixAct;
@@ -298,9 +299,8 @@ pub struct Link<'e> {
     notes: Vec<String>,
     /// The dungeon run that is on (`set_run`), handed to every battle hosted here.
     run: Option<RunOn>,
-    /// Loot drops a run's battle held for the run ((item, count) a line), not taken by the app
-    /// yet ([`Link::take_run_finds`]): kept here, so the battle's end doesn't lose them.
-    run_finds: Vec<(u16, u32)>,
+    /// A run's battle's loot drops, not taken by the app yet ([`Link::take_run_finds`]): kept here, so the battle's end doesn't lose them.
+    run_finds: Vec<RunFind>,
     /// The last battle's wild Pokémon that gave up a move for the one Mew taught them: PID → that
     /// move ([`Link::made_room`]). Kept after the battle, as the caught screen asks then.
     made_room: HashMap<u32, u16>,
@@ -820,10 +820,10 @@ impl<'e> Link<'e> {
     /// The dungeon run that is on (the game's record 4: its dungeon and roll; `None` when no run
     /// is on), for every battle from the next one on: a battle in the dungeon's rooms plays with
     /// the roll (crate::runs). The app hands it in whenever it changes (docs/DUNGEON_REVAMP.md).
-    /// Up to `max` of the loot drops held for the run, oldest first ((item, count) a line; the
-    /// rest wait for the next call): the app carries them to the game's run loot (the IRONRUNS
+    /// Up to `max` of the run's loot drops, oldest first (the rest wait for the next call): the app
+    /// carries them to the game (the IRONRUNS
     /// mailbox's finds; Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"). Empty outside a run.
-    pub fn take_run_finds(&mut self, max: usize) -> Vec<(u16, u32)> {
+    pub fn take_run_finds(&mut self, max: usize) -> Vec<RunFind> {
         let n = max.min(self.run_finds.len());
         self.run_finds.drain(..n).collect()
     }

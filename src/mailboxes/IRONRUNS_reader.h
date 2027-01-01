@@ -25,8 +25,8 @@ namespace IronMailbox::Runs
 {
 constexpr char Magic[] = "IRONRUNS";
 constexpr uint32_t MagicA = 0x4E4F5249, MagicB = 0x534E5552;   // the magic as two little-endian words
-constexpr uint32_t Version = 7;
-constexpr uint32_t Size = 0x170;
+constexpr uint32_t Version = 8;
+constexpr uint32_t Size = 0x1E0;
 
 constexpr uint32_t OffMagic = 0x0;   // "IRONRUNS"
 constexpr uint32_t MagicCount = 2;
@@ -91,6 +91,13 @@ constexpr uint32_t OffLootProp = 0x169;   // as RunRecord.lootProp
 constexpr uint32_t OffPropPercent = 0x16A;   // the chance in percent that lootProp turns up after a battle won in the run (src/prop_finds.json battle_percent); 0 = the app hasn't said (none turns up)
 constexpr uint32_t OffPropSpare = 0x16B;   // 0
 constexpr uint32_t OffReopened = 0x16C;   // bit id - 1 = a new badge has opened that dungeon again and something came back in it (rule 19); the app takes the bits (writes 0) and tells the player once the field is free
+constexpr uint32_t OffMoneyPaid = 0x170;   // all the prize money run battles have put in the player's wallet at once since power-on (rule 20): the app says each rise
+constexpr uint32_t OffLostRun = 0x174;   // the number of the last run whose reset dropped something held (written last: the report below is whole), 0 = none since power-on
+constexpr uint32_t OffLostMoney = 0x178;   // the held prize money that reset dropped
+constexpr uint32_t OffLostCount = 0x17C;   // lines in lostBag
+constexpr uint32_t OffLostBag = 0x180;   // the held finds that reset dropped, a line each (kind = LootKind)
+constexpr uint32_t LostBagCount = 24;
+// (each one a LootLine: 0x4 bytes)
 
 // One line of run loot in record 4: `count` of `id` (an item; a Material from work/run-loot),
 // `kind` = LootKind | LootOwed.
@@ -172,6 +179,7 @@ constexpr uint8_t LootMaterial = 2;   // a Material (the Pocket's store, work/ru
 constexpr uint8_t LootProp = 3;   // an outfit prop (`id` = IRONSAVE PropItem + its id): won, it goes into the collection. A build without the switch outfits leaves the line owed
 constexpr uint8_t LootWhat = 0x7F;   // the bits that say what
 constexpr uint8_t LootOwed = 0x80;   // won (the run ended well), waiting for room (Q7)
+constexpr uint8_t FindKept = 0x40;   // only in a find line (findLines), never in a loot line: the engine has let the player keep it at once (rule 20): into the Bag, held only when that is full
 
 // FindResult: findResult: what the game did with an app's find.
 constexpr uint8_t FindNone = 0;   // none taken yet
@@ -188,7 +196,7 @@ constexpr uint8_t RunPropNone = 0xFF;   // there is none, or it has been given
 // RunRequest: What a dungeon script asks the run (story variable RequestVar; the game answers
 // within a field frame and sets it back to 0). Append-only: built ROMs' scripts keep them.
 constexpr uint32_t RequestNone = 0;   // nothing asked
-constexpr uint32_t RequestFind = 1;   // a find (ArgVar0 = the item, ArgVar1 = how many): held aside as run loot while a run is on. Answer in ArgVar0: 1 held (all of it), 0 not (no run, or no room in the run loot for all of it: nothing held): the script gives it as before
+constexpr uint32_t RequestFind = 1;   // a find (ArgVar0 = the item, ArgVar1 = how many, plus 0x100 x the place from 1 of the run flag it belongs to in its dungeon's list, 0 = none): held aside as run loot while a run is on. Answer in ArgVar0: 1 held (all of it), 0 not (no run, or no room in the run loot for all of it: nothing held): the script gives it as before
 constexpr uint32_t RequestCleared = 2;   // the boss is beaten (its flag is set): the run ends well. Answered once the clear's store ask is settled (answered or withdrawn: Q7): ArgVar0 = lines paid (into the Bag or the store), ArgVar1 = lines still waiting for room
 constexpr uint32_t RequestTestReset = 3;   // developer builds only: reset the run now (a release answers and does nothing)
 
@@ -202,6 +210,9 @@ constexpr uint32_t RecordVersion = 2;
 constexpr uint32_t ClaimedFlag = 0x41D;
 // the most prize money a run holds (the game's own cap on money, Money_Add's)
 constexpr uint32_t MoneyMax = 0xF423F;
+// of a run's finds, how many in a hundred are the player's at once, and of its prize money, what
+// part; the rest is held for the boss (rule 20; the engine reads it for a battle's drops)
+constexpr uint32_t KeepPercent = 0x46;
 // the finds batch's lines (findLines), and so the most lines the engine holds of one battle
 // (engine/host/src/host/loot.rs): a battle's finds reach the game in one batch. The rest of a rich
 // battle's drops goes straight into the Bag, and the battle says it when that is full; a

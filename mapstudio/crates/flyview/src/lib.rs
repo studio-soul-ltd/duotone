@@ -60,6 +60,7 @@
 // Rust note: `pub mod name;` declares a module whose code is in `src/name.rs` (or
 // `src/name/mod.rs`); `pub` lets other crates use it as `flyview::name`.
 pub mod battle_cards;
+pub mod battle_place;
 pub mod battlers;
 pub mod billboard;
 pub mod camera_fx;

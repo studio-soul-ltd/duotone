@@ -570,17 +570,18 @@ pub unsafe extern "C" fn duo_link_panel(link: *mut DuoLink) -> *mut c_char {
     unsafe { link.as_mut() }.and_then(|l| l.link.panel_json()).map_or(ptr::null_mut(), to_c)
 }
 
-/// One loot drop a run's battle held for the run ([`duo_link_take_run_finds`]).
+/// One loot drop of a run's battle ([`duo_link_take_run_finds`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DuoRunFind {
     pub item: u16,
     pub count: u16,
+    /// 1 = the player's at once, 0 = held until the boss is beaten.
+    pub kept: u32,
 }
 
-/// Up to `max` loot drops a run's battle held for the run since the last call, into `out`;
-/// returns how many (the rest wait for the next call). The app carries each to the game's run
-/// loot (the IRONRUNS mailbox's finds: Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"); none
+/// Up to `max` loot drops of a run's battles since the last call, into `out`; returns how many
+/// (the rest wait for the next call). The app carries each to the game (the IRONRUNS mailbox's finds: Duotone's docs/DUNGEON_REVAMP.md "Built: run-loot"); none
 /// outside a run (the relay puts a dungeon's drops in the Bag then).
 ///
 /// # Safety
@@ -594,8 +595,12 @@ pub unsafe extern "C" fn duo_link_take_run_finds(
     // SAFETY: the caller's promises.
     let (Some(l), false) = (unsafe { link.as_mut() }, out.is_null()) else { return 0 };
     let finds = l.link.take_run_finds(max);
-    for (i, &(item, count)) in finds.iter().enumerate() {
-        let find = DuoRunFind { item, count: u16::try_from(count).unwrap_or(u16::MAX) };
+    for (i, find) in finds.iter().enumerate() {
+        let find = DuoRunFind {
+            item: find.item,
+            count: u16::try_from(find.count).unwrap_or(u16::MAX),
+            kept: u32::from(find.kept),
+        };
         // SAFETY: i < max, and `out` holds `max` (the caller's promise).
         unsafe { out.add(i).write(find) };
     }

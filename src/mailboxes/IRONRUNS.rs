@@ -21,9 +21,9 @@
 /// The 8 letters at +0.
 pub const MAGIC: &[u8; 8] = b"IRONRUNS";
 /// The layout's version now.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 /// The whole mailbox, in bytes.
-pub const SIZE: usize = 0x170;
+pub const SIZE: usize = 0x1E0;
 /// +0x0 u32: "IRONRUNS"
 pub const OFF_MAGIC: usize = 0x0;
 pub const MAGIC_COUNT: usize = 2;
@@ -178,6 +178,20 @@ pub const OFF_PROP_SPARE: usize = 0x16B;
 /// came back in it (rule 19); the app takes the bits (writes 0) and tells the player once the field
 /// is free
 pub const OFF_REOPENED: usize = 0x16C;
+/// +0x170 u32, game writes: all the prize money run battles have put in the player's wallet at once
+/// since power-on (rule 20): the app says each rise
+pub const OFF_MONEY_PAID: usize = 0x170;
+/// +0x174 u32, game writes: the number of the last run whose reset dropped something held (written
+/// last: the report below is whole), 0 = none since power-on
+pub const OFF_LOST_RUN: usize = 0x174;
+/// +0x178 u32, game writes: the held prize money that reset dropped
+pub const OFF_LOST_MONEY: usize = 0x178;
+/// +0x17C u32, game writes: lines in lostBag
+pub const OFF_LOST_COUNT: usize = 0x17C;
+/// +0x180, 0x4 bytes each, game writes: the held finds that reset dropped, a line each (kind =
+/// LootKind)
+pub const OFF_LOST_BAG: usize = 0x180;
+pub const LOST_BAG_COUNT: usize = 24;
 
 /// One line of run loot in record 4: `count` of `id` (an item; a Material from work/run-loot),
 /// `kind` = LootKind | LootOwed.
@@ -332,6 +346,9 @@ pub const LOOT_PROP: u8 = 3;
 pub const LOOT_WHAT: u8 = 0x7F;
 /// won (the run ended well), waiting for room (Q7)
 pub const LOOT_OWED: u8 = 0x80;
+/// only in a find line (findLines), never in a loot line: the engine has let the player keep it at
+/// once (rule 20): into the Bag, held only when that is full
+pub const FIND_KEPT: u8 = 0x40;
 
 // FindResult: findResult: what the game did with an app's find.
 /// none taken yet
@@ -359,9 +376,10 @@ pub const RUN_PROP_NONE: u8 = 0xFF;
 // RunRequest: What a dungeon script asks the run (story variable RequestVar; the game answers within a field frame and sets it back to 0). Append-only: built ROMs' scripts keep them.
 /// nothing asked
 pub const REQUEST_NONE: u32 = 0;
-/// a find (ArgVar0 = the item, ArgVar1 = how many): held aside as run loot while a run is on.
-/// Answer in ArgVar0: 1 held (all of it), 0 not (no run, or no room in the run loot for all of it:
-/// nothing held): the script gives it as before
+/// a find (ArgVar0 = the item, ArgVar1 = how many, plus 0x100 x the place from 1 of the run flag it
+/// belongs to in its dungeon's list, 0 = none): held aside as run loot while a run is on. Answer in
+/// ArgVar0: 1 held (all of it), 0 not (no run, or no room in the run loot for all of it: nothing
+/// held): the script gives it as before
 pub const REQUEST_FIND: u32 = 1;
 /// the boss is beaten (its flag is set): the run ends well. Answered once the clear's store ask is
 /// settled (answered or withdrawn: Q7): ArgVar0 = lines paid (into the Bag or the store), ArgVar1 =
@@ -380,6 +398,9 @@ pub const RECORD_VERSION: u32 = 2;
 pub const CLAIMED_FLAG: u32 = 0x41D;
 /// the most prize money a run holds (the game's own cap on money, Money_Add's)
 pub const MONEY_MAX: u32 = 0xF_423F;
+/// of a run's finds, how many in a hundred are the player's at once, and of its prize money, what
+/// part; the rest is held for the boss (rule 20; the engine reads it for a battle's drops)
+pub const KEEP_PERCENT: u32 = 0x46;
 /// the finds batch's lines (findLines), and so the most lines the engine holds of one battle
 /// (engine/host/src/host/loot.rs): a battle's finds reach the game in one batch. The rest of a rich
 /// battle's drops goes straight into the Bag, and the battle says it when that is full; a

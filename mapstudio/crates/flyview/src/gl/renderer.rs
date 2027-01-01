@@ -22,7 +22,10 @@
 //! Each block below says which of these it relies on with a short `SAFETY:` note.
 
 use super::cards::CardLayer;
+use super::guests::{GuestCorner, Guests, Mask};
+use super::mirror::Mirror;
 use super::shaders::{assemble, Dialect, ShaderFile, Stage};
+use super::shadow::{Shadows, SunView};
 use super::upload::{
     colors_blend, fill, has_partial_alpha, upload_rgba, upload_texture, vertex_array, Packer,
 };
@@ -41,11 +44,13 @@ pub struct ObjectParams {
     pub strength: f32,
     /// `duo_effect`: a number the shader may branch on (one file, several looks).
     pub effect: i32,
+    /// It keeps the sun off what is behind it ([`DrawOptions::sun`]).
+    pub casts: bool,
 }
 
 impl Default for ObjectParams {
     fn default() -> Self {
-        ObjectParams { color: [1.0; 4], strength: 1.0, effect: 0 }
+        ObjectParams { color: [1.0; 4], strength: 1.0, effect: 0, casts: false }
     }
 }
 
@@ -118,7 +123,19 @@ pub struct DrawOptions {
     /// `duo_hour_light`: what the hour multiplies the colour of a lit material by (midday: 1). Unlit
     /// ones (people, lamps) stay as they are, as on the DS ([`crate::daytime::Daytime::on_the_lit`]).
     pub hour_light: [f32; 3],
+    /// `duo_extra`: numbers whose meaning the object shader's own file gives (a battle place's light:
+    /// [`crate::battle_place`]). Zeros for every other shader.
+    pub extra: [[f32; 4]; EXTRA],
+    /// The sun whose shadows `duo_sunlit` finds (`None`: there are none). They are kept from frame
+    /// to frame while neither it nor a caster among [`Layer::Models`] changes.
+    pub sun: Option<SunView>,
+    /// The height of a floor that mirrors [`Layer::Models`] (world units), for `duo_mirrored`; `None`:
+    /// there is none. They are drawn a second time, small.
+    pub mirror: Option<f32>,
 }
+
+/// How many `duo_extra` there are.
+pub const EXTRA: usize = 14;
 
 impl Default for DrawOptions {
     fn default() -> Self {
@@ -134,6 +151,9 @@ impl Default for DrawOptions {
             params_override: None,
             wind: [1.0, 0.0],
             hour_light: [1.0; 3],
+            extra: [[0.0; 4]; EXTRA],
+            sun: None,
+            mirror: None,
         }
     }
 }
@@ -176,7 +196,7 @@ struct GpuMesh {
 }
 
 /// One model in GPU memory.
-struct GpuModel {
+pub(super) struct GpuModel {
     vao: glow::VertexArray,
     vbo: glow::Buffer,
     ebo: glow::Buffer,
@@ -187,7 +207,7 @@ struct GpuModel {
     /// matrix ([`normal_matrix`]). One, its `origin` moved, until [`GlScene::set_placements`]
     /// places it another way (no places: drawn nowhere).
     placements: Vec<([f32; 16], [f32; 9])>,
-    params: ObjectParams,
+    pub(super) params: ObjectParams,
     /// Drawn (else skipped: [`GlScene::set_shown`]).
     shown: bool,
 }
@@ -219,7 +239,16 @@ const UNIFORMS: &[&str] = &[
     "duo_sway",
     "duo_wind",
     "duo_hour_light",
+    "duo_extra",
     "duo_pass",
+    "duo_shadow",
+    "duo_shadow_on",
+    "duo_sun_view",
+    "duo_guest_shadow",
+    "duo_guest_shadow_on",
+    "duo_mirror",
+    "duo_mirror_on",
+    "duo_floor",
     "duo_scene",
     "duo_scene_depth",
     "duo_scene_size",
@@ -266,6 +295,9 @@ pub struct GlScene {
     /// Cards whose pictures stay on the GPU (`super::cards`), drawn between the overlay and the
     /// sprites.
     cards: CardLayer,
+    shadows: Shadows,
+    guests: Guests,
+    mirror: Mirror,
     /// Compiled programs (or why they failed) by key.
     programs: HashMap<ProgramKey, Result<Program, String>>,
     offscreen: Option<Offscreen>,
@@ -326,7 +358,7 @@ impl GlScene {
     }
 
     /// A layer's uploaded models.
-    fn layer_mut(&mut self, layer: Layer) -> &mut Vec<GpuModel> {
+    fn layer(&mut self, layer: Layer) -> &mut Vec<GpuModel> {
         match layer {
             Layer::Models => &mut self.models,
             Layer::Overlay => &mut self.overlay,
@@ -334,19 +366,50 @@ impl GlScene {
         }
     }
 
-    /// Changes one model's effect values without uploading it again.
+    /// A layer's uploaded models, to be changed: the shadows are drawn again.
+    fn layer_mut(&mut self, layer: Layer) -> &mut Vec<GpuModel> {
+        self.shadows.stale();
+        self.layer(layer)
+    }
+
+    /// Changes one model's effect values without uploading it again (the same ones as before: nothing
+    /// happens, and the shadows stay as they are).
     pub fn set_params(&mut self, layer: Layer, index: usize, params: ObjectParams) {
-        if let Some(m) = self.layer_mut(layer).get_mut(index) {
-            m.params = params;
+        self.change(layer, index, |m| m.params != params, |m| m.params = params);
+    }
+
+    /// Changes one uploaded model if it `needs` it. The shadows are drawn again only when it throws
+    /// one (or did): those who don't may move every frame.
+    fn change(
+        &mut self,
+        layer: Layer,
+        index: usize,
+        needs: impl FnOnce(&GpuModel) -> bool,
+        apply: impl FnOnce(&mut GpuModel),
+    ) {
+        let Some(m) = self.layer(layer).get_mut(index).filter(|m| needs(m)) else { return };
+        let cast = m.params.casts;
+        apply(m);
+        let casts = m.params.casts;
+        if cast || casts {
+            self.shadows.stale();
         }
+    }
+
+    /// Moves one uploaded model (its `origin`) without uploading it again.
+    pub fn set_origin(&mut self, layer: Layer, index: usize, origin: [f32; 3]) {
+        let place = moved_to(origin);
+        let elsewhere = |m: &GpuModel| m.placements.len() != 1 || m.placements[0].0 != place;
+        self.change(layer, index, elsewhere, |m| {
+            m.placements.clear();
+            m.placements.push((place, IDENTITY3));
+        });
     }
 
     /// Shows or hides one uploaded model without uploading it again (the island draws only the
     /// places in view: `crate::island`). Every model is shown when uploaded.
     pub fn set_shown(&mut self, layer: Layer, index: usize, shown: bool) {
-        if let Some(m) = self.layer_mut(layer).get_mut(index) {
-            m.shown = shown;
-        }
+        self.change(layer, index, |m| m.shown != shown, |m| m.shown = shown);
     }
 
     /// Draws one uploaded model once at each of `placements` (model → world, column-major, as
@@ -355,9 +418,18 @@ impl GlScene {
     /// `crate::island::animated`). None: it is drawn nowhere. Allocates nothing once the model
     /// has held as many.
     pub fn set_placements(&mut self, layer: Layer, index: usize, placements: &[[f32; 16]]) {
-        if let Some(m) = self.layer_mut(layer).get_mut(index) {
+        let place = |m: &mut GpuModel| {
             m.placements.clear();
             m.placements.extend(placements.iter().map(|p| (*p, normal_matrix(p))));
+        };
+        self.change(layer, index, |_| true, place);
+    }
+
+    /// Whose shadows fall into the scene besides its own casters', from now on: cards that someone
+    /// else draws (`super::guests`). `mask`: where their pictures are solid, when it has changed.
+    pub fn set_guests(&mut self, gl: &glow::Context, cards: &[[GuestCorner; 4]], mask: Option<Mask>) {
+        if let Err(e) = self.guests.set(gl, cards, mask) {
+            self.errors.push(format!("upload: {e}"));
         }
     }
 
@@ -440,10 +512,14 @@ impl GlScene {
             // SAFETY: rule 2: the program is one of ours, still alive.
             unsafe { gl.use_program(Some(p.program)) };
             set.f1("duo_time", opts.time);
+            set.i1("duo_texture", 0);
+            if let Err(e) = self.shadows.apply(gl, &set, opts.sun.as_ref(), self.models.iter()) {
+                self.errors.push(format!("upload: {e}"));
+            }
+            if let Err(e) = self.guests.apply(gl, &set, opts.sun.as_ref()) {
+                self.errors.push(format!("upload: {e}"));
+            }
             set.f2("duo_resolution", size.0 as f32, size.1 as f32);
-            set.m4("duo_view", &cam.view);
-            set.m4("duo_proj", &cam.proj);
-            set.f3("duo_camera_pos", cam.eye);
             let (fog_c, fog_r) = match opts.fog {
                 Some((c, a, b)) => ([c[0], c[1], c[2], 1.0], [a, b]),
                 None => ([0.0; 4], [0.0, 1.0]),
@@ -452,7 +528,16 @@ impl GlScene {
             set.f2("duo_fog_range", fog_r[0], fog_r[1]);
             set.f2("duo_wind", opts.wind[0], opts.wind[1]);
             set.f3("duo_hour_light", opts.hour_light);
-            set.i1("duo_texture", 0);
+            set.f4s("duo_extra", &opts.extra);
+            if let Err(e) = self.mirror.apply(gl, &set, opts.mirror, cam, size, &self.models) {
+                self.errors.push(format!("upload: {e}"));
+            }
+            // SAFETY: rules 1-2: back from the shadows' and the mirror's pictures to the scene's.
+            unsafe {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(off.fb));
+                gl.viewport(0, 0, size.0, size.1);
+            }
+            set.camera(cam);
             if let Some(b) = &self.beyond {
                 let (calls, tris) = draw_beyond(gl, &set, b, cam, size);
                 self.draw_calls += calls;
@@ -460,20 +545,8 @@ impl GlScene {
             }
             for pass in 0..2 {
                 set.i1("duo_pass", pass);
-                // SAFETY: rule 1 (state changes only).
-                unsafe {
-                    if pass == 1 {
-                        // see-through pixels: blended over what's there, depth not written
-                        // (the DS's default for translucent polygons)
-                        gl.enable(glow::BLEND);
-                        gl.blend_func_separate(
-                            glow::SRC_ALPHA,
-                            glow::ONE_MINUS_SRC_ALPHA,
-                            glow::ONE,
-                            glow::ONE_MINUS_SRC_ALPHA,
-                        );
-                        gl.depth_mask(false);
-                    }
+                if pass == 1 {
+                    blend_over(gl);
                 }
                 // the overlay (markers flush with the ground), the cards and the sprites are
                 // pulled toward the camera a little so they win the depth test against the
@@ -519,18 +592,9 @@ impl GlScene {
                 // x-ray: the overlay's hidden parts (behind or under the map) drawn faintly, so
                 // markers under the ground can still be found (duo_pass 2 = 35% opacity)
                 set.i1("duo_pass", 2);
+                blend_over(gl);
                 // SAFETY: rule 1 (state only).
-                unsafe {
-                    gl.enable(glow::BLEND);
-                    gl.blend_func_separate(
-                        glow::SRC_ALPHA,
-                        glow::ONE_MINUS_SRC_ALPHA,
-                        glow::ONE,
-                        glow::ONE_MINUS_SRC_ALPHA,
-                    );
-                    gl.depth_mask(false);
-                    gl.depth_func(glow::GREATER);
-                }
+                unsafe { gl.depth_func(glow::GREATER) };
                 for m in &self.overlay {
                     let (calls, tris) =
                         draw_model(gl, &set, m, opts.params_override.unwrap_or(m.params), false);
@@ -551,6 +615,9 @@ impl GlScene {
                 unsafe { gl.depth_func(glow::LEQUAL) };
             }
         }
+
+        self.guests.done(gl);
+        self.mirror.done(gl);
 
         // the screen pass: off-screen picture → the window, through the post shader
         // SAFETY: rules 1-2: previous_fb is whatever the caller had bound (we put it back); the
@@ -586,9 +653,7 @@ impl GlScene {
             set.f2("duo_resolution", vw as f32, vh as f32);
             set.f2("duo_scene_size", size.0 as f32, size.1 as f32);
             set.f2("duo_depth_range", cam.near, cam.far);
-            set.m4("duo_view", &cam.view);
-            set.m4("duo_proj", &cam.proj);
-            set.f3("duo_camera_pos", cam.eye);
+            set.camera(cam);
             set.f4("duo_color", opts.post_color);
             set.f1("duo_strength", opts.post_strength);
             set.i1("duo_effect", opts.post_effect);
@@ -744,6 +809,9 @@ impl GlScene {
             }
         }
         self.cards.destroy(gl);
+        self.shadows.destroy(gl);
+        self.guests.destroy(gl);
+        self.mirror.destroy(gl);
         if let Some(o) = self.offscreen.take() {
             free_offscreen(gl, o);
         }
@@ -762,6 +830,11 @@ pub(super) struct Uniforms<'a> {
 
 // SAFETY: (all methods) rules 1-2: the program is in use and the location came from it.
 impl Uniforms<'_> {
+    pub(super) fn camera(&self, cam: &GlCamera) {
+        self.m4("duo_view", &cam.view);
+        self.m4("duo_proj", &cam.proj);
+        self.f3("duo_camera_pos", cam.eye);
+    }
     pub(super) fn f1(&self, n: &str, x: f32) {
         if let Some(l) = self.p.locs.get(n) {
             // SAFETY: rules 1-2, as the impl says.
@@ -786,6 +859,13 @@ impl Uniforms<'_> {
             unsafe { self.gl.uniform_4_f32(Some(l), v[0], v[1], v[2], v[3]) }
         }
     }
+    /// A whole array (GLSL ES and some drivers know it by its first element's name).
+    pub(super) fn f4s(&self, n: &str, v: &[[f32; 4]]) {
+        if let Some(l) = self.p.locs.get(n) {
+            // SAFETY: rules 1-2, as the impl says.
+            unsafe { self.gl.uniform_4_f32_slice(Some(l), v.as_flattened()) }
+        }
+    }
     pub(super) fn i1(&self, n: &str, x: i32) {
         if let Some(l) = self.p.locs.get(n) {
             // SAFETY: rules 1-2, as the impl says.
@@ -803,6 +883,22 @@ impl Uniforms<'_> {
             // SAFETY: rules 1-2, as the impl says.
             unsafe { self.gl.uniform_matrix_3_f32_slice(Some(l), false, m) }
         }
+    }
+}
+
+/// See-through pixels from here on: blended over what's there, their depth not written (the DS's
+/// default for translucent polygons).
+pub(super) fn blend_over(gl: &glow::Context) {
+    // SAFETY: rule 1 (state only).
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_func_separate(
+            glow::SRC_ALPHA,
+            glow::ONE_MINUS_SRC_ALPHA,
+            glow::ONE,
+            glow::ONE_MINUS_SRC_ALPHA,
+        );
+        gl.depth_mask(false);
     }
 }
 
@@ -852,7 +948,7 @@ fn draw_beyond(
 }
 
 /// Draws one model's meshes for one pass; returns (draw calls, triangles).
-fn draw_model(
+pub(super) fn draw_model(
     gl: &glow::Context,
     set: &Uniforms,
     m: &GpuModel,
@@ -958,6 +1054,10 @@ fn upload_model(gl: &glow::Context, inst: &ModelInstance) -> Result<GpuModel, St
 
 /// The 3 × 3 identity, column-major (the normal matrix of a model only moved).
 pub(super) const IDENTITY3: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+/// The 4 × 4 identity.
+pub(super) const IDENTITY4: [f32; 16] =
+    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 /// The matrix that turns a model's normals as `model` (column-major) turns its points, column-
 /// major: [`Mat4::normal_matrix`] (sign-corrected for a mirrored piece; the vertex shader makes

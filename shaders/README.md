@@ -40,6 +40,8 @@ Every file is plain **GLSL ES 3.0 / WebGL2-compatible** code (it also compiles a
 | `colour_grade.glsl` | post | Warm evening grade, more saturation, vignette |
 | `world_look.glsl`, `world_look.json` | world | The map's light in the game: a grade by area, time of day and weather, cloud shadows, haze, glow, motes, daylight through the windows of rooms |
 | `room_lights.json` | world | Where those windows are, by hand: docs/WORLD_EFFECTS.md "Light in rooms" |
+| `battle_place_object.glsl` | vertex + object | A battle's real place (docs/BATTLE_PLACES.md): every surface by `duo_effect`, light in linear colour, one wind, what falls, puddles |
+| `battle_place.glsl` | world | The same battle's finished picture (melonDS) |
 | `wobble.glsl` | vertex + post | The world sways (vertex) and the screen ripples (post) |
 | `mega_burst.glsl` | post | Mega Evolution: dim + glow gathering, flash, shockwave with an RGB split, light rays, a colour pulse (melonDS drives it; Map Studio loops it every 2.5 s) |
 | `trainer_leave.glsl` | post | A beaten trainer going home: "time" (Floccesy Woods) twists into a spinning clock ring and flashes away, "rift" (Rift Grotto) is pulled into a pink tear in space that snaps shut (melonDS effects 2 / 3, `duo_leave` = sprite height, the delete moment, seed, length; Map Studio loops both, 2 s each; docs/MAP_STUDIO.md "Trainers who leave") |
@@ -95,6 +97,15 @@ Every stage:
 | `float duo_strength` | per object (screen: the screen strength): how strong, default 1 |
 | `int duo_effect` | per object: a number to branch on (one file, several looks) |
 | `vec4 duo_fog_color`, `vec2 duo_fog_range` | fog colour (a = on) and start / full distances |
+
+**The engine's own renderer only (flyview: Map Studio, the battle places):**
+
+| Name | Meaning |
+|---|---|
+| `vec4 duo_extra[14]` | the host's own numbers for the whole picture (a battle place: sun, where it stands, sky, ground, mood, zenith, the Pokémon's feet) |
+| `int duo_pass` | 0 opaque, 1 see-through, 2 x-ray, 3 the sun's view (what casts a shadow) |
+| `float duo_sunlit(vec3 world, vec3 n)` | 1 in the sun, 0 in shadow (1 where the host draws no shadows) |
+| `vec3 duo_mirrored(...)`, `duo_mirror_on` | the scene upside down under a floor, for water; off = nothing drawn there |
 
 Vertex stage: `struct DuoVertex { vec3 position; vec3 normal; vec2 uv; vec4 color; }` (world
 units; `normal` one long, or zero when the model has none), `mat4 duo_model` (the object's

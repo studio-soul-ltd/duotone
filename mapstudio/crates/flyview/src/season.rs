@@ -15,50 +15,12 @@
 
 use mapfmt::buildings::PackKey;
 use mapfmt::AreaData;
-use serde::Deserialize;
 
 /// The map replace table's archive (file 0 is the table).
 pub const MAP_REPLACE: &str = "a/0/1/0";
 
-/// A season (the game's numbers: spring 0 … winter 3).
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "lowercase")]
-pub enum Season {
-    /// 0 (the default: what the editor shows).
-    #[default]
-    Spring,
-    /// 1.
-    Summer,
-    /// 2.
-    Autumn,
-    /// 3: snow on the ground.
-    Winter,
-}
-
-impl Season {
-    /// All four, in the game's order.
-    pub const ALL: [Season; 4] = [Season::Spring, Season::Summer, Season::Autumn, Season::Winter];
-
-    /// The game's number, 0-3.
-    pub fn index(self) -> usize {
-        self as usize
-    }
-
-    /// Its name, as the files write it.
-    pub fn name(self) -> &'static str {
-        ["spring", "summer", "autumn", "winter"][self.index()]
-    }
-
-    /// The season called `name` (`None`: no such season).
-    pub fn from_name(name: &str) -> Option<Season> {
-        Season::ALL.into_iter().find(|s| s.name() == name)
-    }
-
-    /// The game's season in month `month` (1-12): the months take the seasons in turn.
-    pub fn of_month(month: u32) -> Season {
-        Season::ALL[(month.max(1) as usize - 1) % 4]
-    }
-}
+// Rust note: `pub use` hands on another crate's type as if it were ours: `flyview::season::Season`.
+pub use crowdrule::Season;
 
 /// The area a zone whose header names `area` uses in `season`: outdoors the season's of its
 /// four, indoors (or past the table's end) its own.
